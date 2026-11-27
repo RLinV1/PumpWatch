@@ -50,7 +50,8 @@ public final class FlagStage {
 
     /** {@code meters} receives {@code pumpwatch.flag.latency}: wall time from the scored window end to the flag. */
     public static void build(StreamsBuilder b, Scorer scorer, FlagConfig cfg, MeterRegistry meters) {
-        Timer latency = Timer.builder("pumpwatch.flag.latency").publishPercentileHistogram().register(meters);
+        Timer latency = Timer.builder("pumpwatch.flag.latency").publishPercentileHistogram()
+                .serviceLevelObjectives(Duration.ofSeconds(60)).maximumExpectedValue(Duration.ofMinutes(10)).register(meters);
         Consumed<String, String> consumed =
                 Consumed.with(Serdes.String(), Serdes.String()).withTimestampExtractor(new EventTime());
         var scores = b.stream(Topics.SCORES, consumed);

@@ -13,6 +13,8 @@ import dev.pumpwatch.common.Validator;
 import dev.pumpwatch.pipeline.Fx;
 import dev.pumpwatch.pipeline.scorer.RuleScorer;
 import dev.pumpwatch.pipeline.scorer.Scorer;
+import io.micrometer.prometheusmetrics.PrometheusConfig;
+import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -182,5 +184,18 @@ class FlagStageTest {
         window(at(10, 0), 70);
         assertThat(d.getKeyValueStore("flag-state").persistent()).isTrue();
         assertThat(d.producedTopicNames()).contains("test-flag-state-changelog");
+    }
+
+    @Test
+    void latencyHistogramHasBucketsAroundTheSixtySecondTarget() {
+        var prom = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
+        FlagStage.build(new StreamsBuilder(), STUB, CFG, prom);
+        String scrape = prom.scrape();
+        assertThat(scrape).containsPattern("pumpwatch_flag_latency_seconds_bucket\\{le=\"60(\\.0)?\"\\}");
+        double top = scrape.lines()
+                .filter(l -> l.startsWith("pumpwatch_flag_latency_seconds_bucket{le=\"") && !l.contains("+Inf"))
+                .mapToDouble(l -> Double.parseDouble(l.substring(l.indexOf("le=\"") + 4, l.indexOf("\"}"))))
+                .max().orElse(0);
+        assertThat(top).isGreaterThanOrEqualTo(300);
     }
 }
