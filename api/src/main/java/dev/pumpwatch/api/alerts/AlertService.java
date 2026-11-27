@@ -35,6 +35,7 @@ public class AlertService {
         this.sender = sender;
         this.props = props;
         this.clock = clock;
+        AlertProperties.checkFilterNames(System.getenv().keySet(), props.channelFilters().size());
         log.info("alerts enabled with {} webhook(s)", props.webhookUrls().size());
     }
 

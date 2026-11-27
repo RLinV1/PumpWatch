@@ -88,7 +88,7 @@ class AlertServiceTest {
 
     static AlertProperties props(int maxPerMinute) {
         return new AlertProperties(true, List.of(SECRET), "http://localhost:3000/", Duration.ofMinutes(30),
-                maxPerMinute, 3, Duration.ofSeconds(5), Duration.ofMinutes(1), Duration.ofHours(1));
+                maxPerMinute, 3, Duration.ofSeconds(5), Duration.ofMinutes(1), Duration.ofHours(1), List.of());
     }
 
     @Test
