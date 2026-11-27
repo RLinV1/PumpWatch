@@ -2,7 +2,8 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { btnGhost } from "@/lib/ui";
 import { verdictOf } from "@/lib/verdict";
-import type { DataMode } from "@/lib/api";
+import { swingRange } from "@/lib/swing";
+import type { DataMode, Swing as SwingForecast } from "@/lib/api";
 
 // A numbered terminal panel. The title bar goes amber (reverse video) when a command has just jumped here.
 export function Panel({ id, number, title, tag, active, className = "", children }: {
@@ -67,3 +68,22 @@ export function Stale({ sources }: { sources: string[] }) {
 export const money = (value: number) => (value < 1 ? value.toFixed(4) : value.toFixed(2));
 export const signed = (value: number) => `${value > 0 ? "+" : ""}${value.toFixed(2)}%`;
 export const dirTone = (value: number) => (value > 0 ? "text-up" : value < 0 ? "text-down" : "text-white");
+
+export function Swing({ swing, mock, note = true, className = "" }: { swing?: SwingForecast | null; mock?: boolean; note?: boolean; className?: string }) {
+  const notice = note ? " Size of move, not direction. Not investment advice." : "";
+  return (
+    <p data-testid="swing" className={`text-xs text-mute ${className}`}>
+      {swing ? (
+        <>
+          <span className="text-white">Expected range next hour: {swingRange(swing)}.</span>{" "}
+          <span className="uppercase text-yellow">{swing.regime}</span>
+          <span className="text-white"> for this ticker.</span>
+          {mock && " Mock forecast, not a model output."}
+          {notice}
+        </>
+      ) : (
+        <>No forecast yet.{notice}</>
+      )}
+    </p>
+  );
+}

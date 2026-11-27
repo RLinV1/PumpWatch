@@ -1,0 +1,28 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { test } from "node:test";
+
+const web = resolve(import.meta.dirname, "..");
+const read = (p) => readFileSync(resolve(web, p), "utf8");
+const block = (src, head) => {
+  const start = src.indexOf(head);
+  if (start < 0) return "";
+  const end = src.slice(start + head.length).search(/\n(?:export )?function /);
+  return src.slice(start, end < 0 ? undefined : start + head.length + end);
+};
+
+test("the shared Swing component carries the forecast copy and no direction cue", () => {
+  const swing = block(read("components/term-panel.tsx"), "export function Swing(");
+  assert.ok(swing, "Swing is exported from term-panel.tsx");
+  for (const copy of ["Expected range next hour: ", "swingRange(", "for this ticker.", "No forecast yet.", "Mock forecast, not a model output.", "Size of move, not direction.", "Not investment advice."]) {
+    assert.ok(swing.includes(copy), copy);
+  }
+  assert.doesNotMatch(swing, /text-up|text-down|dirTone|signed\(|[↑↓▲▼]|\b(?:buy|sell|bullish|bearish)\b/i);
+});
+
+test("the landing evidence panel renders the shared Swing component", () => {
+  const src = read("components/live-market.tsx");
+  assert.match(src, /<Swing swing=\{score\?\.swing\} mock=\{data\.mode === "mock"\}/);
+  assert.doesNotMatch(src, /Expected range next hour/);
+});
