@@ -125,6 +125,9 @@ class AlertPropertiesTest {
         assertThatThrownBy(() -> AlertProperties.checkFilterNames(Set.of("ALERTS_CHANNEL_FILTERS_0_TICKER"), 1))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("ALERTS_CHANNEL_FILTERS_0_TICKER is not a filter setting; use ALERTS_CHANNEL_FILTERS_<n>_TICKERS or ALERTS_CHANNEL_FILTERS_<n>_MIN_SCORE");
+        assertThatThrownBy(() -> AlertProperties.checkFilterNames(Set.of("ALERTS_CHANNEL_FILTERS_00_TICKERS"), 1))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("ALERTS_CHANNEL_FILTERS_00_TICKERS is not a filter setting; use ALERTS_CHANNEL_FILTERS_<n>_TICKERS or ALERTS_CHANNEL_FILTERS_<n>_MIN_SCORE");
         assertThatCode(() -> AlertProperties.checkFilterNames(
                 Set.of("ALERTS_CHANNEL_FILTERS_0_TICKERS", "ALERTS_CHANNEL_FILTERS_0_MIN_SCORE", "ALERTS_ENABLED", "PATH"), 1))
                 .doesNotThrowAnyException();
@@ -136,5 +139,11 @@ class AlertPropertiesTest {
                 5, 3, Duration.ofSeconds(5), Duration.ofMinutes(1), Duration.ofHours(1),
                 List.of(new ChannelFilter(List.of("ZZZZ"), "88"))).toString();
         assertThat(s).doesNotContain("SECRETTOKEN", "ZZZZ", "88");
+    }
+
+    @Test
+    void channelFilterToStringHidesValues() {
+        var s = new ChannelFilter(List.of("GME"), "90").toString();
+        assertThat(s).doesNotContain("GME", "90");
     }
 }

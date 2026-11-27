@@ -26,7 +26,7 @@ public record AlertProperties(
         @DefaultValue("PT1H") Duration maxFlagAge,
         @DefaultValue List<ChannelFilter> channelFilters) {
 
-    private static final Pattern FILTER_NAME = Pattern.compile("ALERTS_CHANNEL_FILTERS_([0-9]+)_(TICKERS|MIN_SCORE)");
+    private static final Pattern FILTER_NAME = Pattern.compile("ALERTS_CHANNEL_FILTERS_(0|[1-9][0-9]*)_(TICKERS|MIN_SCORE)");
 
     public AlertProperties {
         webhookUrls = webhookUrls.stream().map(String::strip).filter(s -> !s.isEmpty()).toList();
@@ -65,6 +65,11 @@ public record AlertProperties(
         @ConstructorBinding
         public ChannelFilter(@DefaultValue List<String> tickers, String minScore) {
             this(parseTickers(tickers), parseMinScore(minScore));
+        }
+
+        @Override
+        public String toString() {
+            return "ChannelFilter[tickers=" + tickers.size() + ", minScore=" + (minScore != null) + "]";
         }
 
         public boolean allows(FlagView flag) {
