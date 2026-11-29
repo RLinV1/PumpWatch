@@ -26,3 +26,16 @@ test("the landing evidence panel renders the shared Swing component", () => {
   assert.match(src, /<Swing swing=\{score\?\.swing\} mock=\{data\.mode === "mock"\}/);
   assert.doesNotMatch(src, /Expected range next hour/);
 });
+
+test("the terminal chart header shows the selected ticker's own swing", () => {
+  const src = read("components/live-view.tsx");
+  assert.match(block(src, "function ChartPanel("), /<Swing swing=\{swing\} mock=\{mode === "mock"\}/);
+  assert.match(src, /const row = scores\?\.find\(\(s\) => s\.ticker === ticker\);/);
+  assert.match(src, /<ChartPanel [^>]*swing=\{row\?\.swing\}/);
+});
+
+test("each terminal flag row shows that flag's own swing and the note appears once", () => {
+  const feed = block(read("components/live-view.tsx"), "function FlagFeed(");
+  assert.match(feed, /<Swing swing=\{f\.swing\} mock=\{mode === "mock"\} note=\{false\}/);
+  assert.equal(feed.split("Size of move, not direction. Not investment advice.").length - 1, 1);
+});

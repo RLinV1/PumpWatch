@@ -10,7 +10,7 @@ import { useAssistant } from "@/components/assistant-panel";
 import { AssistantWidget } from "@/components/assistant-widget";
 import { LookupPanel, useLookup } from "@/components/lookup-panel";
 import { flagContext } from "@/lib/flag-context";
-import { Message, Panel, Skeleton, Stale, Verdict, dirTone, modeTag, money, signed } from "@/components/term-panel";
+import { Message, Panel, Skeleton, Stale, Swing, Verdict, dirTone, modeTag, money, signed } from "@/components/term-panel";
 import { NOTICE, STREAM_URL, age, clock, compareFlags, parseFlagEvent, type Flag, type MarketMovers, type Quote, type Quotes, type Score, type Sentiment, type Timeline } from "@/lib/api";
 import { PANELS, parseCommand, type Panel as PanelId } from "@/lib/commands";
 import { btnGhost } from "@/lib/ui";
@@ -157,7 +157,7 @@ function SentimentBeside({ ticker, refreshKey }: { ticker: string; refreshKey: n
   return <p className="mb-2 text-xs text-mute" data-testid="sentiment-beside"><span className="text-accent">SENTIMENT</span> <span className="text-white">{body}</span> FinTwitBERT, with a separate possible-irony check. Context only: not part of the score and not shown to predict pumps.</p>;
 }
 
-function ChartPanel({ ticker, nonce, stale, refreshKey, quote, active }: { ticker: string; nonce: number; stale: string[]; refreshKey: number; quote?: Quote; active: boolean }) {
+function ChartPanel({ ticker, nonce, stale, refreshKey, quote, swing, active }: { ticker: string; nonce: number; stale: string[]; refreshKey: number; quote?: Quote; swing?: Score["swing"]; active: boolean }) {
   const { data, failed, done, retry, mode } = useApi<Timeline>(`/api/v1/tickers/${ticker}/timeline`, 30000, nonce, 6, refreshKey);
   const last = data?.scores.at(-1);
   return (
@@ -177,6 +177,7 @@ function ChartPanel({ ticker, nonce, stale, refreshKey, quote, active }: { ticke
               <Stale sources={stale} />
               {failed && <span className="text-xs text-yellow">Connection lost. Showing the last data received.</span>}
             </div>
+            <Swing swing={swing} mock={mode === "mock"} className="mb-2" />
             <SentimentBeside ticker={ticker} refreshKey={refreshKey} />
             <div className="min-h-0 flex-1"><LiveChart t={data} tall /></div>
           </>
@@ -248,8 +249,10 @@ function FlagFeed({ onPick, onAsk, extra, setExtra, refreshKey, onStream, active
                   </>
                 )}
               </p>
+              <Swing swing={f.swing} mock={mode === "mock"} note={false} />
             </li>
           ))}
+          <li className="px-2 py-1.5 text-xs text-mute">Size of move, not direction. Not investment advice.</li>
         </ul>
       )}
     </Panel>
@@ -323,7 +326,8 @@ export function LiveView() {
   const scores = w.data;
   const top = useMemo(() => [...(scores ?? [])].filter((score) => symbols.includes(score.ticker)).sort((a, b) => b.score - a.score)[0], [scores, symbols]);
   const ticker = pick ?? top?.ticker ?? symbols[0];
-  const stale = scores?.find((s) => s.ticker === ticker)?.staleSources ?? [];
+  const row = scores?.find((s) => s.ticker === ticker);
+  const stale = row?.staleSources ?? [];
   const nonce = extra.find((f) => f.ticker === ticker)?.id ?? 0;
   const quote = q.data?.quotes.find((item) => item.ticker === ticker);
   const mode = w.mode ?? q.mode ?? movers.mode;
@@ -527,7 +531,7 @@ export function LiveView() {
           <div key={id} hidden={!workspace.panels.includes(id)} className="min-h-0 [&>section]:h-full">
             {id === "watchlist" && <Watchlist w={w} q={q} ticker={ticker} onPick={setPick} symbols={symbols} onAdd={add} onRemove={remove} active={active === id} />}
             {id === "chart" && (ticker ? (
-              <ChartPanel key={ticker} ticker={ticker} nonce={nonce} stale={stale} refreshKey={refreshKey} quote={quote} active={active === id} />
+              <ChartPanel key={ticker} ticker={ticker} nonce={nonce} stale={stale} refreshKey={refreshKey} quote={quote} swing={row?.swing} active={active === id} />
             ) : (
               <Panel id="score-chart" number={2} title="Score chart" active={active === id}>
                 <Message title="No ticker selected" body="Add a stock to your watchlist or select a market mover." />
