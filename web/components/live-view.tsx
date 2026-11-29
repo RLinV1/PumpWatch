@@ -218,6 +218,8 @@ function FlagFeed({ onPick, onAsk, extra, setExtra, refreshKey, onStream, active
       ) : flags.length === 0 ? (
         <Message title="No flags yet" body="Nothing has crossed the flag threshold. New flags appear here the moment they are raised." />
       ) : (
+        <>
+        <p className="px-2 py-1.5 text-xs text-mute">Size of move, not direction. Not investment advice.</p>
         <ul>
           {flags.map((f) => (
             <li key={f.id} className="border-b border-line px-2 py-1.5 last:border-b-0">
@@ -252,8 +254,8 @@ function FlagFeed({ onPick, onAsk, extra, setExtra, refreshKey, onStream, active
               <Swing swing={f.swing} mock={mode === "mock"} note={false} />
             </li>
           ))}
-          <li className="px-2 py-1.5 text-xs text-mute">Size of move, not direction. Not investment advice.</li>
         </ul>
+        </>
       )}
     </Panel>
   );

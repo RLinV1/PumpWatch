@@ -39,3 +39,12 @@ test("each terminal flag row shows that flag's own swing and the note appears on
   assert.match(feed, /<Swing swing=\{f\.swing\} mock=\{mode === "mock"\} note=\{false\}/);
   assert.equal(feed.split("Size of move, not direction. Not investment advice.").length - 1, 1);
 });
+
+test("the flags note sits above the list, outside any list item", () => {
+  const feed = block(read("components/live-view.tsx"), "function FlagFeed(");
+  const note = "Size of move, not direction. Not investment advice.";
+  const at = feed.indexOf(note);
+  assert.ok(at >= 0);
+  assert.ok(at < feed.indexOf("<ul"), "note comes before the <ul");
+  assert.match(feed.slice(feed.lastIndexOf("<", at - 1)), /^<p /);
+});
