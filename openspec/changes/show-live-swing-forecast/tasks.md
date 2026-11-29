@@ -44,7 +44,7 @@
 - Consumes: `type Swing = { median: number; upperBand: number; regime: "calm" | "elevated" | "extreme" }` and `type Flag` (with `swing?: Swing | null`) from `web/lib/api.ts`.
 - Produces: `export function swingRange(s: Swing): string` in `web/lib/swing.ts`, imported as `./swing.ts` from `lib/` and `@/lib/swing` from components. `flagContext(f: Flag): string` keeps its signature.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `web/tests/swing.test.mjs`:
 
@@ -91,23 +91,23 @@ test("the swing survives the 600 character cap when drivers are long", () => {
 });
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run (from `web/`): `node --experimental-strip-types --test tests/swing.test.mjs tests/flag-context.test.mjs`
 Expected: FAIL. `swing.test.mjs` fails with `ERR_MODULE_NOT_FOUND` for `lib/swing.ts`; the flag-context tests fail on the missing swing sentence.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 `web/lib/swing.ts`: `import type { Swing } from "./api.ts";` and `export function swingRange(s: Swing): string` returning `` `about ${s.median.toFixed(1)}%, up to ${s.upperBand.toFixed(1)}% (high to low)` ``.
 
 `web/lib/flag-context.ts`: import `swingRange` from `./swing.ts`. Build the sentence `Next-hour swing: ${swingRange(f.swing)}, ${f.swing.regime.toLowerCase()} for this ticker. Size of move, not direction.` when `f.swing` is truthy, else `No next-hour swing forecast yet.`, and insert it (with one leading space) between `${catalyst}.` and the drivers part of `line`. Keep the control-character replace, `.slice(0, 600)` and the existing comment.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run (from `web/`): `node --experimental-strip-types --test tests/swing.test.mjs tests/flag-context.test.mjs`
 Expected: PASS, `# fail 0`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add web/lib/swing.ts web/lib/flag-context.ts web/tests/swing.test.mjs web/tests/flag-context.test.mjs
@@ -127,7 +127,7 @@ Use the `impeccable` and `design-taste-frontend` skills against `web/DESIGN.md` 
 - Consumes: `swingRange(s: Swing): string` from `@/lib/swing` (Task 1).
 - Produces: `export function Swing({ swing, mock, className }: { swing?: SwingForecast | null; mock?: boolean; className?: string })` in `web/components/term-panel.tsx`, where `SwingForecast` comes from `import type { DataMode, Swing as SwingForecast } from "@/lib/api"` (extend the existing type import).
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `web/tests/swing-display.test.mjs`:
 
@@ -162,28 +162,28 @@ test("the landing evidence panel renders the shared Swing component", () => {
 });
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run (from `web/`): `node --experimental-strip-types --test tests/swing-display.test.mjs`
 Expected: FAIL with "Swing is exported from term-panel.tsx" and the `<Swing` match failure.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 `Swing` renders one `<p>` with `data-testid="swing"`, `text-xs text-mute` and `className`. With a swing: a white span `Expected range next hour: {swingRange(swing)}.`, a `uppercase text-yellow` span with `{swing.regime}`, white ` for this ticker.`, then ` Mock forecast, not a model output.` only when `mock`, then ` Size of move, not direction. Not investment advice.` Without a swing: `No forecast yet. Size of move, not direction. Not investment advice.` Exact markup and spacing are the implementer's call under the design skills; the copy is fixed.
 
 `live-market.tsx`: keep the `<p className="text-accent">Expected swing, next hour</p>` heading and replace the conditional block and the trailing "Size of move" paragraph under it with `<Swing swing={score?.swing} mock={data.mode === "mock"} className="mt-1" />`. Import `Swing` from `./term-panel`.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run (from `web/`): `npm test`
 Expected: PASS, `# fail 0` (includes `notices.test.mjs`, which still finds `{NOTICE}` in `live-market.tsx`).
 
-- [ ] **Step 5: Lint and type-check**
+- [x] **Step 5: Lint and type-check**
 
 Run (from `web/`): `npm run lint` then `npm run build`
 Expected: lint prints no errors; build ends with the route table and no type errors.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add web/components/term-panel.tsx web/components/live-market.tsx web/tests/swing-display.test.mjs
@@ -202,7 +202,7 @@ Use the `impeccable` and `design-taste-frontend` skills against `web/DESIGN.md` 
 - Consumes: `Swing` component from `@/components/term-panel` (Task 2); the `Score` type already imported from `@/lib/api`.
 - Produces: `ChartPanel` gains prop `swing?: Score["swing"]` (no change to the `@/lib/api` import line).
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Append to `web/tests/swing-display.test.mjs`:
 
@@ -220,28 +220,28 @@ test("each terminal flag row shows that flag's own swing", () => {
 });
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run (from `web/`): `node --experimental-strip-types --test tests/swing-display.test.mjs`
 Expected: FAIL on the two new tests; the Task 2 tests still pass.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 - LiveView: replace `const stale = scores?.find((s) => s.ticker === ticker)?.staleSources ?? [];` with `const row = scores?.find((s) => s.ticker === ticker);` and `const stale = row?.staleSources ?? [];`. Add `swing={row?.swing}` to the `<ChartPanel ...>` call.
 - ChartPanel: add `swing` to the destructured props and `swing?: Score["swing"]` to its type. Insert `<Swing swing={swing} mock={mode === "mock"} className="mb-2" />` right after the score/verdict/quote `div`, before `<SentimentBeside`.
 - FlagFeed: insert `<Swing swing={f.swing} mock={mode === "mock"} />` inside each `<li>`, after the evidence `<p>`.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run (from `web/`): `npm test`
 Expected: PASS, `# fail 0`.
 
-- [ ] **Step 5: Lint and type-check**
+- [x] **Step 5: Lint and type-check**
 
 Run (from `web/`): `npm run lint` then `npm run build`
 Expected: no lint errors; build succeeds with no type errors.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add web/components/live-view.tsx web/tests/swing-display.test.mjs
@@ -255,16 +255,16 @@ git commit -m "feat(web): show the next-hour swing in the live chart and flag ro
 **Interfaces:**
 - Consumes: everything above. Mock data in `web/mock-api.mjs`: GME median 3.2 / upper 9.5 / extreme, AMC 2.1 / 6.4 / elevated, SNDL 0.6 / 1.8 / calm; flags exist only for GME and AMC.
 
-- [ ] **Step 1: Full checks**
+- [x] **Step 1: Full checks**
 
 Run (from `web/`): `npm ci` (only if `node_modules` is missing), `npm test`, `npm run lint`, `npm run build`
 Expected: `# fail 0`; no lint errors; build succeeds.
 
-- [ ] **Step 2: Start the app in mock mode**
+- [x] **Step 2: Start the app in mock mode**
 
 Confirm `web/.env` does not exist (no `.env` means `DATA_MODE=mock`). Run (from `web/`, in the background): `npm run dev`. Wait until `http://127.0.0.1:3000/live` answers.
 
-- [ ] **Step 3: Check `/live` with Playwright MCP**
+- [x] **Step 3: Check `/live` with Playwright MCP**
 
 `mcp__playwright__browser_navigate` to `http://127.0.0.1:3000/live`, then use `browser_snapshot` and `browser_evaluate` to confirm:
 - The status line shows `DATA MOCK`.
@@ -276,11 +276,11 @@ Confirm `web/.env` does not exist (no `.env` means `DATA_MODE=mock`). Run (from 
 - `browser_console_messages` shows no errors from the app.
 - `browser_resize` to 375x812 and reload: `document.documentElement.scrollWidth <= window.innerWidth` is true and the swing text on flag rows wraps inside the panel. Take a screenshot, then resize back.
 
-- [ ] **Step 4: Check the landing page**
+- [x] **Step 4: Check the landing page**
 
 Navigate to `http://127.0.0.1:3000/`. The evidence panel under "Expected swing, next hour" shows the shared component's copy for its ticker with "Mock forecast, not a model output.", and the footer still shows "MOCK DATA."
 
-- [ ] **Step 5: Stop the dev server and mark the change done**
+- [x] **Step 5: Stop the dev server and mark the change done**
 
 Stop `npm run dev`. Tick every box in this file and commit:
 
