@@ -72,10 +72,10 @@ export const dirTone = (value: number) => (value > 0 ? "text-up" : value < 0 ? "
 export function Swing({ swing, mock, note = true, className = "" }: { swing?: SwingForecast | null; mock?: boolean; note?: boolean; className?: string }) {
   const notice = note ? " Size of move, not direction. Not investment advice." : "";
   return (
-    <p data-testid="swing" className={`text-xs text-mute ${className}`}>
+    <p data-testid="swing" className={`max-w-[62ch] text-xs text-mute ${className}`}>
       {swing ? (
         <>
-          <span className="text-white">Expected range next hour: {swingRange(swing)}.</span>{" "}
+          <span className="text-accent">Expected range next hour: </span><span className="text-white">{swingRange(swing)}.</span>{" "}
           <span className="uppercase text-yellow">{swing.regime}</span>
           <span className="text-white"> for this ticker.</span>
           {mock && " Mock forecast, not a model output."}

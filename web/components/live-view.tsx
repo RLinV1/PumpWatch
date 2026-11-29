@@ -179,7 +179,7 @@ function ChartPanel({ ticker, nonce, stale, refreshKey, quote, swing, active }: 
             </div>
             <Swing swing={swing} mock={mode === "mock"} className="mb-2" />
             <SentimentBeside ticker={ticker} refreshKey={refreshKey} />
-            <div className="min-h-0 flex-1"><LiveChart t={data} tall /></div>
+            <div className="min-h-32 flex-1"><LiveChart t={data} tall /></div>
           </>
         )}
       </div>

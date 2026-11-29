@@ -48,3 +48,15 @@ test("the flags note sits above the list, outside any list item", () => {
   assert.ok(at < feed.indexOf("<ul"), "note comes before the <ul");
   assert.match(feed.slice(feed.lastIndexOf("<", at - 1)), /^<p /);
 });
+
+test("the swing label is amber, the range stays white, and lines are capped", () => {
+  const swing = block(read("components/term-panel.tsx"), "export function Swing(");
+  assert.match(swing, /<span className="text-accent">Expected range next hour: <\/span>/);
+  assert.match(swing, /<span className="text-white">\{swingRange\(swing\)\}\.<\/span>/);
+  assert.match(swing, /max-w-\[62ch\]/);
+});
+
+test("the chart keeps a readable plot height under the swing line", () => {
+  const chart = block(read("components/live-view.tsx"), "function ChartPanel(");
+  assert.match(chart, /min-h-32 flex-1/);
+});
