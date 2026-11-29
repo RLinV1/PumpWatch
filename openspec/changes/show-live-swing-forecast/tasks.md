@@ -125,7 +125,7 @@ Use the `impeccable` and `design-taste-frontend` skills against `web/DESIGN.md` 
 
 **Interfaces:**
 - Consumes: `swingRange(s: Swing): string` from `@/lib/swing` (Task 1).
-- Produces: `export function Swing({ swing, mock, className }: { swing?: SwingForecast | null; mock?: boolean; className?: string })` in `web/components/term-panel.tsx`, where `SwingForecast` comes from `import type { DataMode, Swing as SwingForecast } from "@/lib/api"` (extend the existing type import).
+- Produces: `export function Swing({ swing, mock, className, note }: { swing?: SwingForecast | null; mock?: boolean; className?: string; note?: boolean })` in `web/components/term-panel.tsx`, where `SwingForecast` comes from `import type { DataMode, Swing as SwingForecast } from "@/lib/api"` (extend the existing type import).
 
 - [x] **Step 1: Write the failing tests**
 
@@ -169,7 +169,7 @@ Expected: FAIL with "Swing is exported from term-panel.tsx" and the `<Swing` mat
 
 - [x] **Step 3: Implement**
 
-`Swing` renders one `<p>` with `data-testid="swing"`, `text-xs text-mute` and `className`. With a swing: a white span `Expected range next hour: {swingRange(swing)}.`, a `uppercase text-yellow` span with `{swing.regime}`, white ` for this ticker.`, then ` Mock forecast, not a model output.` only when `mock`, then ` Size of move, not direction. Not investment advice.` Without a swing: `No forecast yet. Size of move, not direction. Not investment advice.` Exact markup and spacing are the implementer's call under the design skills; the copy is fixed.
+`Swing` renders one `<p>` with `data-testid="swing"`, `max-w-[62ch] text-xs text-mute` and `className`. With a swing: an amber `text-accent` span `Expected range next hour: ` followed by a white span `{swingRange(swing)}.`, a `uppercase text-yellow` span with `{swing.regime}`, white ` for this ticker.`, then ` Mock forecast, not a model output.` only when `mock`, then ` Size of move, not direction. Not investment advice.` Without a swing: `No forecast yet. Size of move, not direction. Not investment advice.` Exact markup and spacing are the implementer's call under the design skills; the copy is fixed.
 
 `live-market.tsx`: keep the `<p className="text-accent">Expected swing, next hour</p>` heading and replace the conditional block and the trailing "Size of move" paragraph under it with `<Swing swing={score?.swing} mock={data.mode === "mock"} className="mt-1" />`. Import `Swing` from `./term-panel`.
 
@@ -216,7 +216,7 @@ test("the terminal chart header shows the selected ticker's own swing", () => {
 
 test("each terminal flag row shows that flag's own swing", () => {
   const feed = block(read("components/live-view.tsx"), "function FlagFeed(");
-  assert.match(feed, /<Swing swing=\{f\.swing\} mock=\{mode === "mock"\}/);
+  assert.match(feed, /<Swing swing=\{f\.swing\} mock=\{mode === "mock"\} note=\{false\}/);
 });
 ```
 
@@ -229,7 +229,7 @@ Expected: FAIL on the two new tests; the Task 2 tests still pass.
 
 - LiveView: replace `const stale = scores?.find((s) => s.ticker === ticker)?.staleSources ?? [];` with `const row = scores?.find((s) => s.ticker === ticker);` and `const stale = row?.staleSources ?? [];`. Add `swing={row?.swing}` to the `<ChartPanel ...>` call.
 - ChartPanel: add `swing` to the destructured props and `swing?: Score["swing"]` to its type. Insert `<Swing swing={swing} mock={mode === "mock"} className="mb-2" />` right after the score/verdict/quote `div`, before `<SentimentBeside`.
-- FlagFeed: insert `<Swing swing={f.swing} mock={mode === "mock"} />` inside each `<li>`, after the evidence `<p>`.
+- FlagFeed: insert `<Swing swing={f.swing} mock={mode === "mock"} note={false} />` inside each `<li>`, after the evidence `<p>`, and one `<p>` above the `<ul>` carrying "Size of move, not direction. Not investment advice.". Change the chart wrapper class to `min-h-32 flex-1`.
 
 - [x] **Step 4: Run the tests to verify they pass**
 

@@ -21,7 +21,7 @@ The `/live` terminal SHALL show the selected ticker's next-hour swing (median, u
 
 #### Scenario: No direction cue
 - **WHEN** a swing is shown on any surface
-- **THEN** it reads "Size of move, not direction. Not investment advice." and uses no green, red, arrow or sign
+- **THEN** the chart header and the landing panel read "Size of move, not direction. Not investment advice.", the Flags panel shows it once in a paragraph above the list, and no surface uses green, red, an arrow or a sign
 
 ### Requirement: Swing in the flag assistant context
 The flag assistant context SHALL include the flag's swing as median, upper band and lowercase regime, or say that no forecast exists yet, and SHALL stay at 600 characters or fewer with the swing kept when drivers are long.
