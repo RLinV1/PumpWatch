@@ -65,7 +65,7 @@ Checked against Spring Boot 3.5.16 in a scratch harness during planning:
     - `public boolean allows(FlagView flag)`
   - `AlertService(AlertStore, WebhookSender, AlertProperties, Clock)` calls `AlertProperties.checkFilterNames(System.getenv().keySet(), props.channelFilters().size())` before its log line.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `AlertPropertiesTest` binds the way the app does:
 
@@ -111,26 +111,26 @@ Tests (`T`, `flag` from `AlertServiceTest`):
 
 In `AlertServiceTest`, change `props(int)` to pass `List.of()` as the new last argument.
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 Run: `mvn -B -pl api -am test -Dtest=AlertPropertiesTest -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: `COMPILATION ERROR`, `cannot find symbol` for `ChannelFilter` / `checkFilterNames`.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 Make `ApiController.TICKER` public. Add the `AlertProperties` members and the `AlertService` constructor call from the Interfaces block. The Spring Boot parent already compiles with `-parameters`, which constructor binding needs.
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 Run: `mvn -B -pl api -am test -Dtest='AlertPropertiesTest,AlertServiceTest,AlertPlannerTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: `Tests run: ..., Failures: 0, Errors: 0` and `BUILD SUCCESS`. If `bindsDocumentedEnvironmentVariables` fails because nothing bound, stop and report. The env var naming is then an owner decision.
 
-- [ ] **Step 5: Run the module checks**
+- [x] **Step 5: Run the module checks**
 
 Run: `mvn -B -pl api -am verify`
 Expected: `BUILD SUCCESS`. Note any `Skipped` count from `JdbcAlertStoreDbTest` and whether Docker was on.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add api/src/main/java/dev/pumpwatch/api/ApiController.java api/src/main/java/dev/pumpwatch/api/alerts/AlertProperties.java api/src/main/java/dev/pumpwatch/api/alerts/AlertService.java api/src/test/java/dev/pumpwatch/api/alerts/AlertPropertiesTest.java api/src/test/java/dev/pumpwatch/api/alerts/AlertServiceTest.java
@@ -153,7 +153,7 @@ git commit -m "feat(api): bind and validate per-webhook alert filters (#134)"
 - Consumes: `AlertProperties.ChannelFilter` (`NONE`, `allows(FlagView)`, `(List<String>, String)` constructor), `AlertProperties.filter(int)` from Task 1.
 - Produces: `static Plan plan(List<FlagView> pending, AlertProperties.ChannelFilter filter, Map<String, Instant> lastAlerted, int sentLastMinute, Duration cooldown, int maxPerMinute)`. The first check in the loop is `if (!filter.allows(f)) { suppressed.add(f); continue; }`, before the cooldown lookup. `AlertService.plan()` passes `props.filter(i)`. Test helper `AlertServiceTest.props(int maxPerMinute, List<String> urls, List<AlertProperties.ChannelFilter> filters)`. `props(int)` delegates to it with `List.of(SECRET), List.of()`. Constant `AlertServiceTest.SECRET2 = "https://hooks.example.com/services/T000/B000/SECONDTOKEN"`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `AlertPlannerTest` (existing two tests pass `AlertProperties.ChannelFilter.NONE` as the new second argument, and their assertions stay the same):
 
@@ -186,29 +186,29 @@ git commit -m "feat(api): bind and validate per-webhook alert filters (#134)"
 
 This pins an existing store contract the feature relies on. It is expected to pass without store changes. Under Docker it must run, not skip.
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 Run: `mvn -B -pl api -am test -Dtest='AlertPlannerTest,AlertServiceTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: `COMPILATION ERROR` on the new `plan` argument. After the signature exists but before the `allows` check, the planner and service filter tests fail on their `suppressed`/`hasSize` assertions.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 Add the `filter` parameter and the `allows` check to `AlertPlanner.plan`, and pass `props.filter(i)` in `AlertService.plan()`. Docs:
 - `.env.example`, after `ALERTS_MAX_PER_MINUTE=5`: one `#` line saying each webhook can have an optional filter by its 0-based position in `ALERTS_WEBHOOK_URLS`, that flags failing it are never sent to that webhook, and that positions start at 0 with no gaps. Then two commented examples: `# ALERTS_CHANNEL_FILTERS_0_TICKERS=GME,AMC` and `# ALERTS_CHANNEL_FILTERS_0_MIN_SCORE=75`.
 - `docs/architecture/overview.md`: one sentence after "Replay-run flags are excluded from alert planning." saying each webhook can have an optional ticker allow-list and minimum score by position, and that flags failing it are recorded as suppressed for that channel and never sent there. Add a table row after `ALERTS_ENABLED`: `| \`ALERTS_CHANNEL_FILTERS_<n>_TICKERS\`, \`ALERTS_CHANNEL_FILTERS_<n>_MIN_SCORE\` | Optional per-webhook filter (0-based position) | Unset means every flag; invalid values stop startup |`.
 - `application.yml` is not changed. The indexed env vars bind by relaxed binding.
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 Run: `mvn -B -pl api -am test -Dtest='AlertPlannerTest,AlertServiceTest,AlertPropertiesTest,JdbcAlertStoreDbTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: `Failures: 0, Errors: 0`, `BUILD SUCCESS`. `JdbcAlertStoreDbTest` shows `Skipped: 0` with Docker on, or is skipped and reported as "skipped, Docker off".
 
-- [ ] **Step 5: Run the module checks**
+- [x] **Step 5: Run the module checks**
 
 Run: `mvn -B -pl api -am verify`
 Expected: `BUILD SUCCESS`.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add api/src/main/java/dev/pumpwatch/api/alerts/AlertPlanner.java api/src/main/java/dev/pumpwatch/api/alerts/AlertService.java api/src/test/java/dev/pumpwatch/api/alerts/AlertPlannerTest.java api/src/test/java/dev/pumpwatch/api/alerts/AlertServiceTest.java api/src/test/java/dev/pumpwatch/api/alerts/JdbcAlertStoreDbTest.java .env.example docs/architecture/overview.md
@@ -227,7 +227,7 @@ git commit -m "feat(api): apply per-webhook alert filters when planning (#134)"
 - Consumes: `HttpWebhookSender` (package-private, same package), `AlertServiceTest.FakeStore`, `MutableClock`, `flag`, `props(int, List<String>, List<ChannelFilter>)`, `AlertProperties.ChannelFilter`.
 - Produces: nothing for later tasks.
 
-- [ ] **Step 1: Write the delivery test**
+- [x] **Step 1: Write the delivery test**
 
 `realWebhookPostsReachOnlyMatchingChannels`:
 - Start `HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0)` with contexts `/one` and `/two`. Each appends the request body (UTF-8) to its own `CopyOnWriteArrayList<String>` and answers `204` with `-1` length. Stop the server in `finally`.
@@ -239,19 +239,19 @@ git commit -m "feat(api): apply per-webhook alert filters when planning (#134)"
   - `two` `hasSize(3)`
   - after a second `tick()`, the sizes are still 1 and 3
 
-- [ ] **Step 2: Run it**
+- [x] **Step 2: Run it**
 
 Run: `mvn -B -pl api -am test -Dtest=AlertFilterDeliveryTest -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: `Tests run: 1, Failures: 0`. It passes on first run, because Tasks 1 and 2 built the behaviour. Then, to prove it can fail, temporarily change the filter in the test to `ChannelFilter.NONE`, see `one` `hasSize(1)` fail with size 3, and revert.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add api/src/test/java/dev/pumpwatch/api/alerts/AlertFilterDeliveryTest.java
 git commit -m "test(api): deliver filtered alerts to a local webhook receiver (#134)"
 ```
 
-- [ ] **Step 4: Check Docker and the host ports**
+- [x] **Step 4: Check Docker and the host ports**
 
 The compose run uses a throwaway project, `-p pumpwatch-e2e`, with its own containers, network (`pumpwatch-e2e_default`) and volumes. It never touches the owner's `pumpwatch` project or its database volume. It still publishes the same fixed host ports, so it must not start while anything else holds them.
 
@@ -320,6 +320,6 @@ Expected: `docker compose -p pumpwatch-e2e ps -a` lists nothing, and `docker vol
 Run: `mvn -B verify` from the repo root (about 13 minutes, so run it in the background).
 Expected: `BUILD SUCCESS` for every module. Report the `Tests run / Failures / Errors / Skipped` lines for `api` and whether Docker was on.
 
-- [ ] **Step 10: Commit anything left**
+- [x] **Step 10: Commit anything left**
 
 If Steps 4 to 9 changed nothing tracked, there is nothing to commit. Never commit scratch files or `.env`.
