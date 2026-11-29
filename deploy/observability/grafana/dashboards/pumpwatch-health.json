@@ -219,7 +219,7 @@
     {
       "id": 40,
       "title": "Flag latency p95 (target 60 s)",
-      "description": "95% of flags were emitted within this time of their window's end, over the last 15 minutes. The red line is the 60 s target. Empty until a flag is emitted. Replays of old data show the data's age.",
+      "description": "95% of flags were emitted within this time of their window's end, over the last 15 minutes. The red line is the 60 s target. Live flags sit above it, because the feature stage waits 2 minutes for late data. Empty when no flag was emitted in the last 15 minutes. Replays show the data's age, up to 10 minutes.",
       "type": "timeseries",
       "gridPos": {
         "x": 0,

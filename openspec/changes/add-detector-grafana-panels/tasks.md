@@ -41,7 +41,7 @@
 - Consumes: `FlagStage.build(StreamsBuilder, Scorer, FlagConfig, MeterRegistry)`, test fixtures `STUB` and `CFG` already in `FlagStageTest`.
 - Produces: Prometheus series `pumpwatch_flag_latency_seconds_bucket` with an `le` bucket at 60 and finite buckets up to at least 300 (Tasks 2 and 3 query it).
 
-- [ ] **Step 1: Write the failing test** `latencyHistogramHasBucketsAroundTheSixtySecondTarget` in `FlagStageTest`
+- [x] **Step 1: Write the failing test** `latencyHistogramHasBucketsAroundTheSixtySecondTarget` in `FlagStageTest`
 
 ```java
 var prom = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
@@ -57,19 +57,19 @@ assertThat(top).isGreaterThanOrEqualTo(300);
 
 Imports: `io.micrometer.prometheusmetrics.PrometheusConfig`, `io.micrometer.prometheusmetrics.PrometheusMeterRegistry` (already a pipeline compile dependency).
 
-- [ ] **Step 2: Run it and see it fail**
+- [x] **Step 2: Run it and see it fail**
 
 Run (repo root): `mvn -B -q -pl pipeline -am test -Dtest=FlagStageTest -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: FAIL in `latencyHistogramHasBucketsAroundTheSixtySecondTarget`, "Expecting actual ... to contain pattern ... le=\"60".
 
-- [ ] **Step 3: Change the timer builder** at `FlagStage.java:53` to `Timer.builder("pumpwatch.flag.latency").publishPercentileHistogram().serviceLevelObjectives(Duration.ofSeconds(60)).maximumExpectedValue(Duration.ofMinutes(10)).register(meters)`. Keep the existing Javadoc line above it.
+- [x] **Step 3: Change the timer builder** at `FlagStage.java:53` to `Timer.builder("pumpwatch.flag.latency").publishPercentileHistogram().serviceLevelObjectives(Duration.ofSeconds(60)).maximumExpectedValue(Duration.ofMinutes(10)).register(meters)`. Keep the existing Javadoc line above it.
 
-- [ ] **Step 4: Run the pipeline tests**
+- [x] **Step 4: Run the pipeline tests**
 
 Run: `mvn -B -q -pl pipeline -am verify`
 Expected: BUILD SUCCESS, all `FlagStageTest` tests pass, including the existing count/max assertions.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add pipeline/src/main/java/dev/pumpwatch/pipeline/flagger/FlagStage.java pipeline/src/test/java/dev/pumpwatch/pipeline/flagger/FlagStageTest.java
@@ -86,7 +86,7 @@ git commit -m "feat(pipeline): resolve flag latency above 30 s for the 60 s targ
 - Consumes: series from Task 1 and the existing scorer and connector metrics (see `design.md` table).
 - Produces: alert names `FlagLatencyHigh`, `ScorerDropping`, `ConnectorDeadLetters`, `ConnectorStalled` (Task 3 node test and Task 4 runtime check look them up by name).
 
-- [ ] **Step 1: Write the failing rule tests** in `deploy/observability/alerts.test.yml`
+- [x] **Step 1: Write the failing rule tests** in `deploy/observability/alerts.test.yml`
 
 Top level: `rule_files: [alerts.yml]`, `evaluation_interval: 1m`. Each test group uses `interval: 1m`. Groups:
 
@@ -105,7 +105,7 @@ Top level: `rule_files: [alerts.yml]`, `evaluation_interval: 1m`. Each test grou
 Run (Git Bash, repo root): `MSYS_NO_PATHCONV=1 docker run --rm -v "$PWD/deploy/observability:/etc/prometheus:ro" --entrypoint promtool prom/prometheus:v3.5.0 test rules /etc/prometheus/alerts.test.yml`
 Expected: `FAILED:` with `alertname: FlagLatencyHigh` (and the other three) showing expected alerts but got none. If Docker is off, record "not run: Docker off" and continue; CI runs it in Task 4.
 
-- [ ] **Step 3: Append group `detector` to `alerts.yml`**, same style as group `website` (`labels: { severity: warning }`, `annotations.summary`):
+- [x] **Step 3: Append group `detector` to `alerts.yml`**, same style as group `website` (`labels: { severity: warning }`, `annotations.summary`):
 
 | alert | expr | for | summary |
 | --- | --- | --- | --- |
@@ -119,7 +119,7 @@ Expected: `FAILED:` with `alertname: FlagLatencyHigh` (and the other three) show
 Run: the Step 2 command, then `MSYS_NO_PATHCONV=1 docker run --rm -v "$PWD/deploy/observability:/etc/prometheus:ro" --entrypoint promtool prom/prometheus:v3.5.0 check rules /etc/prometheus/alerts.yml`
 Expected: `SUCCESS` for the unit tests; `SUCCESS: 8 rules found`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add deploy/observability/alerts.yml deploy/observability/alerts.test.yml
@@ -136,7 +136,7 @@ git commit -m "feat(ops): alert on flag latency, scorer drops and connector heal
 - Consumes: alert names from Task 2; metric names registered in Java.
 - Produces: a row panel titled exactly `Detector` (id 104) whose following panels, up to the next row, are the Detector panels (Task 4 finds them the same way).
 
-- [ ] **Step 1: Write the failing node tests** in `scripts/observability-config.test.mjs` with `node:test` and `node:assert/strict`, reading files relative to `new URL("..", import.meta.url)`:
+- [x] **Step 1: Write the failing node tests** in `scripts/observability-config.test.mjs` with `node:test` and `node:assert/strict`, reading files relative to `new URL("..", import.meta.url)`:
 
 `exported()`: walk `pipeline/src/main/java` and `connectors/src/main/java` with `readdirSync(dir, { recursive: true })`, match `/(Counter|Timer|Gauge)\.builder\("([a-z0-9_.]+)"/g`, replace `.` with `_`, then Counter → `name_total`; Timer → `name_seconds_bucket`, `_seconds_count`, `_seconds_sum`, `_seconds_max`; Gauge → `name`. `detector(panels)`: panels after the row titled `Detector` until the next `type: "row"`.
 
@@ -148,12 +148,12 @@ git commit -m "feat(ops): alert on flag latency, scorer drops and connector heal
 | `panel ids are unique and panels do not overlap` | no duplicate `id`; no two `gridPos` rectangles intersect |
 | `alerts.yml defines the detector alerts` | `alerts.yml` contains `- alert: X` for each of the four Task 2 names |
 
-- [ ] **Step 2: Run them and see them fail**
+- [x] **Step 2: Run them and see them fail**
 
 Run: `node --test scripts/observability-config.test.mjs`
 Expected: `detector row has the five panels in order` fails (no `Detector` row); the other four pass.
 
-- [ ] **Step 3: Add the Detector row** to the JSON. Same panel shape as panel 20 (`datasource {type: prometheus, uid: prometheus}`, `refId` A/B/C, `legendFormat`, `fieldConfig.defaults.unit`, plain-language `description`). Insert after panel 21 and move the Logs row down by 17: row 103 to `y: 72`, panel 30 to `y: 73`, panel 31 to `y: 79`.
+- [x] **Step 3: Add the Detector row** to the JSON. Same panel shape as panel 20 (`datasource {type: prometheus, uid: prometheus}`, `refId` A/B/C, `legendFormat`, `fieldConfig.defaults.unit`, plain-language `description`). Insert after panel 21 and move the Logs row down by 17: row 103 to `y: 72`, panel 30 to `y: 73`, panel 31 to `y: 79`.
 
 | id | type | gridPos x,y,w,h | title | expr (legend) | unit |
 | --- | --- | --- | --- | --- | --- |
@@ -168,12 +168,12 @@ Panels 40 and 44 draw a red threshold line: `"thresholds": {"mode": "absolute", 
 
 Descriptions: 40 `95% of flags were emitted within this time of their window's end, over the last 15 minutes. The red line is the 60 s target. Empty until a flag is emitted. Replays of old data show the data's age.` 41 `Windows the scorer scored, dropped as unreadable, and scored while a source was stale, per second by model. Dropped should stay at zero.` 42 `Records that arrived after their windows closed, per second by input topic. They never change an emitted feature.` 43 `Records each connector sent to the dead-letter topic because they failed validation. Empty when no connector is enabled.` 44 `Seconds since each connector's last successful fetch. Above the red line (120 s) the connector reports DOWN. Empty when no connector is enabled.`
 
-- [ ] **Step 4: Run the node tests and JSON parse**
+- [x] **Step 4: Run the node tests and JSON parse**
 
 Run: `node --test scripts/observability-config.test.mjs && node -e "JSON.parse(require('fs').readFileSync('deploy/observability/grafana/dashboards/pumpwatch-health.json','utf8'))"`
 Expected: `# pass 5`, `# fail 0`; the parse prints nothing.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add scripts/observability-config.test.mjs deploy/observability/grafana/dashboards/pumpwatch-health.json
@@ -193,13 +193,13 @@ git commit -m "feat(ops): add Detector row to the health dashboard (#135)"
 
 This script needs a live stack, so it runs in Task 5. The static counterpart is Task 3's node test.
 
-- [ ] **Step 1: Extend `problems()` in `check-observability.mjs`**
+- [x] **Step 1: Extend `problems()` in `check-observability.mjs`**
   - `DETECTOR_METRICS = ["pumpwatch_flag_latency_seconds_bucket", "pumpwatch_scorer_scored_total", "pumpwatch_scorer_dropped_total", "pumpwatch_scorer_stale_total", "pumpwatch_late_records_total"]`; each missing from `GET ${PROMETHEUS}/api/v1/label/__name__/values` adds `Prometheus has no <name>`. Connector metrics are not required: connectors are off by default.
   - `DETECTOR_ALERTS = ["FlagLatencyHigh", "ScorerDropping", "ConnectorDeadLetters", "ConnectorStalled"]`; each missing from the rule names in `GET ${PROMETHEUS}/api/v1/rules?type=alert` adds `Prometheus has no alert rule <name>`.
   - Replace the bare dashboard fetch with its result. No row titled `Detector` adds `dashboard has no Detector row`. For each Detector panel target, `GET ${PROMETHEUS}/api/v1/query?query=<encoded expr>`; a thrown error adds `panel "<title>" query failed: <message>`.
   - Success line: `observability ok: targets up, probes passing, logs flowing, dashboard and detector checks present`.
 
-- [ ] **Step 2: Add CI steps** after line 119, same image and mount:
+- [x] **Step 2: Add CI steps** after line 119, same image and mount:
 
 ```yaml
       - run: docker run --rm -v "$PWD/deploy/observability:/etc/prometheus:ro" --entrypoint promtool prom/prometheus:v3.5.0 check rules /etc/prometheus/alerts.yml
@@ -207,17 +207,17 @@ This script needs a live stack, so it runs in Task 5. The static counterpart is 
       - run: node --test scripts/observability-config.test.mjs
 ```
 
-- [ ] **Step 3: Update `docs/operations/observability.md`**
+- [x] **Step 3: Update `docs/operations/observability.md`**
   - Dashboard panels: a **Detector** section between **Java API** and **Logs** with one line per panel, using the Task 3 descriptions. Note: latency is measured from the scored window's end, so it includes the 2 minute feature grace, and replays of old data show the data's age.
   - Alerts table: four rows. `FlagLatencyHigh`: flag latency p95 over 15 minutes stays above 60 seconds for 5 minutes. `ScorerDropping`: the scorer drops unreadable input for 5 minutes. `ConnectorDeadLetters`: a connector dead-letters a record in the last 10 minutes. `ConnectorStalled`: a connector's last successful fetch is older than 2 minutes for 5 minutes.
   - Check script paragraph: add the detector metrics, the Detector queries and the four rules. Add `alerts.test.yml` and `node --test scripts/observability-config.test.mjs` under a short "Checks without the stack" line.
 
-- [ ] **Step 4: Run the static checks**
+- [x] **Step 4: Run the static checks**
 
 Run (repo root): `node --check scripts/check-observability.mjs && node --test scripts/observability-config.test.mjs`, then `docker compose --profile apps --profile observability config -q` (needs a `.env`; copy `.env.example` only if none exists, never print it).
 Expected: no output from `--check`; `# fail 0`; compose prints nothing and exits 0. If Docker is off, say compose config was not run.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add scripts/check-observability.mjs .github/workflows/ci.yml docs/operations/observability.md

@@ -87,10 +87,7 @@ The Java endpoints are on the services' private ports. Caddy and the web server 
 **Java API**: requests per second by HTTP status, and p95 latency per route.
 
 **Detector**
-- *Flag latency p95 (target 60 s)*: 95% of flags were emitted within this time of their window's
-  end, over the last 15 minutes. Empty until a flag is emitted. Latency is measured from the
-  scored window's end, so it includes the 2 minute feature grace, and replays of old data show
-  the data's age.
+- *Flag latency p95 (target 60 s)*: 95% of flags were emitted within this time of their window's end, over the last 15 minutes. Empty when no flag was emitted in the last 15 minutes. Latency counts from the scored window's end, so it includes the 2 minute feature grace and live flags sit above the 60 s line. Replays of old data show the data's age, up to 10 minutes (the top bucket).
 - *Scorer windows per second*: windows scored, dropped as unreadable, and scored while a source
   was stale, per model. Dropped should stay at zero.
 - *Late records per second by topic*: records that arrived after their windows closed. They
@@ -119,9 +116,7 @@ rules) and at http://127.0.0.1:9090/alerts. Nothing sends a notification.
 | `ConnectorDeadLetters` | A connector dead-letters a record in the last 10 minutes |
 | `ConnectorStalled` | A connector's last successful fetch is older than 2 minutes for 5 minutes |
 
-`FlagLatencyHigh` may fire on live data: the feature stage waits 2 minutes for late data before
-scoring a window, and latency counts from the window's end. It also fires when you replay old
-data, because the latency then equals the data's age. Neither means the detector is broken.
+`FlagLatencyHigh` fires whenever the detector flags live data. The feature stage waits 2 minutes for late data before it scores a window, and latency counts from the window's end, so every live flag takes at least 2 minutes. One flag is enough: the alert fires about 5 minutes after it and clears about 15 minutes after the last one. It also fires during a replay of old data, or while the pipeline catches up after a restart, because latency then equals the data's age. None of this means the detector is broken. The 60 second target stays as the PRD sets it; meeting it needs a shorter grace or a different start point for the measurement, which is a separate decision.
 
 ## Check script
 
