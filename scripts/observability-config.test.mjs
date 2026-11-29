@@ -57,8 +57,10 @@ test("every pumpwatch metric used is registered by the Java code", () => {
 
 test("detector queries aggregate and use no variables", () => {
   const found = exprs(detector(dashboard.panels));
+  assert.equal(found.length, 7);
   for (const e of found) {
     assert.match(e, /\b(sum|max) by \(/);
+    assert.doesNotMatch(e, /by \([^)]*\b(job|instance|service)\b/);
     assert.ok(!e.includes("$"), `${e} uses a variable`);
   }
 });
