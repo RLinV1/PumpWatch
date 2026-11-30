@@ -110,7 +110,7 @@ function validScoreView(s: Score): boolean {
 
 function validRules(r: FiredRule[] | undefined): boolean {
   return r === undefined || (Array.isArray(r) && r.length <= 20 && r.every((x) => !!x && typeof x === "object"
-    && typeof x.name === "string" && x.name !== "" && typeof x.feature === "string" && x.feature !== ""
+    && typeof x.name === "string" && x.name.trim() !== "" && typeof x.feature === "string" && x.feature.trim() !== ""
     && [x.value, x.threshold, x.points].every((n) => typeof n === "number" && Number.isFinite(n))));
 }
 

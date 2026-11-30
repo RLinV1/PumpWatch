@@ -32,7 +32,7 @@ export function FlagRules({ evidence, mock }: { evidence: Flag["evidence"]; mock
           <p className="text-accent">8-K items</p>
           <ul>
             {items.map((code, i) => (
-              <li key={`${code}-${i}`} className="break-words text-white">{itemLabel(code)}</li>
+              <li key={`${code}-${i}`} className="break-words border-t border-line py-0.5 text-white first:border-t-0">{itemLabel(code)}</li>
             ))}
           </ul>
         </div>
