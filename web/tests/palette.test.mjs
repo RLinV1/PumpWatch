@@ -61,3 +61,13 @@ test("a misspelt notify command never ranks the enabling action first", () => {
   }
   assert.deepEqual(parseCommand("NOTIFY ON"), parseCommand("notify on"));
 });
+
+test("every shared notify query ranks NOTIFY OFF first, and typing on may pick NOTIFY ON", () => {
+  const queries = ["notify", "notify of", "notif off", "notifyoff", "notify o", "notification", "notifications", "flag not", "stop notif", "notif", "flag notif"];
+  for (const q of queries) assert.equal(paletteItems(q, known).find((i) => i.group === "commands").run, "NOTIFY OFF", q);
+  for (const q of ["turn on notifications", "notification on"]) {
+    const run = paletteItems(q, known).find((i) => i.group === "commands" && /^NOTIFY/.test(i.run))?.run;
+    assert.ok(run === undefined || run === "NOTIFY ON", q);
+  }
+  assert.equal(parseCommand("NOTIFY ON").type, "notify");
+});
