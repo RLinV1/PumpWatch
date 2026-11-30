@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { LiveChart } from "./live-chart";
 import { Swing } from "./term-panel";
+import { FlagRules } from "./flag-rules";
 import { NOTICE, age, clock, type LandingData } from "@/lib/api";
 import { verdictOf } from "@/lib/verdict";
 
@@ -61,6 +62,7 @@ export default function LiveMarket({ data }: { data: LandingData }) {
                 {flag.evidence.topContributors.length > 0 && (
                   <p className="break-words text-mute">Flag contributions: {flag.evidence.topContributors.map((c) => `${c.featureGroup} (${c.delta >= 0 ? "+" : ""}${c.delta.toFixed(1)})`).join(", ")}.</p>
                 )}
+                <FlagRules evidence={flag.evidence} mock={data.mode === "mock"} />
               </>
             ) : <p className="text-mute">No recent flags. This ticker has not crossed the flag threshold.</p>}
             <p className="break-words text-xs text-mute">Model: {model ?? "Unavailable"}</p>

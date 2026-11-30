@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useApi } from "@/lib/use-api";
 import { sentimentSummary } from "@/lib/sentiment-summary";
 import { LiveChart } from "@/components/live-chart";
+import { FlagRules } from "@/components/flag-rules";
 import { MoversPanel, NewsPanel, SentimentPanel } from "@/components/market-context";
 import { useAssistant } from "@/components/assistant-panel";
 import { AssistantWidget } from "@/components/assistant-widget";
@@ -252,6 +253,12 @@ function FlagFeed({ onPick, onAsk, extra, setExtra, refreshKey, onStream, active
                 )}
               </p>
               <Swing swing={f.swing} mock={mode === "mock"} note={false} />
+              <details className="text-xs">
+                <summary className="inline-flex min-h-11 cursor-pointer items-center text-yellow focus-visible:outline-2 focus-visible:outline-yellow lg:min-h-7">
+                  Why this flag{(f.evidence.rules ?? []).length > 0 ? ` (${(f.evidence.rules ?? []).length} rule${(f.evidence.rules ?? []).length === 1 ? "" : "s"})` : ""}
+                </summary>
+                <FlagRules evidence={f.evidence} mock={mode === "mock"} />
+              </details>
             </li>
           ))}
         </ul>
