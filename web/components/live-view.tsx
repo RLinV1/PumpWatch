@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useApi } from "@/lib/use-api";
 import { sentimentSummary } from "@/lib/sentiment-summary";
 import { LiveChart } from "@/components/live-chart";
+import type { PriceBars } from "@/lib/api";
 import { MoversPanel, NewsPanel, SentimentPanel } from "@/components/market-context";
 import { useAssistant } from "@/components/assistant-panel";
 import { AssistantWidget } from "@/components/assistant-widget";
@@ -159,6 +160,7 @@ function SentimentBeside({ ticker, refreshKey }: { ticker: string; refreshKey: n
 
 function ChartPanel({ ticker, nonce, stale, refreshKey, quote, swing, active }: { ticker: string; nonce: number; stale: string[]; refreshKey: number; quote?: Quote; swing?: Score["swing"]; active: boolean }) {
   const { data, failed, done, retry, mode } = useApi<Timeline>(`/api/v1/tickers/${ticker}/timeline`, 30000, nonce, 6, refreshKey);
+  const price = useApi<PriceBars>(`/api/v1/tickers/${ticker}/bars`, 60000, nonce, 6, refreshKey);
   const last = data?.scores.at(-1);
   return (
     <Panel id="score-chart" number={2} title={`${ticker} score, last 6 hours`} tag={done && !failed ? modeTag(mode) : undefined} active={active} className="lg:col-start-2 lg:row-start-1">
@@ -179,7 +181,7 @@ function ChartPanel({ ticker, nonce, stale, refreshKey, quote, swing, active }: 
             </div>
             <Swing swing={swing} mock={mode === "mock"} className="mb-2" />
             <SentimentBeside ticker={ticker} refreshKey={refreshKey} />
-            <div className="min-h-32 flex-1"><LiveChart t={data} tall /></div>
+            <div className="min-h-32 flex-1"><LiveChart t={data} tall price={price} /></div>
           </>
         )}
       </div>
