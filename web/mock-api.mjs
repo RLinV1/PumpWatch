@@ -1,4 +1,5 @@
 import { parseSymbols } from "./market-quotes.mjs";
+import { parseBarsWindow } from "./price-bars.mjs";
 
 const NOTICE = "Risk signal only. Not investment advice. Pumpwatch is a non-commercial project.";
 const SYMBOLS = ["GME", "AMC", "SNDL"];
@@ -89,6 +90,22 @@ export function serveMockApi(request, response, now = Date.now()) {
     const timer = setInterval(() => send(now + Date.now() - started), 15000);
     response.once("close", () => clearInterval(timer));
     return;
+  }
+  const barsRoute = /^\/api\/v1\/tickers\/([A-Z]{1,5})\/bars$/.exec(url.pathname);
+  if (barsRoute) {
+    const window = parseBarsWindow(url.searchParams, now);
+    if (!window) return json(400, null, "invalid time range (maximum 6 hours)");
+    const ticker = barsRoute[1];
+    const seed = [...ticker].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 9973, 7);
+    const base = { GME: 24.5, AMC: 3.7, SNDL: 1.86 }[ticker] ?? Math.round((2 + (seed % 480) / 4) * 100) / 100;
+    const first = Math.ceil(window.from / 300000);
+    const bars = [];
+    for (let mark = first, i = 0; mark * 300000 <= window.to; mark++, i++) {
+      if (i >= 30 && i <= 32) continue;
+      const close = base * (1 + 0.02 * Math.sin(i / 6 + seed) + 0.005 * Math.sin(i * 1.7));
+      bars.push({ at: iso(mark * 300000), close: close < 1 ? Math.round(close * 10000) / 10000 : Math.round(close * 100) / 100 });
+    }
+    return json(200, { ticker, from: iso(window.from), to: iso(window.to), timeframe: "5Min", feed: "mock", bars });
   }
   const match = /^\/api\/v1\/tickers\/([A-Z]{1,5})\/timeline$/.exec(url.pathname);
   if (match) {
