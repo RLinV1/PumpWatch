@@ -224,3 +224,15 @@ test("the landing score carries swing through, and a bad swing rejects the score
   serve([{ ...score, swing: { ...swing, upperBand: 0.1 } }]);
   assert.notEqual((await api.loadLandingData())?.score?.swing?.upperBand, 0.1);
 });
+
+test("fired rules are optional and must be named with finite numbers", () => {
+  const rule = { name: "mention surge", feature: "mentionRatio", value: 12.4, threshold: 10, points: 35 };
+  const event = (rules) => JSON.stringify({ data: { ...flag, evidence: { ...flag.evidence, rules } } });
+  assert.deepEqual(api.parseFlagEvent(event([rule])).evidence.rules, [rule]);
+  assert.deepEqual(api.parseFlagEvent(event([])).evidence.rules, []);
+  assert.equal(api.parseFlagEvent(JSON.stringify({ data: flag })).evidence.rules, undefined);
+  for (const bad of [{ ...rule, value: null }, { ...rule, threshold: "10" }, { ...rule, points: Infinity }, { ...rule, name: "" }, { ...rule, feature: 3 }, null, "rule"])
+    assert.equal(api.parseFlagEvent(event([bad])), null);
+  assert.equal(api.parseFlagEvent(event(rule)), null);
+  assert.equal(api.parseFlagEvent(event(Array(21).fill(rule))), null);
+});

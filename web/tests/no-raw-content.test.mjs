@@ -17,6 +17,7 @@ const polluted = [
   ["/api/v1/watchlist", [{ ...score, text: "raw post" }]],
   ["/api/v1/flags", [{ ...flag, authorId: "did:plc:abc" }]],
   ["/api/v1/flags", [{ ...flag, evidence: { ...flag.evidence, posts: [{ text: "raw post" }] } }]],
+  ["/api/v1/flags", [{ ...flag, evidence: { ...flag.evidence, rules: [{ name: "mention surge", feature: "mentionRatio", value: 1, threshold: 1, points: 20, author: "alice" }] } }]],
   ["/api/v1/tickers/GME/timeline", { ...timeline, scores: [{ ...timeline.scores[0], text: "raw" }] }],
 ];
 
