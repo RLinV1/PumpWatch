@@ -113,6 +113,15 @@ public final class Validator {
             text(p, "evidence.modelVersion", e.modelVersion());
             finite(p, "evidence.score", e.score());
             e.topContributors().forEach(c -> finite(p, "contributor " + c.featureGroup() + " delta", c.delta()));
+            for (int i = 0; i < e.rules().size(); i++) {
+                var rule = e.rules().get(i);
+                var at = "evidence.rules[" + i + "].";
+                text(p, at + "name", rule.name());
+                text(p, at + "feature", rule.feature());
+                finite(p, at + "value", rule.value());
+                finite(p, at + "threshold", rule.threshold());
+                finite(p, at + "points", rule.points());
+            }
             if (e.catalyst() == null) p.add("evidence.catalyst is required");
             else if (e.catalyst().lookbackStart() == null || e.catalyst().lookbackEnd() == null)
                 p.add("evidence.catalyst lookback window is required");

@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import dev.pumpwatch.common.Flag.CatalystCheck;
 import dev.pumpwatch.common.Flag.Contributor;
 import dev.pumpwatch.common.Flag.Evidence;
+import dev.pumpwatch.common.Flag.Rule;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -39,6 +40,40 @@ class CommonTest {
         return new Flag(1, T, T, "GME", T, ev);
     }
 
+    static Flag flagWithRules() {
+        var ev = new Evidence(55, "rules-v1", List.of(new Contributor("social", 40)), 120, 3400,
+                new CatalystCheck(false, T.minusSeconds(3600), T, List.of()),
+                List.of(new Rule("mention surge", "mentionRatio", 12.4, 10, 35), new Rule("8-K filing", "filings24h", 1, 1, -20)));
+        return new Flag(1, T, T, "GME", T, ev);
+    }
+
+    static final String V1_FLAG_JSON = "{\"schemaVersion\":1,\"eventTime\":\"2025-01-02T14:30:00Z\",\"ingestTime\":\"2025-01-02T14:30:00Z\","
+            + "\"ticker\":\"GME\",\"raisedAt\":\"2025-01-02T14:30:00Z\",\"evidence\":{\"score\":0.93,\"modelVersion\":\"rule-1\","
+            + "\"topContributors\":[{\"featureGroup\":\"social\",\"delta\":0.4}],\"postCount\":120,\"tradeCount\":3400,"
+            + "\"catalyst\":{\"found\":false,\"lookbackStart\":\"2025-01-02T13:30:00Z\",\"lookbackEnd\":\"2025-01-02T14:30:00Z\",\"items\":[]}}}";
+
+    @Test
+    void flagJsonFromBeforeRulesStillParsesAndValidates() {
+        Flag old = Json.fromJson(V1_FLAG_JSON, Flag.class);
+        assertThat(old).isEqualTo(flag());
+        assertThat(old.evidence().rules()).isEmpty();
+        assertThat(Validator.validate(old)).isEmpty();
+        assertThat(SchemaVersions.FLAG).isEqualTo(1);
+        String nullRules = V1_FLAG_JSON.replace("\"items\":[]}", "\"items\":[]},\"rules\":null");
+        assertThat(Json.fromJson(nullRules, Flag.class).evidence().rules()).isEmpty();
+    }
+
+    @Test
+    void rejectsRulesWithMissingNamesOrNonFiniteNumbers() {
+        var ev = new Evidence(60, "rules-v1", List.of(), 1, 1, new CatalystCheck(false, T, T, List.of()),
+                List.of(new Rule("mention surge", "mentionRatio", 12.4, 10, 35),
+                        new Rule(" ", null, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)));
+        assertThat(Validator.validate(new Flag(1, T, T, "GME", T, ev))).containsExactly(
+                "evidence.rules[1].name is required", "evidence.rules[1].feature is required",
+                "evidence.rules[1].value must be a finite number", "evidence.rules[1].threshold must be a finite number",
+                "evidence.rules[1].points must be a finite number");
+    }
+
     @Test
     void jsonRoundTripsEveryRecordType() {
         Object[] all = {
@@ -48,7 +83,8 @@ class CommonTest {
             new Score(SchemaVersions.SCORE, T, T, "GME", T, 0.5, "rule-1", Set.of("social"), null),
             new Score(SchemaVersions.SCORE, T, T, "GME", T, 0.5, "rule-1", Set.of(),
                     new Swing(2.5, 6.0, Swing.Regime.ELEVATED)),
-            flag()
+            flag(),
+            flagWithRules()
         };
         for (Object o : all) {
             assertThat(Json.fromJson(Json.toJson(o), o.getClass())).isEqualTo(o);
@@ -75,6 +111,7 @@ class CommonTest {
         assertThat(Validator.validate(article())).isEmpty(); // empty tickers allowed
         assertThat(Validator.validate(filing())).isEmpty();
         assertThat(Validator.validate(flag())).isEmpty();
+        assertThat(Validator.validate(flagWithRules())).isEmpty();
         assertThat(Validator.validate(new DeadLetter("t", "r", null, T, T, 1))).isEmpty();
     }
 

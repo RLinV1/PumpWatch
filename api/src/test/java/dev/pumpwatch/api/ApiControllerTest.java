@@ -100,6 +100,22 @@ class ApiControllerTest {
     }
 
     @Test
+    void flagsCarryFiredRulesAndOlderFlagsAnEmptyList() throws Exception {
+        var withRules = new Flag.Evidence(72.5, "rules-v1", List.of(), 40, 12,
+                new Flag.CatalystCheck(false, T.minusSeconds(3600), T, List.of()),
+                List.of(new Flag.Rule("mention surge", "mentionRatio", 12.4, 10, 35)));
+        when(repo.recentFlags("live", 20)).thenReturn(List.of(new FlagView(8, "AMC", T, withRules), flag()));
+        mvc.perform(get("/api/v1/flags"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].evidence.rules[0].name").value("mention surge"))
+                .andExpect(jsonPath("$.data[0].evidence.rules[0].feature").value("mentionRatio"))
+                .andExpect(jsonPath("$.data[0].evidence.rules[0].value").value(12.4))
+                .andExpect(jsonPath("$.data[0].evidence.rules[0].threshold").value(10.0))
+                .andExpect(jsonPath("$.data[0].evidence.rules[0].points").value(35.0))
+                .andExpect(jsonPath("$.data[1].evidence.rules").isEmpty());
+    }
+
+    @Test
     void limitIsBounded() throws Exception {
         mvc.perform(get("/api/v1/flags?limit=0")).andExpect(status().isBadRequest());
         mvc.perform(get("/api/v1/flags?limit=101")).andExpect(status().isBadRequest());

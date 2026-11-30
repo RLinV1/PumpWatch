@@ -38,7 +38,7 @@ class NoRawContentTest {
         var offenders = new ArrayList<String>();
         for (Class<?> c : List.of(Envelope.class, Views.ScoreView.class, Views.FlagView.class, dev.pumpwatch.common.Swing.class, Views.Timeline.class,
                 Score.class, Flag.class)) walk(c, seen, offenders);
-        assertThat(seen).contains(Flag.Evidence.class, Views.ScorePoint.class, Views.FlagMarker.class);
+        assertThat(seen).contains(Flag.Evidence.class, Flag.Rule.class, Views.ScorePoint.class, Views.FlagMarker.class);
         assertThat(offenders).isEmpty();
     }
 
@@ -58,9 +58,11 @@ class NoRawContentTest {
         var repo = mock(ReadRepository.class);
         var ingest = new Ingest(repo);
         var evidence = new Flag.Evidence(70, "rules-1", List.of(new Flag.Contributor("chatter", 30)), 5, 2,
-                new Flag.CatalystCheck(false, T, T, List.of()));
+                new Flag.CatalystCheck(false, T, T, List.of()),
+                List.of(new Flag.Rule("mention surge", "mentionRatio", 12.4, 10, 35)));
         var swing = new dev.pumpwatch.common.Swing(1.5, 4.0, dev.pumpwatch.common.Swing.Regime.CALM);
-        String flagJson = pollute(Json.toJson(new Flag(1, T, T, "GME", T, evidence)));
+        String flagJson = pollute(Json.toJson(new Flag(1, T, T, "GME", T, evidence)))
+                .replace("\"name\":\"mention surge\"", "\"text\":\"" + POST_TEXT + "\",\"authorId\":\"" + AUTHOR + "\",\"name\":\"mention surge\"");
         String scoreJson = pollute(Json.toJson(new Score(SchemaVersions.SCORE, T, T, "GME", T, 55, "rules-1", Set.of("news"), swing)));
         ingest.handle(new ConsumerRecord<>("flags", 0, 1L, "GME", flagJson));
         ingest.handle(new ConsumerRecord<>("scores", 0, 1L, "GME", scoreJson));
@@ -68,6 +70,7 @@ class NoRawContentTest {
         var s = ArgumentCaptor.forClass(Score.class);
         verify(repo).saveFlag(anyString(), anyString(), anyInt(), anyLong(), f.capture());
         verify(repo).saveScore(anyString(), anyString(), anyInt(), anyLong(), s.capture());
+        assertThat(f.getValue().evidence().rules()).containsExactly(new Flag.Rule("mention surge", "mentionRatio", 12.4, 10, 35));
 
         var flagView = new Views.FlagView(1, f.getValue().ticker(), f.getValue().raisedAt(), f.getValue().evidence(), s.getValue().swing());
         var scoreView = new Views.ScoreView(s.getValue().ticker(), s.getValue().score(), s.getValue().modelVersion(),
