@@ -222,7 +222,9 @@ function FlagFeed({ onPick, onAsk, extra, setExtra, refreshKey, onStream, active
         <>
         <p className="px-2 py-1.5 text-xs text-mute">Size of move, not direction. Not investment advice.</p>
         <ul>
-          {flags.map((f) => (
+          {flags.map((f) => {
+            const n = f.evidence.rules?.length ?? 0;
+            return (
             <li key={f.id} className="border-b border-line px-2 py-1.5 last:border-b-0">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-0">
                 <button onClick={() => onPick(f.ticker)} className="inline-flex min-h-11 min-w-11 items-center font-semibold text-cyan underline lg:min-h-7">
@@ -253,14 +255,18 @@ function FlagFeed({ onPick, onAsk, extra, setExtra, refreshKey, onStream, active
                 )}
               </p>
               <Swing swing={f.swing} mock={mode === "mock"} note={false} />
-              <details className="text-xs">
-                <summary className="inline-flex min-h-11 cursor-pointer items-center text-yellow focus-visible:outline-2 focus-visible:outline-yellow lg:min-h-7">
-                  Why this flag{(f.evidence.rules ?? []).length > 0 ? ` (${(f.evidence.rules ?? []).length} rule${(f.evidence.rules ?? []).length === 1 ? "" : "s"})` : ""}
+              <details className="group text-xs">
+                <summary className="inline-flex min-h-11 cursor-pointer items-center gap-1 text-yellow focus-visible:outline-2 focus-visible:outline-yellow lg:min-h-7">
+                  <span aria-hidden="true" className="group-open:hidden">+</span>
+                  <span aria-hidden="true" className="hidden group-open:inline">−</span>
+                  Why this flag{n > 0 ? ` (${n} rule${n === 1 ? "" : "s"})` : ""}
+                  <span className="sr-only"> for {f.ticker}</span>
                 </summary>
                 <FlagRules evidence={f.evidence} mock={mode === "mock"} />
               </details>
             </li>
-          ))}
+            );
+          })}
         </ul>
         </>
       )}
