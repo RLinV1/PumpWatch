@@ -15,6 +15,7 @@ export type Score = {
   swing?: Swing | null;
 };
 export type Contributor = { featureGroup: string; delta: number };
+export type FiredRule = { name: string; feature: string; value: number; threshold: number; points: number };
 export type Flag = {
   id: number;
   ticker: string;
@@ -27,6 +28,7 @@ export type Flag = {
     postCount: number;
     tradeCount: number;
     catalyst: { found: boolean; items: string[] } | null;
+    rules?: FiredRule[];
   };
 };
 export type Timeline = {
@@ -108,10 +110,16 @@ function validScoreView(s: Score): boolean {
     && validDate(s.computedAt) && typeof s.modelVersion === "string" && strings(s.staleSources));
 }
 
+function validRules(r: FiredRule[] | undefined): boolean {
+  return r === undefined || (Array.isArray(r) && r.length <= 20 && r.every((x) => !!x && typeof x === "object"
+    && typeof x.name === "string" && x.name.trim() !== "" && typeof x.feature === "string" && x.feature.trim() !== ""
+    && [x.value, x.threshold, x.points].every((n) => typeof n === "number" && Number.isFinite(n))));
+}
+
 function validFlag(f: Flag): boolean {
   return !!(f && validSwing(f.swing) && !hasRawContent(f) && validTicker(f.ticker) && validCount(f.id) && validDate(f.raisedAt)
     && f.evidence && validScore(f.evidence.score) && typeof f.evidence.modelVersion === "string"
-    && validCount(f.evidence.postCount) && validCount(f.evidence.tradeCount)
+    && validCount(f.evidence.postCount) && validCount(f.evidence.tradeCount) && validRules(f.evidence.rules)
     && Array.isArray(f.evidence.topContributors) && f.evidence.topContributors.every((c) => c
       && typeof c.featureGroup === "string" && Number.isFinite(c.delta))
     && (f.evidence.catalyst === null || (f.evidence.catalyst && typeof f.evidence.catalyst.found === "boolean"

@@ -33,6 +33,43 @@ class RuleScorerTest {
     }
 
     @Test
+    void rulesAreTheFiredRowOfEachTermInTableOrder() {
+        assertThat(scorer.rules(f(5, 10, 5, 0.06, 0))).containsExactly(
+                new Flag.Rule("mention surge", "mentionRatio", 10, 10, 35),
+                new Flag.Rule("broad chatter", "distinctAuthors", 5, 5, 5),
+                new Flag.Rule("price jump", "return", 0.06, 0.05, 20));
+        assertThat(scorer.rules(f(5, 1, 1, 0.0, 10))).isEmpty();
+    }
+
+    @Test
+    void firedRulePointsSumToTheUnclampedScore() {
+        for (Map<String, Double> v : List.of(
+                Map.of("mentionRatio", 10.0, "distinctAuthors", 5.0, "return", 0.06),
+                Map.of("mentionRatio", 10.0, "return", 0.2, "newsOutlets6h", 3.0, "filings24h", 2.0, "catalystPrecededMove", 1.0),
+                Map.of("mentionRatio", 3.0, "newAccountShare", 0.6, "volumeRatio", 20.0))) {
+            assertThat(points(scorer.rules(with(v)))).isEqualTo(scorer.score(with(v)).score());
+        }
+        Map<String, Double> maxed = Map.of("mentionRatio", 99.0, "distinctAuthors", 99.0, "newAccountShare", 0.9,
+                "duplicateShare", 0.9, "return", 0.5, "volume", 5e6, "volumeRatio", 30.0);
+        assertThat(points(scorer.rules(with(maxed)))).isEqualTo(140);
+        assertThat(scorer.score(with(maxed)).score()).isEqualTo(100);
+        Map<String, Double> explained = Map.of("filings24h", 1.0, "newsOutlets6h", 5.0);
+        assertThat(points(scorer.rules(with(explained)))).isEqualTo(-50);
+        assertThat(scorer.score(with(explained)).score()).isZero();
+    }
+
+    @Test
+    void anomalyRulesCarryTheZScoreFeatureAndValue() {
+        assertThat(RuleScorer.anomaly().rules(with(Map.of("z.mentionRatio", 7.0, "z.return", 5.0)))).containsExactly(
+                new Flag.Rule("mention surge", "z.mentionRatio", 7.0, 5, 35),
+                new Flag.Rule("price jump", "z.return", 5.0, 5, 35));
+    }
+
+    private static double points(List<Flag.Rule> rules) {
+        return rules.stream().mapToDouble(Flag.Rule::points).sum();
+    }
+
+    @Test
     void quietWindowScoresZero() {
         assertThat(scorer.score(f(5, 1, 1, 0.0, 10)).score()).isZero();
         assertThat(scorer.contributors(f(5, 1, 1, 0.0, 10))).isEmpty();

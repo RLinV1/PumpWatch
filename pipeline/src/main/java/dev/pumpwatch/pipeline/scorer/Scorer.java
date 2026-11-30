@@ -15,4 +15,8 @@ public interface Scorer {
     default List<Flag.Contributor> contributors(Features features) {
         return Occlusion.explain(this, features);
     }
+
+    default List<Flag.Rule> rules(Features features) {
+        return List.of();
+    }
 }

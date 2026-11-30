@@ -20,6 +20,14 @@ import org.junit.jupiter.api.io.TempDir;
 
 /** Uses the synthetic fixture in src/test/resources/onnx-model/vol-fixture-v1 (regenerate with make_vol_fixture.py). */
 class VolatilityScorerTest {
+    @Test
+    void theWrapperKeepsTheWrappedScorersFiredRules() {
+        RuleScorer pump = new RuleScorer();
+        Features f = RuleScorerTest.f(5, 10, 5, 0.06, 0);
+        assertThat(pump.rules(f)).hasSize(3);
+        assertThat(VolatilityScorer.orBaseline("").on(pump).rules(f)).isEqualTo(pump.rules(f));
+    }
+
     static final Path FIXTURE = Path.of("src/test/resources/onnx-model/vol-fixture-v1");
     static final ObjectMapper JSON = new ObjectMapper();
     static final Offset<Double> EPS = Offset.offset(1e-9);

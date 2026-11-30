@@ -82,6 +82,9 @@ class SystemProofTest {
         assertThat(f.evidence().catalyst().found()).isFalse();
         assertThat(f.evidence().catalyst().lookbackEnd()).isEqualTo(f.raisedAt());
         assertThat(f.evidence().catalyst().items()).isEmpty();
+        double sum = f.evidence().rules().stream().mapToDouble(Flag.Rule::points).sum();
+        assertThat(f.evidence().rules()).isNotEmpty();
+        assertThat(Math.max(0, Math.min(100, sum))).isEqualTo(f.evidence().score());
     }
 
     @Test
