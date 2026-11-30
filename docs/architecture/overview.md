@@ -141,7 +141,8 @@ failed reads.
 
 Optional alerts read live flags from the database. A durable alert outbox,
 per-channel deduplication, ticker cooldown, burst digests and retry backoff govern
-webhook delivery. Replay-run flags are excluded from alert planning.
+webhook delivery. Replay-run flags are excluded from alert planning. Each webhook can have an optional ticker allow-list and
+minimum score by position; flags failing it are recorded as suppressed for that channel and never sent there.
 
 ## Web context path
 
@@ -277,6 +278,7 @@ template is [`.env.example`](../../.env.example); real credentials must remain u
 | `SENTIMENT_ENABLED` | Web sentiment in live mode | No Alpaca key; needs model/Jetstream access |
 | `SEC_ENABLED`, `FINNHUB_ENABLED`, `RSS_ENABLED` | Optional Java catalyst sources | Need their own configuration and usage verification |
 | `ALERTS_ENABLED` | Live-flag webhook delivery | Off by default; needs private webhook URLs |
+| `ALERTS_CHANNEL_FILTERS_<n>_TICKERS`, `ALERTS_CHANNEL_FILTERS_<n>_MIN_SCORE` | Optional per-webhook filter (0-based position) | Unset means every flag; invalid values stop startup |
 | `API_TRUSTED_PROXIES` | Spring trusted-proxy address regex | Loopback by default; configure the exact private web host when separated |
 | `PORT` | Web listener | Defaults to 3000; independent of Spring ports |
 

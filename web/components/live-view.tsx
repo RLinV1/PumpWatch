@@ -5,18 +5,21 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useApi } from "@/lib/use-api";
 import { sentimentSummary } from "@/lib/sentiment-summary";
 import { LiveChart } from "@/components/live-chart";
+import type { PriceBars } from "@/lib/api";
 import { MoversPanel, NewsPanel, SentimentPanel } from "@/components/market-context";
 import { useAssistant } from "@/components/assistant-panel";
 import { AssistantWidget } from "@/components/assistant-widget";
 import { LookupPanel, useLookup } from "@/components/lookup-panel";
 import { flagContext } from "@/lib/flag-context";
-import { Message, Panel, Skeleton, Stale, Verdict, dirTone, modeTag, money, signed } from "@/components/term-panel";
+import { Message, Panel, Skeleton, Stale, Swing, Verdict, dirTone, modeTag, money, signed } from "@/components/term-panel";
 import { NOTICE, STREAM_URL, age, clock, compareFlags, parseFlagEvent, type Flag, type MarketMovers, type Quote, type Quotes, type Score, type Sentiment, type Timeline } from "@/lib/api";
 import { PANELS, parseCommand, type Panel as PanelId } from "@/lib/commands";
 import { btnGhost } from "@/lib/ui";
 import { verdictOf } from "@/lib/verdict";
 import { GROUP_TITLE, paletteItems, type PaletteItem } from "@/lib/palette";
 import { addTicker, parseWatchlist, readWatchlist, saveWatchlist, subscribeWatchlist } from "@/lib/watchlist";
+import { NotifyToggle, useFlagAlerts } from "@/components/notify-toggle";
+import { disableNotify, enableNotify, notifyMessage, parseNotifyPrefs, readNotifyPrefs } from "@/lib/flag-alerts";
 import { WorkspaceToolbar } from "@/components/workspace-toolbar";
 import { parseWorkspace, readWorkspace, revealPanel, saveWorkspace, subscribeWorkspace, type Workspace } from "@/lib/workspace";
 
@@ -29,6 +32,7 @@ const HELP: [string, string][] = [
   ["MODE", "Say whether the data is mock or live."],
   ["LOOK GME  /  DES GME", "Stock lookup (panel 7): snapshot, performance, indicators, beta and volatility."],
   ["ADD AMC  /  RM AMC", "Add a stock to your browser-saved watchlist, or remove it."],
+  ["NOTIFY ON  /  NOTIFY OFF", "Browser notifications for new flags on your watchlist at or above the minimum score (65 by default). Asks for permission only when you turn it on."],
   ["SEL FLAG", "Select a ticker that shares its name with a command."],
   ["RF", "Reload every panel."],
   ["/", "Return to the command line. Type to search tickers and commands; Up and Down pick, Enter runs, Esc clears. With nothing typed, Up and Down recall earlier commands."],
@@ -157,8 +161,9 @@ function SentimentBeside({ ticker, refreshKey }: { ticker: string; refreshKey: n
   return <p className="mb-2 text-xs text-mute" data-testid="sentiment-beside"><span className="text-accent">SENTIMENT</span> <span className="text-white">{body}</span> FinTwitBERT, with a separate possible-irony check. Context only: not part of the score and not shown to predict pumps.</p>;
 }
 
-function ChartPanel({ ticker, nonce, stale, refreshKey, quote, active }: { ticker: string; nonce: number; stale: string[]; refreshKey: number; quote?: Quote; active: boolean }) {
+function ChartPanel({ ticker, nonce, stale, refreshKey, quote, swing, active }: { ticker: string; nonce: number; stale: string[]; refreshKey: number; quote?: Quote; swing?: Score["swing"]; active: boolean }) {
   const { data, failed, done, retry, mode } = useApi<Timeline>(`/api/v1/tickers/${ticker}/timeline`, 30000, nonce, 6, refreshKey);
+  const price = useApi<PriceBars>(`/api/v1/tickers/${ticker}/bars`, 60000, nonce, 6, refreshKey);
   const last = data?.scores.at(-1);
   return (
     <Panel id="score-chart" number={2} title={`${ticker} score, last 6 hours`} tag={done && !failed ? modeTag(mode) : undefined} active={active} className="lg:col-start-2 lg:row-start-1">
@@ -177,8 +182,9 @@ function ChartPanel({ ticker, nonce, stale, refreshKey, quote, active }: { ticke
               <Stale sources={stale} />
               {failed && <span className="text-xs text-yellow">Connection lost. Showing the last data received.</span>}
             </div>
+            <Swing swing={swing} mock={mode === "mock"} className="mb-2" />
             <SentimentBeside ticker={ticker} refreshKey={refreshKey} />
-            <div className="min-h-0 flex-1"><LiveChart t={data} tall /></div>
+            <div className="min-h-32 flex-1"><LiveChart t={data} tall price={price} /></div>
           </>
         )}
       </div>
@@ -186,22 +192,24 @@ function ChartPanel({ ticker, nonce, stale, refreshKey, quote, active }: { ticke
   );
 }
 
-function FlagFeed({ onPick, onAsk, extra, setExtra, refreshKey, onStream, active }: { onPick: (t: string) => void; onAsk: (f: Flag) => void; extra: Flag[]; setExtra: (f: (o: Flag[]) => Flag[]) => void; refreshKey: number; onStream: (open: boolean) => void; active: boolean }) {
+function FlagFeed({ onPick, onAsk, symbols, extra, setExtra, refreshKey, onStream, active }: { onPick: (t: string) => void; onAsk: (f: Flag) => void; symbols: string[]; extra: Flag[]; setExtra: (f: (o: Flag[]) => Flag[]) => void; refreshKey: number; onStream: (open: boolean) => void; active: boolean }) {
   const { data, failed, done, retry, mode } = useApi<Flag[]>("/api/v1/flags?limit=20", 3600e3, 0, undefined, refreshKey);
+  const alerts = useFlagAlerts(symbols, mode, onPick);
   const [open, setOpen] = useState(false);
 
   // EventSource reconnects by itself and resends Last-Event-ID, so a dropped stream resumes without gaps.
   useEffect(() => {
     const es = new EventSource(STREAM_URL);
-    es.onopen = () => { setOpen(true); onStream(true); retry(); };
+    es.onopen = () => { alerts.open(); setOpen(true); onStream(true); retry(); };
     es.onerror = () => { setOpen(false); onStream(false); };
     es.addEventListener("flag", (e) => {
       const f = parseFlagEvent((e as MessageEvent).data);
       if (!f) return;
+      alerts.flag(f);
       setExtra((o) => (o.some((x) => x.id === f.id) ? o : [f, ...o].slice(0, 50)));
     });
     return () => es.close();
-  }, [setExtra, retry, onStream]);
+  }, [setExtra, retry, onStream, alerts]);
 
   const flags = useMemo(() => {
     const seen = new Set<number>();
@@ -210,6 +218,7 @@ function FlagFeed({ onPick, onAsk, extra, setExtra, refreshKey, onStream, active
 
   return (
     <Panel id="flags" number={3} title="Flags" tag={open ? (mode === "mock" ? "MOCK STREAM" : "STREAMING") : done ? "RECONNECTING" : undefined} active={active} className="lg:col-start-3 lg:row-start-1">
+      <NotifyToggle />
       {!done && flags.length === 0 ? (
         <Skeleton rows={3} />
       ) : failed && !data && flags.length === 0 ? (
@@ -217,6 +226,8 @@ function FlagFeed({ onPick, onAsk, extra, setExtra, refreshKey, onStream, active
       ) : flags.length === 0 ? (
         <Message title="No flags yet" body="Nothing has crossed the flag threshold. New flags appear here the moment they are raised." />
       ) : (
+        <>
+        <p className="px-2 py-1.5 text-xs text-mute">Size of move, not direction. Not investment advice.</p>
         <ul>
           {flags.map((f) => (
             <li key={f.id} className="border-b border-line px-2 py-1.5 last:border-b-0">
@@ -248,9 +259,11 @@ function FlagFeed({ onPick, onAsk, extra, setExtra, refreshKey, onStream, active
                   </>
                 )}
               </p>
+              <Swing swing={f.swing} mock={mode === "mock"} note={false} />
             </li>
           ))}
         </ul>
+        </>
       )}
     </Panel>
   );
@@ -323,7 +336,8 @@ export function LiveView() {
   const scores = w.data;
   const top = useMemo(() => [...(scores ?? [])].filter((score) => symbols.includes(score.ticker)).sort((a, b) => b.score - a.score)[0], [scores, symbols]);
   const ticker = pick ?? top?.ticker ?? symbols[0];
-  const stale = scores?.find((s) => s.ticker === ticker)?.staleSources ?? [];
+  const row = scores?.find((s) => s.ticker === ticker);
+  const stale = row?.staleSources ?? [];
   const nonce = extra.find((f) => f.ticker === ticker)?.id ?? 0;
   const quote = q.data?.quotes.find((item) => item.ticker === ticker);
   const mode = w.mode ?? q.mode ?? movers.mode;
@@ -394,6 +408,11 @@ export function LiveView() {
         setOut(message ? { kind: "error", text: message.toUpperCase() } : { kind: "info", text: `REMOVED ${cmd.ticker}.` });
         break;
       }
+      case "notify":
+        void (cmd.on ? enableNotify() : Promise.resolve(disableNotify())).then((result) => {
+          setOut({ kind: result === "denied" || result === "unsupported" ? "error" : "info", text: notifyMessage(result, parseNotifyPrefs(readNotifyPrefs()).minScore).toUpperCase() });
+        });
+        break;
       case "help": setOut({ kind: "help", text: "" }); break;
       case "refresh": setRefreshKey((key) => key + 1); setOut({ kind: "info", text: "RELOADING ALL PANELS." }); break;
       case "ask": void assistant.ask(cmd.question); setAssistantOpen(true); setOut({ kind: "info", text: "ASKING THE ASSISTANT. THE ANSWER APPEARS IN THE CHAT AT THE BOTTOM RIGHT." }); break;
@@ -527,13 +546,13 @@ export function LiveView() {
           <div key={id} hidden={!workspace.panels.includes(id)} className="min-h-0 [&>section]:h-full">
             {id === "watchlist" && <Watchlist w={w} q={q} ticker={ticker} onPick={setPick} symbols={symbols} onAdd={add} onRemove={remove} active={active === id} />}
             {id === "chart" && (ticker ? (
-              <ChartPanel key={ticker} ticker={ticker} nonce={nonce} stale={stale} refreshKey={refreshKey} quote={quote} active={active === id} />
+              <ChartPanel key={ticker} ticker={ticker} nonce={nonce} stale={stale} refreshKey={refreshKey} quote={quote} swing={row?.swing} active={active === id} />
             ) : (
               <Panel id="score-chart" number={2} title="Score chart" active={active === id}>
                 <Message title="No ticker selected" body="Add a stock to your watchlist or select a market mover." />
               </Panel>
             ))}
-            {id === "flags" && <FlagFeed onPick={setPick} onAsk={askAboutFlag} extra={extra} setExtra={setExtra} refreshKey={refreshKey} onStream={onStream} active={active === id} />}
+            {id === "flags" && <FlagFeed onPick={setPick} onAsk={askAboutFlag} symbols={symbols} extra={extra} setExtra={setExtra} refreshKey={refreshKey} onStream={onStream} active={active === id} />}
             {id === "news" && <NewsPanel key={ticker ?? "market"} ticker={ticker} refreshKey={refreshKey} active={active === id} />}
             {id === "sentiment" && (ticker ? <SentimentPanel key={ticker} ticker={ticker} refreshKey={refreshKey} active={active === id} /> : (
               <Panel id="stock-sentiment" number={5} title="Sentiment" active={active === id}>

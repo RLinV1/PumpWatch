@@ -1,0 +1,104 @@
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'pumpwatch_flag_latency_seconds_bucket{le="60.0"}'
+        values: '0x30'
+      - series: 'pumpwatch_flag_latency_seconds_bucket{le="600.0"}'
+        values: '0+1x30'
+      - series: 'pumpwatch_flag_latency_seconds_bucket{le="+Inf"}'
+        values: '0+1x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: FlagLatencyHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Flag latency p95 is above 60 seconds
+
+  - interval: 1m
+    input_series:
+      - series: 'pumpwatch_flag_latency_seconds_bucket{le="60.0"}'
+        values: '0+1x30'
+      - series: 'pumpwatch_flag_latency_seconds_bucket{le="600.0"}'
+        values: '0+1x30'
+      - series: 'pumpwatch_flag_latency_seconds_bucket{le="+Inf"}'
+        values: '0+1x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: FlagLatencyHigh
+        exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      - series: 'pumpwatch_flag_latency_seconds_bucket{le="60.0"}'
+        values: '0x30'
+      - series: 'pumpwatch_flag_latency_seconds_bucket{le="600.0"}'
+        values: '0x30'
+      - series: 'pumpwatch_flag_latency_seconds_bucket{le="+Inf"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: FlagLatencyHigh
+        exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      - series: 'pumpwatch_scorer_dropped_total{model="rules-v1"}'
+        values: '0+1x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ScorerDropping
+        exp_alerts:
+          - exp_labels:
+              model: rules-v1
+              severity: warning
+            exp_annotations:
+              summary: Scorer rules-v1 is dropping unreadable input
+
+  - interval: 1m
+    input_series:
+      - series: 'pumpwatch_scorer_dropped_total{model="rules-v1"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ScorerDropping
+        exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      - series: 'pumpwatch_connector_dead_letter_total{connector="rss"}'
+        values: '0x5 1x20'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: ConnectorDeadLetters
+        exp_alerts:
+          - exp_labels:
+              connector: rss
+              severity: warning
+            exp_annotations:
+              summary: Connector rss is sending records to the dead-letter topic
+      - eval_time: 20m
+        alertname: ConnectorDeadLetters
+        exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      - series: 'pumpwatch_connector_last_fetch_age_seconds{connector="rss"}'
+        values: '30+60x15'
+      - series: 'pumpwatch_connector_last_fetch_age_seconds{connector="sec"}'
+        values: '30x15'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ConnectorStalled
+        exp_alerts:
+          - exp_labels:
+              connector: rss
+              severity: warning
+            exp_annotations:
+              summary: Connector rss has not fetched for over 2 minutes

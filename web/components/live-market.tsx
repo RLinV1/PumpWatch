@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { LiveChart } from "./live-chart";
+import { Swing } from "./term-panel";
 import { NOTICE, age, clock, type LandingData } from "@/lib/api";
 import { verdictOf } from "@/lib/verdict";
 
@@ -41,16 +42,7 @@ export default function LiveMarket({ data }: { data: LandingData }) {
             )}
             <div>
               <p className="text-accent">Expected swing, next hour</p>
-              {score?.swing ? (
-                <>
-                  <p className="mt-1 text-white">
-                    Expected range next hour: about {score.swing.median.toFixed(1)}%, up to {score.swing.upperBand.toFixed(1)}% (high to low).{" "}
-                    <span className="uppercase text-yellow">{score.swing.regime}</span> for this ticker.
-                  </p>
-                  {data.mode === "mock" && <p className="text-mute">Mock forecast, not a model output.</p>}
-                </>
-              ) : <p className="mt-1 text-mute">No forecast yet.</p>}
-              <p className="mt-1 text-mute">Size of move, not direction. Not investment advice.</p>
+              <Swing swing={score?.swing} mock={data.mode === "mock"} className="mt-1" />
             </div>
             {score && score.staleSources.length > 0 && (
               <p className="text-mute">Stale inputs: {score.staleSources.join(", ")}. This score may lag.</p>

@@ -23,6 +23,7 @@ import org.slf4j.LoggerFactory;
 
 class AlertServiceTest {
     static final String SECRET = "https://hooks.example.com/services/T000/B000/SECRETTOKEN";
+    static final String SECRET2 = "https://hooks.example.com/services/T000/B000/SECONDTOKEN";
     static final Instant T = Instant.parse("2026-01-01T00:00:00Z");
 
     static FlagView flag(long id, String ticker, Instant at, double score) {
@@ -35,7 +36,7 @@ class AlertServiceTest {
     static class FakeStore implements AlertStore {
         final List<FlagView> flags = new ArrayList<>();
         final Set<String> ledger = new HashSet<>();
-        final Map<String, Instant> last = new HashMap<>();
+        final Map<String, Map<String, Instant>> last = new HashMap<>();
         final List<Due> outbox = new ArrayList<>();
         final Map<Long, Instant> nextAt = new HashMap<>();
         final Map<Long, Integer> attempts = new HashMap<>();
@@ -47,11 +48,11 @@ class AlertServiceTest {
         public List<FlagView> pendingFlags(String ch, Instant since, int limit) {
             return flags.stream().filter(f -> !ledger.contains(ch + f.id()) && !f.raisedAt().isBefore(since)).toList();
         }
-        public Map<String, Instant> lastAlerted(String ch) { return last; }
+        public Map<String, Instant> lastAlerted(String ch) { return last.getOrDefault(ch, Map.of()); }
         public int singlesSince(String ch, Instant since) { return (int) singles.stream().filter(i -> !i.isBefore(since)).count(); }
         boolean decide(String ch, FlagView f, boolean alerted) {
             if (!ledger.add(ch + f.id())) return false;
-            if (alerted) last.merge(f.ticker(), f.raisedAt(), (a, b) -> a.isAfter(b) ? a : b);
+            if (alerted) last.computeIfAbsent(ch, k -> new HashMap<>()).merge(f.ticker(), f.raisedAt(), (a, b) -> a.isAfter(b) ? a : b);
             return true;
         }
         void out(String ch, String payload, Instant now) {
@@ -87,8 +88,12 @@ class AlertServiceTest {
     }
 
     static AlertProperties props(int maxPerMinute) {
-        return new AlertProperties(true, List.of(SECRET), "http://localhost:3000/", Duration.ofMinutes(30),
-                maxPerMinute, 3, Duration.ofSeconds(5), Duration.ofMinutes(1), Duration.ofHours(1));
+        return props(maxPerMinute, List.of(SECRET), List.of());
+    }
+
+    static AlertProperties props(int maxPerMinute, List<String> urls, List<AlertProperties.ChannelFilter> filters) {
+        return new AlertProperties(true, urls, "http://localhost:3000/", Duration.ofMinutes(30),
+                maxPerMinute, 3, Duration.ofSeconds(5), Duration.ofMinutes(1), Duration.ofHours(1), filters);
     }
 
     @Test
@@ -170,6 +175,52 @@ class AlertServiceTest {
             assertThat(logged).isNotEmpty().noneMatch(l -> l.contains("SECRETTOKEN") || l.contains("hooks.example.com"));
             assertThat(store.outbox).noneMatch(d -> d.payload().contains("SECRETTOKEN") || d.channel().contains("hooks"));
             assertThat(store.ledger).noneMatch(k -> k.contains("SECRETTOKEN"));
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
+
+    @Test
+    void filteredFlagsAreSuppressedOnlyOnTheirChannel() {
+        var store = new FakeStore();
+        store.flags.add(flag(1, "GME", T, 80));
+        store.flags.add(flag(2, "TSLA", T, 90));
+        store.flags.add(flag(3, "AMC", T, 60));
+        var posts = new ArrayList<String[]>();
+        WebhookSender sender = (url, msg) -> { posts.add(new String[] {url, msg}); return 200; };
+        var props = props(5, List.of(SECRET, SECRET2),
+                List.of(new AlertProperties.ChannelFilter(List.of("GME", "AMC"), "75")));
+        var svc = new AlertService(store, sender, props, new MutableClock());
+        svc.tick();
+        var first = posts.stream().filter(p -> p[0].equals(SECRET)).map(p -> p[1]).toList();
+        var second = posts.stream().filter(p -> p[0].equals(SECRET2)).map(p -> p[1]).toList();
+        assertThat(first).hasSize(1);
+        assertThat(first.get(0)).contains("GME");
+        assertThat(second).hasSize(3);
+        assertThat(store.ledger).contains("webhook-1" + 2, "webhook-1" + 3);
+        assertThat(store.pendingFlags("webhook-1", T.minusSeconds(3600), 200)).isEmpty();
+        svc.tick();
+        assertThat(posts.stream().filter(p -> p[0].equals(SECRET)).count()).isEqualTo(1);
+        assertThat(posts.stream().filter(p -> p[0].equals(SECRET2)).count()).isEqualTo(3);
+    }
+
+    @Test
+    void filterValuesNeverReachLogs() {
+        var logger = (Logger) LoggerFactory.getLogger("dev.pumpwatch.api");
+        var appender = new ListAppender<ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            var store = new FakeStore();
+            store.flags.add(flag(1, "ZZZZ", T, 90));
+            store.flags.add(flag(2, "QQQQ", T, 95));
+            WebhookSender sender = (url, msg) -> { throw new IllegalArgumentException("bad uri " + url); };
+            var props = props(5, List.of(SECRET), List.of(new AlertProperties.ChannelFilter(List.of("ZZZZ"), "88")));
+            var svc = new AlertService(store, sender, props, new MutableClock());
+            svc.tick();
+            svc.tick();
+            var logged = appender.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
+            assertThat(logged).isNotEmpty().noneMatch(l -> l.contains("ZZZZ") || l.contains("QQQQ") || l.contains("88"));
         } finally {
             logger.detachAppender(appender);
         }
