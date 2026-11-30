@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { DataMode, Flag } from "@/lib/api";
+import { btnGhost, btnPrimary } from "@/lib/ui";
 import {
   MIN_SCORES,
   createAlertTracker,
@@ -64,7 +65,7 @@ export function NotifyToggle() {
           type="button"
           aria-pressed={on}
           onClick={toggle}
-          className={`inline-flex min-h-11 items-center gap-2 border border-accent px-2 font-semibold uppercase tracking-wide active:translate-y-px lg:min-h-7 ${on ? "bg-accent text-bg" : "text-accent hover:bg-accent hover:text-bg"}`}
+          className={`${on ? btnPrimary : btnGhost} gap-2 lg:h-7 lg:px-2`}
         >
           Notify me
           <span aria-hidden="true">{on ? "ON" : "OFF"}</span>
@@ -74,7 +75,7 @@ export function NotifyToggle() {
           <select
             value={prefs.minScore}
             onChange={(event) => saveNotifyPrefs({ ...prefs, minScore: Number(event.target.value) })}
-            className="min-h-11 border border-line-strong bg-bg px-2 text-white lg:min-h-7"
+            className="min-h-11 border border-line-strong bg-bg px-2 text-base text-white lg:min-h-7 lg:text-xs"
           >
             {MIN_SCORES.map((score) => (
               <option key={score} value={score}>
