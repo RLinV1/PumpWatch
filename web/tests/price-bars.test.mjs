@@ -1,0 +1,102 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { MAX_BARS_WINDOW_MS, createBarsLoader, parseBarsWindow } from "../price-bars.mjs";
+
+const FROM = Date.parse("2026-10-29T14:00:00Z");
+const TO = FROM + MAX_BARS_WINDOW_MS;
+const iso = (ms) => new Date(ms).toISOString();
+const bar = (ms, c) => ({ t: iso(ms).replace(".000", ""), o: c, h: c, l: c, c, v: 100, n: 3, vw: c });
+function upstream(body) {
+  const calls = [];
+  const fetchImpl = async (url, options) => { calls.push({ url: new URL(url), options }); return Response.json(body); };
+  return { calls, fetchImpl };
+}
+const loader = (fetchImpl, extra = {}) => createBarsLoader({ fetchImpl, keyId: "key", secretKey: "secret", feed: "iex", ...extra });
+
+test("parses the chart window and caps it at six hours", () => {
+  assert.equal(MAX_BARS_WINDOW_MS, 21600000);
+  assert.deepEqual(parseBarsWindow(new URLSearchParams(""), TO), { from: FROM, to: TO });
+  assert.deepEqual(parseBarsWindow(new URLSearchParams({ from: iso(FROM), to: iso(TO) }), 0), { from: FROM, to: TO });
+  for (const q of [{ from: iso(FROM - 1), to: iso(TO) }, { from: iso(TO), to: iso(TO) }, { from: "nope" }, { to: "nope" }]) {
+    assert.equal(parseBarsWindow(new URLSearchParams(q), TO), null, JSON.stringify(q));
+  }
+});
+
+test("requests 5-minute bars for one ticker with server-side keys", async () => {
+  const { calls, fetchImpl } = upstream({ bars: [bar(FROM, 24.1)], symbol: "GME", next_page_token: null });
+  const data = await loader(fetchImpl, { feed: "sip" })("GME", FROM, TO);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url.origin + calls[0].url.pathname, "https://data.alpaca.markets/v2/stocks/GME/bars");
+  assert.deepEqual(Object.fromEntries(calls[0].url.searchParams), { timeframe: "5Min", start: iso(FROM), end: iso(TO), feed: "sip", limit: "100" });
+  assert.equal(calls[0].options.headers["APCA-API-KEY-ID"], "key");
+  assert.equal(calls[0].options.headers["APCA-API-SECRET-KEY"], "secret");
+  assert.deepEqual(data, { ticker: "GME", from: iso(FROM), to: iso(TO), timeframe: "5Min", feed: "sip", bars: [{ at: bar(FROM, 1).t, close: 24.1 }] });
+});
+
+test("drops unusable bars, sorts by time and never fills gaps", async () => {
+  const m = 300000;
+  const { fetchImpl } = upstream({ bars: [bar(FROM + 6 * m, 25), bar(FROM, 24), bar(FROM + m, 0), { ...bar(FROM + 2 * m, 1), c: "x" }, { ...bar(FROM + 3 * m, 1), t: "nope" }, bar(FROM - m, 23), bar(TO + m, 26), bar(FROM + m * 1, 24.2)] });
+  const data = await loader(fetchImpl)("GME", FROM, TO);
+  assert.deepEqual(data.bars.map((b) => b.close), [24, 24.2, 25]);
+});
+
+test("treats a null bar list as an empty window", async () => {
+  assert.deepEqual((await loader(upstream({ bars: null, symbol: "GME", next_page_token: null }).fetchImpl)("GME", FROM, TO)).bars, []);
+});
+
+test("shares in-flight reads and caches each five-minute window for 60 seconds", async () => {
+  const { calls, fetchImpl } = upstream({ bars: [bar(FROM, 24)] });
+  let now = 0;
+  const load = loader(fetchImpl, { now: () => now });
+  const [a, b] = await Promise.all([load("GME", FROM, TO), load("GME", FROM, TO)]);
+  assert.strictEqual(a, b);
+  now = 59999;
+  assert.strictEqual(await load("GME", FROM + 1000, TO + 1000), a);
+  assert.equal(calls.length, 1);
+  await load("GME", FROM + 300000, TO + 300000);
+  assert.equal(calls.length, 2);
+  now = 60000;
+  await load("GME", FROM, TO);
+  assert.equal(calls.length, 3);
+});
+
+test("evicts the oldest cached window past 50 entries", async () => {
+  const { calls, fetchImpl } = upstream({ bars: [] });
+  const load = loader(fetchImpl, { now: () => 0 });
+  for (let i = 0; i <= 50; i++) await load("GME", FROM + i * 300000, TO + i * 300000);
+  assert.equal(calls.length, 51);
+  await load("GME", FROM, TO);
+  assert.equal(calls.length, 52);
+});
+
+test("rejects bad requests before calling upstream and sanitizes failures with a cooldown", async () => {
+  let calls = 0;
+  let now = 0;
+  let broken = true;
+  const load = loader(async () => { calls++; return broken ? new Response("private upstream test-secret", { status: 503 }) : Response.json({ bars: [] }); }, { now: () => now });
+  for (const [t, f, e] of [["gme", FROM, TO], ["TOOLONG", FROM, TO], ["GME", FROM - 1, TO], ["GME", TO, TO], ["GME", NaN, TO]]) {
+    await assert.rejects(load(t, f, e), { message: "Invalid bars request" });
+  }
+  assert.equal(calls, 0);
+  await assert.rejects(load("GME", FROM, TO), { message: "Price bars unavailable" });
+  await assert.rejects(load("GME", FROM, TO), { message: "Price bars unavailable" });
+  assert.equal(calls, 1);
+  now = 5000;
+  broken = false;
+  assert.deepEqual((await load("GME", FROM, TO)).bars, []);
+  for (const body of [[], { bars: {} }, { bars: "x" }]) {
+    await assert.rejects(loader(async () => Response.json(body))("GME", FROM, TO), { message: "Price bars unavailable" });
+  }
+});
+
+test("has a five-second deadline that aborts upstream and needs credentials", async () => {
+  let signal;
+  const start = Date.now();
+  await assert.rejects(loader((_u, o) => { signal = o.signal; return new Promise(() => {}); })("GME", FROM, TO), { message: "Price bars unavailable" });
+  assert.equal(signal.aborted, true);
+  assert.ok(Date.now() - start < 6500);
+  let calls = 0;
+  await assert.rejects(createBarsLoader({ fetchImpl: async () => { calls++; }, keyId: "", secretKey: "" })("GME", FROM, TO), { message: "Price bars unavailable" });
+  await assert.rejects(loader(async () => { calls++; }, { feed: "otc" })("GME", FROM, TO), { message: "Price bars unavailable" });
+  assert.equal(calls, 0);
+});
