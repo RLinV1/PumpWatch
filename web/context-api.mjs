@@ -2,11 +2,12 @@ const NOTICE = "Risk signal only. Not investment advice. Pumpwatch is a non-comm
 
 // These reads stay on the web host so provider credentials never reach the browser.
 import { parseSymbols } from "./market-quotes.mjs";
+import { parseBarsWindow } from "./price-bars.mjs";
 
-export function createContextApi({ loadMovers, loadNews, loadQuotes, sentiment, loadRecentSentiment }) {
+export function createContextApi({ loadMovers, loadNews, loadQuotes, loadBars, sentiment, loadRecentSentiment }) {
   return (request, response) => {
     const url = new URL(request.url, "http://localhost");
-    const match = /^\/api\/v1\/tickers\/([^/]+)\/(news|sentiment)$/.exec(url.pathname);
+    const match = /^\/api\/v1\/tickers\/([^/]+)\/(news|sentiment|bars)$/.exec(url.pathname);
     if (!match && !["/api/v1/news", "/api/v1/market-movers", "/api/v1/quotes"].includes(url.pathname)) return false;
     const json = (status, data, error) => {
       if (response.destroyed || response.writableEnded) return;
@@ -21,7 +22,9 @@ export function createContextApi({ loadMovers, loadNews, loadQuotes, sentiment, 
     if (url.pathname === "/api/v1/quotes" && !symbols) { json(400, null, "Invalid symbols"); return true; }
     const sample = url.searchParams.get("sample") ?? "stream";
     if (match?.[2] === "sentiment" && !["stream", "top", "latest"].includes(sample)) { json(400, null, "Invalid sentiment sample"); return true; }
-    Promise.resolve().then(() => match ? match[2] === "news" ? loadNews(match[1]) : sample === "stream" ? sentiment.snapshot(match[1]) : loadRecentSentiment(match[1], sample)
+    const win = match?.[2] === "bars" ? parseBarsWindow(url.searchParams, Date.now()) : null;
+    if (match?.[2] === "bars" && !win) { json(400, null, "Invalid time range (maximum 6 hours)"); return true; }
+    Promise.resolve().then(() => match ? match[2] === "news" ? loadNews(match[1]) : match[2] === "bars" ? loadBars(match[1], win.from, win.to) : sample === "stream" ? sentiment.snapshot(match[1]) : loadRecentSentiment(match[1], sample)
       : url.pathname === "/api/v1/news" ? loadNews(null) : symbols ? loadQuotes(symbols) : loadMovers())
       .then((data) => json(200, data), () => { response.setHeader("Retry-After", "5"); json(503, null, "Data is temporarily unavailable"); });
     return true;

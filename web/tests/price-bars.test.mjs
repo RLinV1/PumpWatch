@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createContextApi } from "../context-api.mjs";
 import { MAX_BARS_WINDOW_MS, createBarsLoader, parseBarsWindow } from "../price-bars.mjs";
 
 const FROM = Date.parse("2026-10-29T14:00:00Z");
@@ -104,4 +105,40 @@ test("has a five-second deadline that aborts upstream and needs credentials", as
 test("rejects a truncated page instead of dropping the newest bars", async () => {
   const { fetchImpl } = upstream({ bars: [bar(FROM, 24.1)], symbol: "GME", next_page_token: "x" });
   await assert.rejects(loader(fetchImpl)("GME", FROM, TO), /Price bars unavailable/);
+});
+
+function reply() {
+  const out = { headers: {}, status: 0, body: "" };
+  return Object.assign(out, { setHeader(k, v) { out.headers[k] = v; }, writeHead(s) { out.status = s; }, end(b) { out.body = JSON.parse(b); } });
+}
+const flush = () => new Promise((r) => setTimeout(r, 10));
+
+test("bars route validates ticker and window, passes the window to the loader and never leaks upstream detail", async () => {
+  const reads = [];
+  const handle = createContextApi({ loadBars: async (ticker, from, to) => { reads.push([ticker, from, to]); if (ticker === "BAD") throw new Error("PRIVATE"); return { ticker, from: iso(from), to: iso(to), timeframe: "5Min", feed: "iex", bars: [] }; } });
+  const win = `from=${iso(FROM)}&to=${iso(TO)}`;
+  for (const url of ["/api/v1/tickers/gme/bars", `/api/v1/tickers/GME/bars?from=${iso(FROM - 3600000)}&to=${iso(TO)}`, "/api/v1/tickers/GME/bars?from=nope", `/api/v1/tickers/GME/bars?${win}&runId=r1`]) {
+    const r = reply();
+    assert.equal(handle({ url, method: "GET" }, r), true);
+    await flush();
+    assert.equal(r.status, 400, url);
+  }
+  const post = reply();
+  handle({ url: `/api/v1/tickers/GME/bars?${win}`, method: "POST" }, post);
+  assert.equal(post.status, 405);
+  assert.equal(reads.length, 0);
+  const ok = reply();
+  handle({ url: `/api/v1/tickers/GME/bars?${win}`, method: "GET" }, ok);
+  await flush();
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers["X-Pumpwatch-Data-Mode"], "live");
+  assert.equal(ok.body.mode, "live");
+  assert.match(ok.body.notice, /Not investment advice/);
+  assert.deepEqual(reads, [["GME", FROM, TO]]);
+  const failed = reply();
+  handle({ url: `/api/v1/tickers/BAD/bars?${win}`, method: "GET" }, failed);
+  await flush();
+  assert.equal(failed.status, 503);
+  assert.equal(failed.headers["Retry-After"], "5");
+  assert.ok(!JSON.stringify(failed.body).includes("PRIVATE"));
 });

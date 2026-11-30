@@ -4,6 +4,7 @@ import { applySecurityHeaders, canonicalApiUrl, isApiRequest, sanitizeForwarding
 import { serveMockApi } from "./mock-api.mjs";
 import { loadRootEnv } from "./env.cjs";
 import { createMarketMoversLoader } from "./market-movers.mjs";
+import { createBarsLoader } from "./price-bars.mjs";
 import { createQuotesLoader } from "./market-quotes.mjs";
 import { createStockNewsLoader } from "./stock-news.mjs";
 import { createNewsSentimentLoader } from "./news-sentiment.mjs";
@@ -21,6 +22,7 @@ const credentials = { keyId: process.env.ALPACA_KEY_ID, secretKey: process.env.A
 const sentiment = createBlueskySentiment({ watchlist, enabled: mode === "live" && process.env.SENTIMENT_ENABLED === "true" });
 const loadQuotes = createQuotesLoader({ ...credentials, feed: process.env.ALPACA_FEED ?? "iex" });
 const contextApi = createContextApi({
+  loadBars: createBarsLoader({ ...credentials, feed: process.env.ALPACA_FEED ?? "iex" }),
   loadMovers: createMarketMoversLoader({ ...credentials, feed: process.env.ALPACA_FEED ?? "iex", watchlist }),
   loadNews: createNewsSentimentLoader({ loadNews: createStockNewsLoader(credentials), enabled: process.env.NEWS_SENTIMENT_ENABLED === "true" }), sentiment,
   loadQuotes,
