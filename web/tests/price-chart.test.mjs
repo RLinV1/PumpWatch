@@ -8,6 +8,7 @@ const read = (p) => readFileSync(resolve(import.meta.dirname, "..", p), "utf8");
 test("the score chart draws price in cyan with honest empty, failure and mock states", () => {
   const chart = read("components/live-chart.tsx");
   for (const s of [/Price unavailable/, /No price bars in this window/, /PRICE 5-MIN CLOSE/, /MOCK/, /var\(--cyan\)/, /strokeLinecap="square"/, /priceLine\(/, /priceStatus\(/, /Score and price timeline for/]) assert.match(chart, s);
+  assert.match(chart, /top: "calc(90% - 1.2em)"/);
   assert.doesNotMatch(chart, /--up|--down|text-up|text-down/);
   assert.doesNotMatch(chart, /\b(buy|sell)\b/i);
 });

@@ -50,7 +50,7 @@ export function LiveChart({ t, tall = false, price }: { t: Timeline; tall?: bool
         {pl && (
           <>
             <span className="absolute left-1 font-mono text-xs text-cyan" style={{ top: "10%" }}>{money(pl.high)}</span>
-            <span className="absolute left-1 font-mono text-xs text-cyan" style={{ top: "90%" }}>{money(pl.low)}</span>
+            <span className="absolute left-1 font-mono text-xs text-cyan" style={{ top: "calc(90% - 1.2em)" }}>{money(pl.low)}</span>
           </>
         )}
         {t.scores.length < 2 && (
