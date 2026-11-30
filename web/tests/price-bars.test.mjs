@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createContextApi } from "../context-api.mjs";
+import { serveMockApi } from "../mock-api.mjs";
+import * as api from "../lib/api.ts";
 import { MAX_BARS_WINDOW_MS, createBarsLoader, parseBarsWindow } from "../price-bars.mjs";
 
 const FROM = Date.parse("2026-10-29T14:00:00Z");
@@ -141,4 +143,48 @@ test("bars route validates ticker and window, passes the window to the loader an
   assert.equal(failed.status, 503);
   assert.equal(failed.headers["Retry-After"], "5");
   assert.ok(!JSON.stringify(failed.body).includes("PRIVATE"));
+});
+
+const mockBars = (path, now = TO) => { const r = reply(); serveMockApi({ url: path, method: "GET", headers: {} }, r, now); return r; };
+const WIN = `from=${iso(FROM)}&to=${iso(TO)}`;
+
+test("mock bars are an invented, labelled 5-minute series with a gap", () => {
+  const r = mockBars(`/api/v1/tickers/GME/bars?${WIN}`);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers["X-Pumpwatch-Data-Mode"], "mock");
+  assert.equal(r.body.mode, "mock");
+  const d = r.body.data;
+  assert.equal(d.feed, "mock");
+  assert.equal(d.timeframe, "5Min");
+  assert.ok(d.bars.length >= 60 && d.bars.length <= 73, String(d.bars.length));
+  const at = d.bars.map((b) => Date.parse(b.at));
+  assert.ok(d.bars.every((b) => b.close > 0));
+  assert.ok(at.every((t, i) => t >= FROM && t <= TO && (i === 0 || t > at[i - 1])));
+  assert.ok(at.some((t, i) => i > 0 && t - at[i - 1] > 300000));
+  assert.deepEqual(mockBars(`/api/v1/tickers/GME/bars?${WIN}`).body, r.body);
+  assert.equal(mockBars(`/api/v1/tickers/ZZZ/bars?${WIN}`).status, 200);
+  assert.equal(mockBars(`/api/v1/tickers/GME/bars?from=${iso(FROM - 1)}&to=${iso(TO)}`).status, 400);
+});
+
+test("browser validator accepts mock bars and rejects bad ones", async () => {
+  const body = mockBars(`/api/v1/tickers/GME/bars?${WIN}`).body;
+  const original = globalThis.fetch;
+  const serve = (data, mode = "mock") => { globalThis.fetch = async () => new Response(JSON.stringify({ ...body, mode, data }), { headers: { "X-Pumpwatch-Data-Mode": mode } }); };
+  const path = `/api/v1/tickers/GME/bars?${WIN}`;
+  try {
+    serve(body.data);
+    assert.equal((await api.get(path)).data.bars.length, body.data.bars.length);
+    const d = body.data;
+    const first = d.bars[0];
+    for (const bad of [
+      { ...d, ticker: "AMC" }, { ...d, timeframe: "1Min" }, { ...d, from: iso(FROM - 3600000) },
+      { ...d, bars: [{ ...first, close: -1 }] }, { ...d, bars: [{ ...first, close: 0 }] },
+      { ...d, bars: [d.bars[1], d.bars[0]] }, { ...d, bars: [first, first] },
+      { ...d, bars: [{ ...first, at: iso(FROM - 300000) }] }, { ...d, bars: [{ ...first, text: "raw" }] },
+      { ...d, bars: Array.from({ length: 74 }, (_, i) => ({ at: iso(FROM + i * 1000), close: 1 })) },
+    ]) {
+      serve(bad);
+      await assert.rejects(api.get(path), { message: "Invalid API data" });
+    }
+  } finally { globalThis.fetch = original; }
 });
