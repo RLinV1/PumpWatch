@@ -3,7 +3,7 @@
 import { PANELS } from "@/lib/commands";
 import { PRESETS, movePanel, togglePanel, type Workspace } from "@/lib/workspace";
 
-const keyClass = "min-h-11 shrink-0 border-r border-line px-3 text-xs uppercase text-accent hover:bg-accent hover:text-bg disabled:text-mute disabled:hover:bg-bg disabled:hover:text-mute lg:min-h-9";
+const keyClass = "min-h-11 min-w-11 shrink-0 border-r border-line px-3 text-xs uppercase text-accent hover:bg-accent hover:text-bg disabled:text-mute disabled:hover:bg-bg disabled:hover:text-mute lg:min-h-9";
 
 export function WorkspaceToolbar({ workspace, onChange, error }: { workspace: Workspace; onChange: (value: Workspace) => void; error?: string }) {
   return <section aria-label="Workspace settings" className="shrink-0 border-b border-line bg-bg">

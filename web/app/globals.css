@@ -161,6 +161,12 @@ body {
   border-radius: 0;
 }
 
+@media (pointer: coarse) {
+  .range {
+    height: 44px;
+  }
+}
+
 .range:focus-visible {
   outline: 2px solid var(--yellow);
   outline-offset: 4px;
@@ -243,8 +249,13 @@ body {
     display: flex;
   }
 
-  .tape:hover .tape-track,
-  .tape:focus-within .tape-track {
+  .tape:focus-visible .tape-track {
+    animation-play-state: paused;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+  .tape:hover .tape-track {
     animation-play-state: paused;
   }
 }

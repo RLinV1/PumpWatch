@@ -30,7 +30,7 @@ export function AssistantWidget({ open, onOpenChange, state, onAsk, ticker }: {
         aria-expanded={open}
         aria-controls="assistant-window"
         onClick={() => (open ? close() : onOpenChange(true))}
-        className={`fixed bottom-3 right-3 z-40 inline-flex h-11 items-center gap-2 border border-accent bg-bg px-3 font-mono text-xs font-semibold uppercase tracking-wide text-accent hover:bg-accent hover:text-bg lg:bottom-1 lg:h-8 ${open ? "max-sm:hidden" : ""}`}
+        className="fixed right-3 top-1 z-40 inline-flex h-11 items-center gap-2 border border-accent bg-bg px-3 font-mono text-xs font-semibold uppercase tracking-wide text-accent hover:bg-accent hover:text-bg lg:top-auto lg:bottom-1 lg:h-8"
       >
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M2 3h12v8H7l-3 3v-3H2z" /></svg>
         Ask
@@ -41,7 +41,7 @@ export function AssistantWidget({ open, onOpenChange, state, onAsk, ticker }: {
           role="dialog"
           aria-label="Flag assistant"
           onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); close(); } }}
-          className="widget-in fixed inset-x-0 bottom-0 z-50 flex max-h-[75dvh] min-h-64 flex-col border border-line-strong bg-bg sm:inset-x-auto sm:bottom-14 sm:right-3 sm:w-[360px] sm:max-h-[60vh]"
+          className="widget-in fixed inset-x-0 bottom-0 z-50 flex max-h-[75dvh] min-h-64 flex-col border border-line-strong bg-bg sm:inset-x-auto sm:bottom-3 sm:right-3 lg:bottom-14 sm:w-[360px] sm:max-h-[60vh]"
         >
           <header className="bar flex h-8 shrink-0 items-center justify-between gap-2 px-2 text-xs">
             <h2 className="flex min-w-0 items-baseline gap-2 font-semibold uppercase"><span className="text-yellow">ASK</span><span className="truncate">Flag assistant</span></h2>
