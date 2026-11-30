@@ -442,7 +442,7 @@ export function LiveView() {
   return (
     <div className="flex min-h-dvh flex-col lg:h-dvh lg:overflow-hidden">
       <header className="sticky top-0 z-30 border-b border-accent bg-bg lg:static">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-1 lg:h-12 lg:flex-nowrap lg:py-0">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-1 max-lg:pr-24 lg:h-12 lg:flex-nowrap lg:py-0">
           <Link href="/" className="inline-flex min-h-11 shrink-0 items-center font-display text-3xl font-black uppercase leading-none tracking-wide text-accent">
             Pumpwatch
           </Link>
@@ -580,7 +580,7 @@ export function LiveView() {
 
       <AssistantWidget open={assistantOpen} onOpenChange={setAssistantOpen} state={assistant.state} onAsk={(question, context) => void assistant.ask(question, context)} ticker={ticker} />
 
-      <footer className="flex flex-wrap items-center gap-x-5 gap-y-0.5 border-t border-accent px-3 py-1 pb-16 text-xs sm:pb-1 lg:min-h-10 lg:pr-24">
+      <footer className="flex flex-wrap items-center gap-x-5 gap-y-0.5 border-t border-accent px-3 py-1 text-xs lg:min-h-10 lg:pr-24">
         <span className="text-accent">DATA <strong className={mode === "mock" ? "bg-accent px-1 text-bg" : "text-white"}>{mode ? mode.toUpperCase() : "--"}</strong></span>
         <span className="text-accent">TIME <Clock /></span>
         <span className="text-accent">LINK <strong className={connection === "STREAMING" ? "text-cyan" : "text-yellow"}>{connection}</strong></span>
