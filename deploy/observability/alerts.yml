@@ -28,3 +28,33 @@ groups:
         labels: { severity: warning }
         annotations:
           summary: "API returns {{ $value | humanize }} server errors per second"
+
+  - name: detector
+    rules:
+      - alert: FlagLatencyHigh
+        expr: histogram_quantile(0.95, sum by (le) (rate(pumpwatch_flag_latency_seconds_bucket[15m]))) > 60
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Flag latency p95 is above 60 seconds"
+
+      - alert: ScorerDropping
+        expr: sum by (model) (rate(pumpwatch_scorer_dropped_total[5m])) > 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Scorer {{ $labels.model }} is dropping unreadable input"
+
+      - alert: ConnectorDeadLetters
+        expr: sum by (connector) (increase(pumpwatch_connector_dead_letter_total[10m])) > 0
+        for: 1m
+        labels: { severity: warning }
+        annotations:
+          summary: "Connector {{ $labels.connector }} is sending records to the dead-letter topic"
+
+      - alert: ConnectorStalled
+        expr: max by (connector) (pumpwatch_connector_last_fetch_age_seconds) > 120
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Connector {{ $labels.connector }} has not fetched for over 2 minutes"

@@ -117,3 +117,6 @@ jobs:
       # Syntax and interpolation only: no images are built or pulled. The .env copy exists in CI only.
       - run: cp .env.example .env && docker compose --profile apps --profile observability config -q
       - run: docker run --rm -v "$PWD/deploy/observability:/etc/prometheus:ro" --entrypoint promtool prom/prometheus:v3.5.0 check config /etc/prometheus/prometheus.yml
+      - run: docker run --rm -v "$PWD/deploy/observability:/etc/prometheus:ro" --entrypoint promtool prom/prometheus:v3.5.0 check rules /etc/prometheus/alerts.yml
+      - run: docker run --rm -v "$PWD/deploy/observability:/etc/prometheus:ro" --entrypoint promtool prom/prometheus:v3.5.0 test rules /etc/prometheus/alerts.test.yml
+      - run: node --test scripts/observability-config.test.mjs

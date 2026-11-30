@@ -47,6 +47,8 @@ export type MarketMovers = {
 };
 export type Quote = { ticker: string; price: number; changePct: number; prevClose: number; at: string };
 export type Quotes = { asOf: string; feed: string; quotes: Quote[] };
+export type PriceBar = { at: string; close: number };
+export type PriceBars = { ticker: string; from: string; to: string; timeframe: "5Min"; feed: string; bars: PriceBar[] };
 export type StockNews = {
   asOf: string; ticker: string | null;
   items: { id: string; title: string; url: string; source: string; publishedAt: string; symbols: string[]; sentiment?: "positive" | "negative" | "neutral" }[];
@@ -152,6 +154,22 @@ function validQuotes(data: Quotes): boolean {
       && Number.isFinite(q.changePct) && q.changePct > -100 && validDate(q.at));
 }
 
+function validPriceBars(data: PriceBars, ticker: string): boolean {
+  if (!data || hasRawContent(data) || data.ticker !== ticker || !validDate(data.from) || !validDate(data.to)) return false;
+  const from = Date.parse(data.from);
+  const to = Date.parse(data.to);
+  if (from >= to || to - from > 6 * 3600e3 || data.timeframe !== "5Min" || typeof data.feed !== "string") return false;
+  if (!Array.isArray(data.bars) || data.bars.length > 73) return false;
+  let prev = -Infinity;
+  return data.bars.every((b) => {
+    if (!b || !validDate(b.at) || !Number.isFinite(b.close) || b.close <= 0) return false;
+    const at = Date.parse(b.at);
+    const ok = at >= from && at <= to && at > prev;
+    prev = at;
+    return ok;
+  });
+}
+
 function safeLink(value: string) {
   try { const u = new URL(value); return u.protocol === "https:" && !u.username && !u.password; } catch { return false; }
 }
@@ -189,6 +207,8 @@ function validPublicData(path: string, data: unknown): boolean {
   if (endpoint === "/api/v1/market-movers") return validMovers(data as MarketMovers);
   if (endpoint === "/api/v1/quotes") return validQuotes(data as Quotes);
   if (endpoint === "/api/v1/news") return validNews(data as StockNews, null);
+  const barsTicker = /^\/api\/v1\/tickers\/([A-Z]{1,5})\/bars$/.exec(endpoint)?.[1];
+  if (barsTicker) return validPriceBars(data as PriceBars, barsTicker);
   const context = /^\/api\/v1\/tickers\/([A-Z]{1,5})\/(news|sentiment)$/.exec(endpoint);
   if (context) {
     if (context[2] === "news") return validNews(data as StockNews, context[1]);

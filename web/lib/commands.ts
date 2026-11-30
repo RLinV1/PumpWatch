@@ -13,6 +13,7 @@ export type Command =
   | { type: "ask"; question: string }
   | { type: "help" }
   | { type: "refresh" }
+  | { type: "notify"; on: boolean }
   | { type: "error"; message: string };
 
 // Panel numbers are shown in each panel's title bar, so typing the number jumps there. The assistant is a chat widget, not a panel.
@@ -51,6 +52,12 @@ export function parseCommand(input: string): Command {
   if (text === "MODE") return { type: "mode" };
   if (text === "HELP" || text === "?") return { type: "help" };
   if (text === "RF" || text === "REFRESH") return { type: "refresh" };
+
+  const notify = /^NOTIFY(?: (.*))?$/.exec(text);
+  if (notify) {
+    if (notify[1] === "ON" || notify[1] === "OFF") return { type: "notify", on: notify[1] === "ON" };
+    return { type: "error", message: "USAGE: NOTIFY ON OR NOTIFY OFF." };
+  }
 
   const verb = /^(ADD|RM|SEL|LOOK|DES) (.*)$/.exec(text);
   if (verb) {
