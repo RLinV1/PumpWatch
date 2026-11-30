@@ -1,6 +1,7 @@
 package dev.pumpwatch.pipeline.scorer;
 
 import dev.pumpwatch.common.Features;
+import dev.pumpwatch.common.Flag;
 import dev.pumpwatch.common.SchemaVersions;
 import dev.pumpwatch.common.Score;
 import java.time.Instant;
@@ -89,12 +90,23 @@ public class RuleScorer implements Scorer {
                 f.staleSources(), null);
     }
 
-    private double points(Features f) {
-        Map<String, Double> perTerm = new LinkedHashMap<>();
+    private Map<String, Term> fired(Features f) {
+        Map<String, Term> perTerm = new LinkedHashMap<>();
         for (Term t : terms) {
-            if (f.values().getOrDefault(t.feature(), 0.0) >= t.atLeast()) perTerm.put(t.name(), t.points());
+            if (f.values().getOrDefault(t.feature(), 0.0) >= t.atLeast()) perTerm.put(t.name(), t);
         }
-        return perTerm.values().stream().mapToDouble(Double::doubleValue).sum();
+        return perTerm;
+    }
+
+    private double points(Features f) {
+        return fired(f).values().stream().mapToDouble(Term::points).sum();
+    }
+
+    @Override
+    public List<Flag.Rule> rules(Features f) {
+        return fired(f).values().stream()
+                .map(t -> new Flag.Rule(t.name(), t.feature(), f.values().getOrDefault(t.feature(), 0.0), t.atLeast(), t.points()))
+                .toList();
     }
 
     private static List<Term> concat(List<Term> a, List<Term> b) {

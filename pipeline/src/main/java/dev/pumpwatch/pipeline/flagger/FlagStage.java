@@ -136,7 +136,7 @@ public final class FlagStage {
             Flag.Evidence evidence = new Flag.Evidence(s.score(), s.modelVersion(), scorer.contributors(f),
                     Math.round(f.values().getOrDefault("mentions", 0.0)),
                     Math.round(f.values().getOrDefault("trades", 0.0)),
-                    catalyst(f, at, cfg.catalystLookback()));
+                    catalyst(f, at, cfg.catalystLookback()), scorer.rules(f));
             Duration lag = Duration.between(at, Instant.now());
             if (!lag.isNegative()) latency.record(lag); // negative only when replaying timestamps from the future
             ctx.forward(rec.withValue(new Flag(SchemaVersions.FLAG, at, Instant.now(), s.ticker(), at, evidence))

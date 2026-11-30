@@ -40,6 +40,8 @@ is 30 + 20 + 15 = 65. Not scored: `mentions`, `trades`, `volatility`, `dollarVol
 `item.<code>` counts. The flag's catalyst check (`found`, and the item codes shown) comes from `minutesSinceCatalyst`
 and the `item.<code>` features.
 
+Each flag from `rules-v1` or `anomaly-v1` lists its fired rules in `evidence.rules`: one entry per term, from the row that counted, with the feature, the measured value, the threshold and the points. The points add up to the score before it is kept between 0 and 100. Other models leave the list empty.
+
 `mentionRatio` is mentions divided by a rolling per-ticker baseline once an hour of history exists, otherwise by a
 fixed one (`pipeline.baseline-mentions-per-minute` times the window minutes). `volumeRatio` is 1 until there is history.
 

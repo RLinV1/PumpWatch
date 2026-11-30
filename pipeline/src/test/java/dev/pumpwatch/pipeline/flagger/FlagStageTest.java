@@ -41,6 +41,11 @@ class FlagStageTest {
         public List<Flag.Contributor> contributors(Features f) {
             return List.of(new Flag.Contributor("social", 40), new Flag.Contributor("market", 20));
         }
+
+        @Override
+        public List<Flag.Rule> rules(Features f) {
+            return List.of(new Flag.Rule("mention surge", "mentionRatio", 12.4, 10, 35));
+        }
     };
     final io.micrometer.core.instrument.simple.SimpleMeterRegistry meters = new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
     Topology topology;
@@ -51,8 +56,12 @@ class FlagStageTest {
 
     @BeforeEach
     void setUp() {
+        use(STUB);
+    }
+
+    void use(Scorer scorer) {
         StreamsBuilder b = new StreamsBuilder();
-        FlagStage.build(b, STUB, CFG, meters);
+        FlagStage.build(b, scorer, CFG, meters);
         topology = b.build();
         d = Fx.driver(topology);
         features = d.createInputTopic(Topics.FEATURES, Serdes.String().serializer(), Serdes.String().serializer());
@@ -105,6 +114,43 @@ class FlagStageTest {
         assertThat(f.evidence().catalyst().found()).isFalse();
         assertThat(f.evidence().catalyst().lookbackStart()).isEqualTo(at(10, 0).minus(Duration.ofHours(1)));
         assertThat(f.evidence().catalyst().lookbackEnd()).isEqualTo(at(10, 0));
+    }
+
+    @Test
+    void evidenceCarriesTheScorersFiredRules() {
+        window(at(10, 0), 72);
+        assertThat(flags().get(0).evidence().rules())
+                .containsExactly(new Flag.Rule("mention surge", "mentionRatio", 12.4, 10, 35));
+    }
+
+    @Test
+    void aScorerWithoutRuleTermsLeavesRulesEmpty() {
+        d.close();
+        use(new Scorer() {
+            @Override public String modelVersion() { return "onnx-test"; }
+            @Override public Score score(Features f) { return STUB.score(f); }
+            @Override public List<Flag.Contributor> contributors(Features f) { return List.of(); }
+        });
+        window(at(10, 0), 72);
+        Flag f = flags().get(0);
+        assertThat(f.evidence().rules()).isEmpty();
+        assertThat(Validator.validate(f)).isEmpty();
+    }
+
+    @Test
+    void realRuleScorerRulesSumToTheFlagScore() {
+        d.close();
+        RuleScorer rules = new RuleScorer();
+        use(rules);
+        Instant end = at(10, 0);
+        Features f = new Features(1, end, end, "GME", end.minusSeconds(300), end, 5,
+                Map.of("mentions", 40.0, "trades", 12.0, "mentionRatio", 10.0, "return", 0.2), null);
+        features.pipeInput("GME", Json.toJson(f));
+        scores.pipeInput("GME", Json.toJson(rules.score(f)));
+        Flag.Evidence e = flags().get(0).evidence();
+        assertThat(e.score()).isEqualTo(70);
+        assertThat(e.rules()).extracting(Flag.Rule::name).containsExactly("mention surge", "price jump");
+        assertThat(e.rules().stream().mapToDouble(Flag.Rule::points).sum()).isEqualTo(70);
     }
 
     void windowWithCatalyst(Instant end, double minutesSince, Map<String, Double> extra) {
