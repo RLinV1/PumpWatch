@@ -47,3 +47,10 @@ test("every palette action is a command the parser accepts, and the ask row open
   }
   assert.deepEqual(parseCommand(paletteItems("ask is gme pumped", known).at(-1).run), { type: "ask", question: "is gme pumped" });
 });
+
+test("typing notify offers the notification commands instead of only asking the assistant", () => {
+  const items = paletteItems("notify", known);
+  assert.deepEqual(items.filter((i) => i.group === "commands").map((i) => i.run), ["NOTIFY ON", "NOTIFY OFF"]);
+  for (const item of items.filter((i) => i.group === "commands")) assert.notEqual(parseCommand(item.run).type, "error", item.run);
+  assert.equal(items[0].run, "NOTIFY ON");
+});
