@@ -50,7 +50,7 @@ test("every palette action is a command the parser accepts, and the ask row open
 
 test("typing notify offers the notification commands instead of only asking the assistant", () => {
   const items = paletteItems("notify", known);
-  assert.deepEqual(items.filter((i) => i.group === "commands").map((i) => i.run), ["NOTIFY OFF", "NOTIFY ON"]);
+  assert.deepEqual(items.filter((i) => i.group === "commands").map((i) => i.run), ["NOTIFY OFF"]);
   for (const item of items.filter((i) => i.group === "commands")) assert.notEqual(parseCommand(item.run).type, "error", item.run);
   assert.equal(items[0].run, "NOTIFY OFF");
 });
@@ -62,12 +62,11 @@ test("a misspelt notify command never ranks the enabling action first", () => {
   assert.deepEqual(parseCommand("NOTIFY ON"), parseCommand("notify on"));
 });
 
-test("every shared notify query ranks NOTIFY OFF first, and typing on may pick NOTIFY ON", () => {
-  const queries = ["notify", "notify of", "notif off", "notifyoff", "notify o", "notification", "notifications", "flag not", "stop notif", "notif", "flag notif"];
-  for (const q of queries) assert.equal(paletteItems(q, known).find((i) => i.group === "commands").run, "NOTIFY OFF", q);
-  for (const q of ["turn on notifications", "notification on"]) {
-    const run = paletteItems(q, known).find((i) => i.group === "commands" && /^NOTIFY/.test(i.run))?.run;
-    assert.ok(run === undefined || run === "NOTIFY ON", q);
+test("the palette never offers NOTIFY ON and exact NOTIFY ON still parses", () => {
+  const queries = ["c n", "s n", "alert n", "notify en", "notify ln", "notify rn", "notify  n", "alert an", "alrt tn", "notify o n", "notify", "notify on", "notify onn", "alert on", "notification on", "turn on notifications", "on", "notif on"];
+  for (const q of queries) assert.ok(!paletteItems(q, known).some((i) => i.run === "NOTIFY ON"), q);
+  for (const q of ["notify", "notify of", "notif off", "notifyoff", "notify o", "notification", "notifications", "flag not", "stop notif", "notif", "flag notif"]) {
+    assert.equal(paletteItems(q, known).find((i) => i.group === "commands").run, "NOTIFY OFF", q);
   }
-  assert.equal(parseCommand("NOTIFY ON").type, "notify");
+  assert.deepEqual(parseCommand("NOTIFY ON"), { type: "notify", on: true });
 });

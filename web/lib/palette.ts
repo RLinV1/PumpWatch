@@ -34,7 +34,6 @@ const COMMANDS: Cmd[] = [
   ...PANELS.map((p) => ({ label: `Open ${p.title}`, detail: `panel ${p.number}`, run: p.mnemonic, keywords: [p.mnemonic, ...p.aliases].join(" ") })),
   { label: "Ask about a flag", detail: "ASK", run: "ASK", keywords: "assistant chat ask ai flag why explain" },
   { label: "Flag notifications off", detail: "NOTIFY OFF", run: "NOTIFY OFF", keywords: "notify notification alert alrt off stop notify" },
-  { label: "Flag notifications on", detail: "NOTIFY ON", run: "NOTIFY ON", keywords: "notify notification alert alrt on" },
   { label: "Show data mode (mock or live)", detail: "MODE", run: "MODE", keywords: "mock live data mode" },
   { label: "Refresh all panels", detail: "RF", run: "RF", keywords: "reload refresh rf" },
   { label: "Help: list commands", detail: "HELP", run: "HELP", keywords: "help ?" },
