@@ -215,13 +215,200 @@
       "fieldConfig": { "defaults": { "unit": "s" } }
     },
 
-    { "id": 103, "type": "row", "title": "Logs", "collapsed": false, "gridPos": { "x": 0, "y": 55, "w": 24, "h": 1 } },
+    { "id": 104, "type": "row", "title": "Detector", "collapsed": false, "gridPos": { "x": 0, "y": 55, "w": 24, "h": 1 } },
+    {
+      "id": 40,
+      "title": "Flag latency p95 (target 60 s)",
+      "description": "95% of flags were emitted within this time of their window's end, over the last 15 minutes. The red line is the 60 s target. Live flags sit above it, because the feature stage waits 2 minutes for late data. Empty when no flag was emitted in the last 15 minutes. Replays show the data's age, up to 10 minutes.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 56,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(pumpwatch_flag_latency_seconds_bucket[15m])))",
+          "legendFormat": "p95"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 60
+              }
+            ]
+          },
+          "custom": {
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 41,
+      "title": "Scorer windows per second",
+      "description": "Windows the scorer scored, dropped as unreadable, and scored while a source was stale, per second by model. Dropped should stay at zero.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 56,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (model) (rate(pumpwatch_scorer_scored_total[5m]))",
+          "legendFormat": "{{model}} scored"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (model) (rate(pumpwatch_scorer_dropped_total[5m]))",
+          "legendFormat": "{{model}} dropped"
+        },
+        {
+          "refId": "C",
+          "expr": "sum by (model) (rate(pumpwatch_scorer_stale_total[5m]))",
+          "legendFormat": "{{model}} with stale sources"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "cps"
+        }
+      }
+    },
+    {
+      "id": 42,
+      "title": "Late records per second by topic",
+      "description": "Records that arrived after their windows closed, per second by input topic. They never change an emitted feature.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 64,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (topic) (rate(pumpwatch_late_records_total[5m]))",
+          "legendFormat": "{{topic}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "cps"
+        }
+      }
+    },
+    {
+      "id": 43,
+      "title": "Connector dead letters (last 10 min)",
+      "description": "Records each connector sent to the dead-letter topic because they failed validation. Empty when no connector is enabled.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 8,
+        "y": 64,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (connector) (increase(pumpwatch_connector_dead_letter_total[10m]))",
+          "legendFormat": "{{connector}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        }
+      }
+    },
+    {
+      "id": 44,
+      "title": "Connector last fetch age",
+      "description": "Seconds since each connector's last successful fetch. Above the red line (120 s) the connector reports DOWN. Empty when no connector is enabled.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 16,
+        "y": 64,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (connector) (pumpwatch_connector_last_fetch_age_seconds)",
+          "legendFormat": "{{connector}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 120
+              }
+            ]
+          },
+          "custom": {
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          }
+        }
+      }
+    },
+    { "id": 103, "type": "row", "title": "Logs", "collapsed": false, "gridPos": { "x": 0, "y": 72, "w": 24, "h": 1 } },
     {
       "id": 30,
       "title": "Error lines per minute",
       "description": "Log lines containing error, exception or fatal, per service. Pick services with the Log service filter at the top.",
       "type": "timeseries",
-      "gridPos": { "x": 0, "y": 56, "w": 24, "h": 6 },
+      "gridPos": { "x": 0, "y": 73, "w": 24, "h": 6 },
       "datasource": { "type": "loki", "uid": "loki" },
       "targets": [
         {
@@ -236,7 +423,7 @@
       "title": "Logs",
       "description": "Every container's output, newest first. Kept for 7 days, including containers that restarted.",
       "type": "logs",
-      "gridPos": { "x": 0, "y": 62, "w": 24, "h": 14 },
+      "gridPos": { "x": 0, "y": 79, "w": 24, "h": 14 },
       "datasource": { "type": "loki", "uid": "loki" },
       "targets": [{ "refId": "A", "expr": "{service=~\"$service\"}" }],
       "options": { "showTime": true, "sortOrder": "Descending", "enableLogDetails": true, "wrapLogMessage": true }

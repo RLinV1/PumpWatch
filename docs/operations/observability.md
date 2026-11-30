@@ -86,6 +86,17 @@ The Java endpoints are on the services' private ports. Caddy and the web server 
 
 **Java API**: requests per second by HTTP status, and p95 latency per route.
 
+**Detector**
+- *Flag latency p95 (target 60 s)*: 95% of flags were emitted within this time of their window's end, over the last 15 minutes. Empty when no flag was emitted in the last 15 minutes. Latency counts from the scored window's end, so it includes the 2 minute feature grace and live flags sit above the 60 s line. Replays of old data show the data's age, up to 10 minutes (the top bucket).
+- *Scorer windows per second*: windows scored, dropped as unreadable, and scored while a source
+  was stale, per model. Dropped should stay at zero.
+- *Late records per second by topic*: records that arrived after their windows closed. They
+  never change an emitted feature.
+- *Connector dead letters (last 10 min)*: records each connector sent to the dead-letter topic
+  because they failed validation. Empty when no connector is enabled.
+- *Connector last fetch age*: seconds since each connector's last successful fetch. Above 120 s
+  the connector reports DOWN. Empty when no connector is enabled.
+
 **Logs**: error lines per minute per service, and all log lines. Use the *Log service* filter at
 the top to pick services.
 
@@ -100,12 +111,27 @@ rules) and at http://127.0.0.1:9090/alerts. Nothing sends a notification.
 | `SiteSlow` | A check takes over 2 seconds for 5 minutes |
 | `ServiceDown` | A Java service's metrics endpoint does not answer for 1 minute |
 | `ApiErrors` | The Java API returns more than 0.1 server errors per second for 5 minutes |
+| `FlagLatencyHigh` | Flag latency p95 over 15 minutes stays above 60 seconds for 5 minutes |
+| `ScorerDropping` | The scorer drops unreadable input for 5 minutes |
+| `ConnectorDeadLetters` | A connector dead-letters a record in the last 10 minutes |
+| `ConnectorStalled` | A connector's last successful fetch is older than 2 minutes for 5 minutes |
+
+`FlagLatencyHigh` fires whenever the detector flags live data. The feature stage waits 2 minutes for late data before it scores a window, and latency counts from the window's end, so every live flag takes at least 2 minutes. One flag is enough: the alert fires about 5 minutes after it and clears about 15 minutes after the last one. It also fires during a replay of old data, or while the pipeline catches up after a restart, because latency then equals the data's age. None of this means the detector is broken. The 60 second target stays as the PRD sets it; meeting it needs a shorter grace or a different start point for the measurement, which is a separate decision.
 
 ## Check script
 
 `scripts/check-observability.mjs` retries for up to 3 minutes (`CHECK_TIMEOUT_MS`) and fails
 unless every Prometheus target is up, every probe passes, Loki holds logs for `proxy`, `web` and
-`api`, and the dashboard exists. Override the addresses with `PROMETHEUS_URL` and `GRAFANA_URL`.
+`api`, and the dashboard exists. It also requires the detector metrics
+(`pumpwatch_flag_latency_seconds_bucket`, `pumpwatch_scorer_scored_total`,
+`pumpwatch_scorer_dropped_total`, `pumpwatch_scorer_stale_total`, `pumpwatch_late_records_total`),
+a `Detector` dashboard row whose queries all run against Prometheus, and the four detector rules
+loaded. Connector metrics are not required, because connectors are off by default. Override the
+addresses with `PROMETHEUS_URL` and `GRAFANA_URL`.
+
+Checks without the stack: `promtool test rules` runs `deploy/observability/alerts.test.yml`, and
+`node --test scripts/observability-config.test.mjs` checks the dashboard and rules statically.
+CI runs both.
 
 ## Known limits
 
