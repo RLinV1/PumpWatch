@@ -56,3 +56,83 @@ export function notificationFor(flag: Flag, mode: DataMode | undefined): { title
     options: { body: `${postCount} posts, ${tradeCount} trades. ${NOTICE}`, tag: `pumpwatch-flag-${flag.id}` },
   };
 }
+
+export type NotifyResult = "on" | "off" | "session" | "denied" | "unsupported";
+
+let sessionPrefs: string | null = null;
+
+export function readNotifyPrefs(): string | null {
+  try {
+    return localStorage.getItem(NOTIFY_KEY);
+  } catch {
+    return sessionPrefs;
+  }
+}
+
+export function saveNotifyPrefs(prefs: NotifyPrefs): boolean {
+  const json = JSON.stringify(prefs);
+  let saved = true;
+  try {
+    localStorage.setItem(NOTIFY_KEY, json);
+  } catch {
+    sessionPrefs = json;
+    saved = false;
+  }
+  window.dispatchEvent(new Event(NOTIFY_KEY));
+  return saved;
+}
+
+export function subscribeNotifyPrefs(onChange: () => void) {
+  window.addEventListener("storage", onChange);
+  window.addEventListener(NOTIFY_KEY, onChange);
+  return () => {
+    window.removeEventListener("storage", onChange);
+    window.removeEventListener(NOTIFY_KEY, onChange);
+  };
+}
+
+export function notifySupport(): NotifySupport {
+  if (typeof Notification === "undefined" || !globalThis.isSecureContext) return "unsupported";
+  return Notification.permission;
+}
+
+export async function enableNotify(): Promise<NotifyResult> {
+  let support = notifySupport();
+  if (support === "unsupported") return "unsupported";
+  if (support === "default") support = await Notification.requestPermission();
+  if (support !== "granted") return "denied";
+  const saved = saveNotifyPrefs({ ...parseNotifyPrefs(readNotifyPrefs()), enabled: true });
+  return saved ? "on" : "session";
+}
+
+export function disableNotify(): NotifyResult {
+  saveNotifyPrefs({ ...parseNotifyPrefs(readNotifyPrefs()), enabled: false });
+  return "off";
+}
+
+export function notifyMessage(result: NotifyResult, minScore: number): string {
+  switch (result) {
+    case "on":
+      return `Notifications on for watchlist flags scoring ${minScore} or more.`;
+    case "session":
+      return "Notifications on for this session only. Allow browser storage to keep the setting.";
+    case "off":
+      return "Notifications off.";
+    case "denied":
+      return "Notifications are not allowed for this site. Allow them in your browser's site settings, then try again.";
+    case "unsupported":
+      return "This browser cannot show notifications here.";
+  }
+}
+
+export function showFlagNotification(flag: Flag, mode: DataMode | undefined, onPick: (ticker: string) => void): void {
+  const { title, options } = notificationFor(flag, mode);
+  try {
+    const n = new Notification(title, options);
+    n.onclick = () => {
+      window.focus();
+      onPick(flag.ticker);
+      n.close();
+    };
+  } catch {}
+}
