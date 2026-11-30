@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DEFAULT_MIN_SCORE, NOTIFY_KEY, SETTLE_MS, createAlertTracker, disableNotify, enableNotify, markOpen, notificationFor, notifyMessage, notifySupport, parseNotifyPrefs, readNotifyPrefs, shouldNotify, showFlagNotification } from "../lib/flag-alerts.ts";
+import { DEFAULT_MIN_SCORE, NOTIFY_KEY, SETTLE_MS, createAlertTracker, disableNotify, enableNotify, markOpen, notificationFor, notifyMessage, notifySupport, parseNotifyPrefs, readNotifyPrefs, saveNotifyPrefs, shouldNotify, showFlagNotification, subscribeNotifyPrefs } from "../lib/flag-alerts.ts";
 
 const flag = (id, ticker = "GME", score = 74) => ({ id, ticker, raisedAt: "2026-01-01T00:00:00Z", evidence: { score, modelVersion: "mock-rules-v1", topContributors: [], postCount: 80, tradeCount: 200, catalyst: null } });
 const on = { prefs: { enabled: true, minScore: 65 }, permission: "granted", watchlist: ["GME", "AMC"] };
@@ -56,16 +56,16 @@ test("notification text is labelled, carries the notice and never advises", () =
   assert.doesNotMatch(n.title + n.options.body, /\b(buy|sell)\b/i);
 });
 
-function browser({ permission = "default", answer = "granted", secure = true, storageFails = false, throws = false } = {}) {
+function browser({ permission = "default", answer = "granted", secure = true, storageFails = false, throws = false, writeFails = false, rejects = false } = {}) {
   const store = new Map();
   const calls = { asked: 0, focus: 0, shown: [] };
   const target = new EventTarget();
   globalThis.window = { addEventListener: target.addEventListener.bind(target), removeEventListener: target.removeEventListener.bind(target), dispatchEvent: target.dispatchEvent.bind(target), focus: () => { calls.focus++; } };
   globalThis.isSecureContext = secure;
-  Object.defineProperty(globalThis, "localStorage", { configurable: true, get() { if (storageFails) throw new Error("denied"); return { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => { store.set(k, v); } }; } });
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, get() { if (storageFails) throw new Error("denied"); return { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => { if (writeFails) throw new Error("full"); store.set(k, v); } }; } });
   globalThis.Notification = class {
     static permission = permission;
-    static async requestPermission() { calls.asked++; this.permission = answer; return answer; }
+    static async requestPermission() { calls.asked++; if (rejects) throw new Error("blocked"); this.permission = answer; return answer; }
     constructor(title, options) { if (throws) throw new TypeError("Illegal constructor"); this.title = title; this.options = options; this.closed = false; calls.shown.push(this); }
     close() { this.closed = true; }
   };
@@ -126,6 +126,39 @@ test("a notification click focuses the tab and selects the ticker; a throwing co
   assert.equal(calls.shown[0].closed, true);
   browser({ permission: "granted", throws: true });
   assert.doesNotThrow(() => showFlagNotification(flag(10), "mock", () => {}));
+});
+
+test("a full storage quota keeps the choice readable for this session, and a later save clears it", async () => {
+  browser({ permission: "granted", writeFails: true });
+  assert.equal(await enableNotify(), "session");
+  assert.deepEqual(parseNotifyPrefs(readNotifyPrefs()), { enabled: true, minScore: 65 });
+  const { store } = browser({ permission: "granted" });
+  assert.equal(disableNotify(), "off");
+  assert.equal(store.get(NOTIFY_KEY), JSON.stringify({ enabled: false, minScore: 65 }));
+  assert.equal(readNotifyPrefs(), store.get(NOTIFY_KEY));
+});
+
+test("a rejected permission request reads as denied", async () => {
+  browser({ rejects: true });
+  assert.equal(await enableNotify(), "denied");
+});
+
+test("a throwing click handler still closes the notification", () => {
+  const { calls } = browser({ permission: "granted" });
+  showFlagNotification(flag(11), "mock", () => { throw new Error("boom"); });
+  assert.throws(() => calls.shown[0].onclick());
+  assert.equal(calls.shown[0].closed, true);
+});
+
+test("saving preferences notifies subscribers until they unsubscribe", () => {
+  browser({ permission: "granted" });
+  let n = 0;
+  const off = subscribeNotifyPrefs(() => { n++; });
+  saveNotifyPrefs({ enabled: true, minScore: 80 });
+  assert.equal(n, 1);
+  off();
+  saveNotifyPrefs({ enabled: false, minScore: 80 });
+  assert.equal(n, 1);
 });
 
 test("storage failure keeps the choice for this session only", async () => {

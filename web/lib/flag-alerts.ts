@@ -62,6 +62,7 @@ export type NotifyResult = "on" | "off" | "session" | "denied" | "unsupported";
 let sessionPrefs: string | null = null;
 
 export function readNotifyPrefs(): string | null {
+  if (sessionPrefs !== null) return sessionPrefs;
   try {
     return localStorage.getItem(NOTIFY_KEY);
   } catch {
@@ -74,6 +75,7 @@ export function saveNotifyPrefs(prefs: NotifyPrefs): boolean {
   let saved = true;
   try {
     localStorage.setItem(NOTIFY_KEY, json);
+    sessionPrefs = null;
   } catch {
     sessionPrefs = json;
     saved = false;
@@ -99,7 +101,13 @@ export function notifySupport(): NotifySupport {
 export async function enableNotify(): Promise<NotifyResult> {
   let support = notifySupport();
   if (support === "unsupported") return "unsupported";
-  if (support === "default") support = await Notification.requestPermission();
+  if (support === "default") {
+    try {
+      support = await Notification.requestPermission();
+    } catch {
+      return "denied";
+    }
+  }
   if (support !== "granted") return "denied";
   const saved = saveNotifyPrefs({ ...parseNotifyPrefs(readNotifyPrefs()), enabled: true });
   return saved ? "on" : "session";
@@ -131,8 +139,8 @@ export function showFlagNotification(flag: Flag, mode: DataMode | undefined, onP
     const n = new Notification(title, options);
     n.onclick = () => {
       window.focus();
-      onPick(flag.ticker);
       n.close();
+      onPick(flag.ticker);
     };
   } catch {}
 }
