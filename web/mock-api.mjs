@@ -5,6 +5,19 @@ const SYMBOLS = ["GME", "AMC", "SNDL"];
 const SCORE = [74, 66, 32];
 // Labelled mock forecast: size of move in percent of price, never direction.
 const SWING = [{ median: 3.2, upperBand: 9.5, regime: "extreme" }, { median: 2.1, upperBand: 6.4, regime: "elevated" }, { median: 0.6, upperBand: 1.8, regime: "calm" }];
+const rule = (name, feature, value, threshold, points) => ({ name, feature, value, threshold, points });
+const MOCK_EVIDENCE = [
+  {
+    topContributors: [{ featureGroup: "social", delta: 40 }, { featureGroup: "market", delta: 35 }],
+    catalyst: { found: false, items: [] },
+    rules: [rule("mention surge", "mentionRatio", 12.4, 10, 35), rule("new accounts", "newAccountShare", 0.34, 0.3, 5), rule("price jump", "return", 0.18, 0.15, 35)],
+  },
+  {
+    topContributors: [{ featureGroup: "market", delta: 45 }, { featureGroup: "social", delta: 40 }, { featureGroup: "catalyst", delta: -20 }],
+    catalyst: { found: true, items: ["2.02", "5.02"] },
+    rules: [rule("mention surge", "mentionRatio", 11.2, 10, 35), rule("broad chatter", "distinctAuthors", 8, 5, 5), rule("price jump", "return", 0.17, 0.15, 35), rule("volume surge", "volumeRatio", 6.5, 5, 10), rule("8-K filing", "filings24h", 1, 1, -20)],
+  },
+];
 const iso = (time) => new Date(time).toISOString();
 
 function flagsAt(now) {
@@ -12,10 +25,9 @@ function flagsAt(now) {
     id: Math.floor(now / 30000) * 10 + 2 - i,
     ticker, raisedAt: iso(now - (i * 15 + 3) * 60000), swing: SWING[i],
     evidence: {
-      score: SCORE[i], modelVersion: "mock-rules-v1",
-      topContributors: [{ featureGroup: "social", delta: 30 - i * 5 }, { featureGroup: "market", delta: 24 }],
+      score: MOCK_EVIDENCE[i].rules.reduce((sum, r) => sum + r.points, 0), modelVersion: "mock-rules-v1",
+      ...MOCK_EVIDENCE[i],
       postCount: 80 - i * 20, tradeCount: 200 + i * 100,
-      catalyst: { found: false, items: [] },
     },
   }));
 }

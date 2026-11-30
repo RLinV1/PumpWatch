@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { after, before, test } from "node:test";
 import { serveMockApi } from "../mock-api.mjs";
+import { parseFlagEvent } from "../lib/api.ts";
+import { itemLabel } from "../lib/sec-items.ts";
 
 let server;
 let base;
@@ -84,4 +86,21 @@ test("mock scores and flags carry a valid mock swing", async () => {
   const scores = (await (await fetch(`${base}/api/v1/watchlist`)).json()).data;
   const flags = (await (await fetch(`${base}/api/v1/flags`)).json()).data;
   for (const row of [...scores, ...flags]) assert.ok(row.swing && validSwing(row.swing));
+});
+
+test("mock flags carry labelled mock rules that add up to the flag score", async () => {
+  const flags = (await (await fetch(`${base}/api/v1/flags`)).json()).data;
+  assert.deepEqual(flags.map((f) => [f.ticker, f.evidence.score]), [["GME", 75], ["AMC", 65]]);
+  for (const f of flags) {
+    assert.equal(f.evidence.modelVersion, "mock-rules-v1");
+    assert.ok(f.evidence.rules.length > 0);
+    assert.equal(f.evidence.rules.reduce((s, r) => s + r.points, 0), f.evidence.score);
+    assert.deepEqual(parseFlagEvent(JSON.stringify({ data: f })), f);
+  }
+  const amc = flags[1].evidence;
+  assert.deepEqual(amc.catalyst, { found: true, items: ["2.02", "5.02"] });
+  assert.ok(amc.catalyst.items.every((code) => itemLabel(code) !== code));
+  assert.ok(amc.rules.some((r) => r.name === "8-K filing" && r.points === -20));
+  const watchlist = (await (await fetch(`${base}/api/v1/watchlist`)).json()).data;
+  assert.deepEqual(watchlist.map((s) => s.score), [74, 66, 32]);
 });
