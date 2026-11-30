@@ -62,3 +62,10 @@ test("ASK sends the question with its own case, a bare ASK opens the chat widget
   assert.deepEqual(parseCommand("mode"), { type: "mode" });
   assert.equal(parseCommand(`ASK ${"x".repeat(301)}`).type, "error");
 });
+
+test("NOTIFY ON and NOTIFY OFF switch flag notifications; ALRT still opens the flags panel", () => {
+  for (const input of ["NOTIFY ON", "notify on", "NOTIFY ON <GO>", "notify on go"]) assert.deepEqual(parseCommand(input), { type: "notify", on: true }, input);
+  assert.deepEqual(parseCommand("notify off"), { type: "notify", on: false });
+  for (const input of ["NOTIFY", "NOTIFY MAYBE", "NOTIFY ON OFF"]) assert.equal(parseCommand(input).message, "USAGE: NOTIFY ON OR NOTIFY OFF.", input);
+  assert.deepEqual(parseCommand("ALRT"), { type: "panel", panel: "flags" });
+});
