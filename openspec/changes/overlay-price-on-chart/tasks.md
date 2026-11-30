@@ -47,7 +47,7 @@
   - `export function createBarsLoader({ fetchImpl = fetch, keyId, secretKey, feed = "iex", now = Date.now } = {}): (ticker: string, from: number, to: number) => Promise<PriceBars>` where `PriceBars = { ticker, from: string /* ISO */, to: string /* ISO */, timeframe: "5Min", feed: string, bars: { at: string, close: number }[] }`.
   - Errors: `Error("Invalid bars request")` for a bad ticker or window, before any fetch. `Error("Price bars unavailable")` for missing credentials, a feed not in `iex | sip | delayed_sip`, non-ok status, deadline, a body that is not an object, or `bars` that is neither an array nor `null`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```js
 import assert from "node:assert/strict";
@@ -154,21 +154,21 @@ test("has a five-second deadline that aborts upstream and needs credentials", as
 });
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run (from `web/`): `node --experimental-strip-types --test tests/price-bars.test.mjs`
 Expected: FAIL with `ERR_MODULE_NOT_FOUND` for `price-bars.mjs`.
 
-- [ ] **Step 3: Implement `parseBarsWindow` and `createBarsLoader` in `web/price-bars.mjs`**
+- [x] **Step 3: Implement `parseBarsWindow` and `createBarsLoader` in `web/price-bars.mjs`**
 
 Copy the structure of `createQuotesLoader` in `web/market-quotes.mjs` (credential and feed check, `AbortController` with a 5000 ms deadline raced against the request, `cache: "no-store"`, `inFlight` map, 50-entry `cache` and `failedUntil` maps with oldest-first eviction, 5000 ms cooldown). Differences: cache key `` `${ticker}:${Math.floor(from / 300000)}:${Math.floor(to / 300000)}` ``, TTL 60000 ms, query `{ timeframe: "5Min", start: iso(from), end: iso(to), feed, limit: "100" }`, path `/v2/stocks/${ticker}/bars`. Map each bar to `{ at: t, close: c }`, keep only `Number.isFinite(c) && c > 0` and `Date.parse(t)` finite within `[from, to]`, sort by `Date.parse(at)`. `bars: null` becomes `[]`. Do not import from or edit `market-quotes.mjs`.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `node --experimental-strip-types --test tests/price-bars.test.mjs`
 Expected: PASS, 8 tests, 0 failures.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add web/price-bars.mjs web/tests/price-bars.test.mjs
@@ -187,7 +187,7 @@ git commit -m "feat(web): add server-side 5-minute price bars loader (#132)"
 - Consumes: `parseBarsWindow(params, now)`, `createBarsLoader(...)` from Task 1.
 - Produces: `createContextApi({ ..., loadBars })` where `loadBars(ticker: string, from: number, to: number) => Promise<PriceBars>`. Route `GET /api/v1/tickers/:ticker/bars?from=&to=`: 400 `"Invalid context request"` for a ticker failing `^[A-Z]{1,5}$` (existing check), 400 `"Invalid time range (maximum 6 hours)"` when `parseBarsWindow(url.searchParams, Date.now())` is `null`, 200 live envelope on success, 503 `"Data is temporarily unavailable"` with `Retry-After: 5` on failure (existing path).
 
-- [ ] **Step 1: Write the failing test** (append to `web/tests/price-bars.test.mjs`; add `import { createContextApi } from "../context-api.mjs";` to the imports)
+- [x] **Step 1: Write the failing test** (append to `web/tests/price-bars.test.mjs`; add `import { createContextApi } from "../context-api.mjs";` to the imports)
 
 ```js
 function reply() {
@@ -227,21 +227,21 @@ test("bars route validates ticker and window, passes the window to the loader an
 });
 ```
 
-- [ ] **Step 2: Run the test to verify it fails**
+- [x] **Step 2: Run the test to verify it fails**
 
 Run: `node --experimental-strip-types --test tests/price-bars.test.mjs`
 Expected: FAIL in the new test (the route returns `false` or 503 because `bars` is not matched; `reads` stays empty).
 
-- [ ] **Step 3: Implement the route and wiring**
+- [x] **Step 3: Implement the route and wiring**
 
 In `web/context-api.mjs`: widen the per-ticker regex to `(news|sentiment|bars)`, take `loadBars` from the options, add the window check after the existing sentiment-sample check, and dispatch `match[2] === "bars"` to `loadBars(match[1], win.from, win.to)` inside the existing promise chain. In `web/server.mjs`: `import { createBarsLoader } from "./price-bars.mjs";` and pass `loadBars: createBarsLoader({ ...credentials, feed: process.env.ALPACA_FEED ?? "iex" })` to `createContextApi`. In `web/README.md`, after the sentence ending "...cached for 15 seconds).", add: "The Score chart overlays the 5-minute close from `GET /api/v1/tickers/:ticker/bars?from=&to=` (at most 6 hours, Alpaca bars on the same feed, server-side keys, cached for 60 seconds). Missing bars stay gaps, and a provider failure shows `Price unavailable`."
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `node --experimental-strip-types --test tests/price-bars.test.mjs tests/context-http.test.mjs tests/context-api.test.mjs tests/market-quotes.test.mjs`
 Expected: PASS, 0 failures.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add web/context-api.mjs web/server.mjs web/README.md web/tests/price-bars.test.mjs
@@ -263,7 +263,7 @@ git commit -m "feat(web): serve price bars at /api/v1/tickers/:ticker/bars (#132
   - `api.get<PriceBars>("/api/v1/tickers/:T/bars?...")` accepts data only when: `ticker` equals the path ticker, `from` and `to` are valid dates with `from < to` and `to - from <= 6 * 3600e3`, `timeframe === "5Min"`, `feed` is a string, `bars` is an array of at most 73, each bar has a valid `at` within `[from, to]` strictly after the previous bar and a finite `close > 0`, and `hasRawContent(data)` is false.
 - Mock route `GET /api/v1/tickers/:T/bars` (any `[A-Z]{1,5}` ticker): 400 `"invalid time range (maximum 6 hours)"` when `parseBarsWindow` returns `null`; else 200 `{ ticker, from, to, timeframe: "5Min", feed: "mock", bars }` with bars on 5-minute marks from `Math.ceil(from / 300000) * 300000` to `to`, skipping marks 30, 31 and 32 (a visible gap), closes positive and rounded to cents (4 decimals below $1), deterministic for a given `now` and window. Bases: GME 24.5, AMC 3.7, SNDL 1.86, other tickers from the same seed formula as mock quotes.
 
-- [ ] **Step 1: Write the failing tests** (append; add `import { serveMockApi } from "../mock-api.mjs";` and `import * as api from "../lib/api.ts";`)
+- [x] **Step 1: Write the failing tests** (append; add `import { serveMockApi } from "../mock-api.mjs";` and `import * as api from "../lib/api.ts";`)
 
 ```js
 const mockBars = (path, now = TO) => { const r = reply(); serveMockApi({ url: path, method: "GET", headers: {} }, r, now); return r; };
@@ -311,21 +311,21 @@ test("browser validator accepts mock bars and rejects bad ones", async () => {
 });
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `node --experimental-strip-types --test tests/price-bars.test.mjs`
 Expected: FAIL in both new tests (mock returns 404 `unknown endpoint`; the validator falls through to the timeline check and rejects good data).
 
-- [ ] **Step 3: Implement the mock block and the validator**
+- [x] **Step 3: Implement the mock block and the validator**
 
 Mock: a separate `const bars = /^\/api\/v1\/tickers\/([A-Z]{1,5})\/bars$/.exec(url.pathname);` block; the close formula is free as long as it is deterministic and positive. Validator: `function validPriceBars(data: PriceBars, ticker: string): boolean` next to `validQuotes`, and in `validPublicData` a new first-in-order line before `const context = ...`: `const barsTicker = /^\/api\/v1\/tickers\/([A-Z]{1,5})\/bars$/.exec(endpoint)?.[1];` then `if (barsTicker) return validPriceBars(data as PriceBars, barsTicker);`. Do not edit the existing `context` regex or the import line other tasks touch.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `node --experimental-strip-types --test tests/price-bars.test.mjs tests/mock-api.test.mjs tests/api.test.mjs tests/no-raw-content.test.mjs`
 Expected: PASS, 0 failures.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add web/mock-api.mjs web/lib/api.ts web/tests/price-bars.test.mjs
@@ -345,7 +345,7 @@ git commit -m "feat(web): add labelled mock price bars and validate bars in the 
   - `export function priceLine(bars: PriceBar[], from: number, to: number): { segments: string[]; low: number; high: number } | null`. Keeps bars with `at` in `[from, to]`; `null` if none. `x = ((Date.parse(at) - from) / (to - from) * 100).toFixed(2)`, `y = (high === low ? 50 : 10 + 80 * (high - close) / (high - low)).toFixed(2)`, points joined `"x,y"` with single spaces. A new segment starts when a bar is more than 300000 ms after the previous one. A one-bar segment gets a second point at `min(at + 300000, to)` with the same y.
   - `export function priceStatus(price: PriceState, from: number, to: number): "loading" | "unavailable" | "empty" | "ready"`: `!done` → loading; `failed` → unavailable (even with data); no data or `priceLine(...) === null` → empty; else ready.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```js
 import assert from "node:assert/strict";
@@ -393,21 +393,21 @@ test("priceStatus reports unavailable whenever the latest read failed", () => {
 });
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `node --experimental-strip-types --test tests/price-line.test.mjs`
 Expected: FAIL with `ERR_MODULE_NOT_FOUND` for `lib/price-line.ts`.
 
-- [ ] **Step 3: Implement `priceLine` and `priceStatus` in `web/lib/price-line.ts`**
+- [x] **Step 3: Implement `priceLine` and `priceStatus` in `web/lib/price-line.ts`**
 
 `low` and `high` come from the in-window bars only.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `node --experimental-strip-types --test tests/price-line.test.mjs`
 Expected: PASS, 7 tests, 0 failures.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add web/lib/price-line.ts web/tests/price-line.test.mjs
@@ -433,7 +433,7 @@ Rendering when `price` is given (window = `Date.parse(t.from)`..`Date.parse(t.to
 - The SVG `aria-label` becomes `` `Score and price timeline for ${t.ticker}` `` when `price` is given.
 - No line, axis label or text for price in any status other than `ready`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```js
 import assert from "node:assert/strict";
@@ -458,23 +458,23 @@ test("the live view feeds bars into the chart and the landing chart is unchanged
 });
 ```
 
-- [ ] **Step 2: Run the test to verify it fails**
+- [x] **Step 2: Run the test to verify it fails**
 
 Run: `node --experimental-strip-types --test tests/price-chart.test.mjs`
 Expected: FAIL on the first `assert.match` (`Price unavailable` not found) and on the `useApi<PriceBars>` match.
 
-- [ ] **Step 3: Implement the overlay**
+- [x] **Step 3: Implement the overlay**
 
 In `live-view.tsx`: add a new line `import type { PriceBars } from "@/lib/api";` (do not edit the existing `@/lib/api` import line), add `const price = useApi<PriceBars>(`/api/v1/tickers/${ticker}/bars`, 60000, nonce, 6, refreshKey);` right after the timeline `useApi` line in `ChartPanel`, and change `<LiveChart t={data} tall />` to `<LiveChart t={data} tall price={price} />`. Touch nothing else in `ChartPanel` (its header belongs to #130). In `live-chart.tsx`: implement the rendering above. Keep its existing comments.
 
-- [ ] **Step 4: Run the test, then the full checks**
+- [x] **Step 4: Run the test, then the full checks**
 
 Run (from `web/`): `node --experimental-strip-types --test tests/price-chart.test.mjs`
 Expected: PASS, 2 tests.
 Run: `npm test` then `npm run lint` then `npm run build`
 Expected: all tests pass, ESLint prints no errors, `next build` ends with the route table and exit code 0.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add web/components/live-chart.tsx web/components/live-view.tsx web/tests/price-chart.test.mjs
@@ -487,12 +487,12 @@ Use the `impeccable` and `design-taste-frontend` skills to judge the result agai
 
 **Files:** none.
 
-- [ ] **Step 1: Start the app in mock mode**
+- [x] **Step 1: Start the app in mock mode**
 
 Run (Git Bash, from `web/`, in the background): `DATA_MODE=mock PORT=3000 npm run dev`. If port 3000 is taken by a parallel branch, use `PORT=3132` and that port in every URL below.
 Expected log line: `Pumpwatch ready on port 3000 (mock data)`.
 
-- [ ] **Step 2: Check the chart with Playwright MCP**
+- [x] **Step 2: Check the chart with Playwright MCP**
 
 1. `browser_navigate` to `http://127.0.0.1:3000/live`; `browser_wait_for` text `PRICE 5-MIN CLOSE`.
 2. `browser_snapshot`: the Score chart panel shows `SCORE`, `PRICE 5-MIN CLOSE` and a `MOCK` tag beside it; the panel tag still says `MOCK`; the notice `Risk signal only. Not investment advice.` is visible.
@@ -505,7 +505,7 @@ Expected log line: `Pumpwatch ready on port 3000 (mock data)`.
 9. `browser_console_messages`: no errors.
 10. `browser_take_screenshot` of the Score chart panel for the PR description.
 
-- [ ] **Step 3: Stop the dev server and confirm the tree is clean**
+- [x] **Step 3: Stop the dev server and confirm the tree is clean**
 
 Run: `git status --short`
 Expected: no output.

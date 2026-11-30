@@ -38,5 +38,5 @@ The `/live` Score chart (`ChartPanel` in `web/components/live-view.tsx`) polls `
 
 - [The Alpaca response shape is taken from documentation, not from repo code] → The loader rejects any body whose `bars` is neither an array nor null, so a shape change shows "Price unavailable" instead of a wrong line. The owner's first live run confirms it.
 - [The free `iex` feed is thin for small caps, so many 5-minute bars are missing] → The line breaks into short segments, which is honest. `ALPACA_FEED=sip` needs a plan that allows recent SIP data.
-- [Price lags quotes by up to 60 seconds plus the open bar] → Acceptable for a 6-hour context line; the header still shows the last trade from quotes.
+- [Price lags quotes by about 120 seconds (the client polls every 60 s on top of the server's 60 s cache) plus the open 5-minute bar] → Acceptable for a 6-hour context line; the header still shows the last trade from quotes.
 - [Clients can send many distinct windows] → Cache and cooldown maps are capped at 50 entries.
