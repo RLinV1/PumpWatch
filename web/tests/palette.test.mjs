@@ -42,7 +42,7 @@ test("an unknown symbol can still be selected, and commands offer only real acti
 });
 
 test("every palette action is a command the parser accepts, and the ask row opens the assistant", () => {
-  for (const q of ["gme", "chart", "flag", "assistant", "mode", "refresh", "help", "sent", "ask is gme pumped"]) {
+  for (const q of ["gme", "chart", "flag", "assistant", "mode", "refresh", "help", "sent", "notify", "ask is gme pumped"]) {
     for (const item of paletteItems(q, known)) assert.notEqual(parseCommand(item.run).type, "error", `${q} -> ${item.run}`);
   }
   assert.deepEqual(parseCommand(paletteItems("ask is gme pumped", known).at(-1).run), { type: "ask", question: "is gme pumped" });
@@ -50,7 +50,14 @@ test("every palette action is a command the parser accepts, and the ask row open
 
 test("typing notify offers the notification commands instead of only asking the assistant", () => {
   const items = paletteItems("notify", known);
-  assert.deepEqual(items.filter((i) => i.group === "commands").map((i) => i.run), ["NOTIFY ON", "NOTIFY OFF"]);
+  assert.deepEqual(items.filter((i) => i.group === "commands").map((i) => i.run), ["NOTIFY OFF", "NOTIFY ON"]);
   for (const item of items.filter((i) => i.group === "commands")) assert.notEqual(parseCommand(item.run).type, "error", item.run);
-  assert.equal(items[0].run, "NOTIFY ON");
+  assert.equal(items[0].run, "NOTIFY OFF");
+});
+
+test("a misspelt notify command never ranks the enabling action first", () => {
+  for (const q of ["notify of", "notif off", "notifyoff", "notify o"]) {
+    assert.equal(paletteItems(q, known).find((i) => i.group === "commands").run, "NOTIFY OFF", q);
+  }
+  assert.deepEqual(parseCommand("NOTIFY ON"), parseCommand("notify on"));
 });
