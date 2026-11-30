@@ -178,6 +178,11 @@ public final class VolatilityScorer implements AutoCloseable {
             public List<Flag.Contributor> contributors(Features f) {
                 return pump.contributors(f);
             }
+
+            @Override
+            public List<Flag.Rule> rules(Features f) {
+                return pump.rules(f);
+            }
         };
     }
 

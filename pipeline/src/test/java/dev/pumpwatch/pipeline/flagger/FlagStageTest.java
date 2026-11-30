@@ -141,7 +141,7 @@ class FlagStageTest {
     void realRuleScorerRulesSumToTheFlagScore() {
         d.close();
         RuleScorer rules = new RuleScorer();
-        use(rules);
+        use(dev.pumpwatch.pipeline.scorer.VolatilityScorer.orBaseline("").on(rules));
         Instant end = at(10, 0);
         Features f = new Features(1, end, end, "GME", end.minusSeconds(300), end, 5,
                 Map.of("mentions", 40.0, "trades", 12.0, "mentionRatio", 10.0, "return", 0.2), null);
