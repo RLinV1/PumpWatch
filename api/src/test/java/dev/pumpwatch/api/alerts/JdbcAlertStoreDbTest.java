@@ -72,4 +72,15 @@ class JdbcAlertStoreDbTest {
         store.markFailed(id, "HTTP 503", null);
         assertThat(store.due(T.plusSeconds(999), 10)).noneMatch(d -> d.id() == id);
     }
+
+    @Test
+    void suppressedFlagIsDecidedAndStartsNoCooldown() {
+        save(repo, "live", "flags", 3, "NVDA");
+        var f = store.pendingFlags("webhook-7", T.minusSeconds(60), 10).get(0);
+        store.suppress("webhook-7", List.of(f));
+        assertThat(store.pendingFlags("webhook-7", T.minusSeconds(60), 10)).isEmpty();
+        assertThat(store.lastAlerted("webhook-7")).doesNotContainKey("NVDA");
+        assertThat(jdbc.queryForObject("SELECT outcome FROM alert_flags WHERE channel = 'webhook-7' AND flag_id = ?",
+                String.class, f.id())).isEqualTo("suppressed");
+    }
 }

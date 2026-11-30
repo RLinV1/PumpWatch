@@ -27,7 +27,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 /** Every endpoint serves live data unless a runId is given. */
 @RestController
 public class ApiController {
-    static final Pattern TICKER = Pattern.compile("[A-Z]{1,5}");
+    public static final Pattern TICKER = Pattern.compile("[A-Z]{1,5}");
     static final int MAX_FLAGS = 100;
     static final Duration MAX_SPAN = Duration.ofHours(48);
 

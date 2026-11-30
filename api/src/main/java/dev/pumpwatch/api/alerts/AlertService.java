@@ -5,8 +5,10 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -26,15 +28,21 @@ public class AlertService {
     private final AlertProperties props;
     private final Clock clock;
 
+    @Autowired
     AlertService(AlertStore store, WebhookSender sender, AlertProperties props) {
-        this(store, sender, props, Clock.systemUTC());
+        this(store, sender, props, Clock.systemUTC(), System.getenv().keySet());
     }
 
     AlertService(AlertStore store, WebhookSender sender, AlertProperties props, Clock clock) {
+        this(store, sender, props, clock, Set.of());
+    }
+
+    AlertService(AlertStore store, WebhookSender sender, AlertProperties props, Clock clock, Set<String> envNames) {
         this.store = store;
         this.sender = sender;
         this.props = props;
         this.clock = clock;
+        AlertProperties.checkFilterNames(envNames, props.channelFilters().size());
         log.info("alerts enabled with {} webhook(s)", props.webhookUrls().size());
     }
 
@@ -54,7 +62,7 @@ public class AlertService {
             String ch = AlertProperties.channel(i);
             List<FlagView> pending = store.pendingFlags(ch, now.minus(props.maxFlagAge()), BATCH);
             if (pending.isEmpty()) continue;
-            var plan = AlertPlanner.plan(pending, store.lastAlerted(ch),
+            var plan = AlertPlanner.plan(pending, props.filter(i), store.lastAlerted(ch),
                     store.singlesSince(ch, now.minusSeconds(60)), props.cooldown(), props.maxPerMinute());
             plan.singles().forEach(f -> store.enqueueSingle(ch, f, AlertMessages.single(f, props.linkBase()), now));
             if (!plan.digest().isEmpty())

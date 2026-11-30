@@ -19,14 +19,18 @@ final class AlertPlanner {
      * @param lastAlerted latest raisedAt already alerted per ticker on this channel
      * @param sentLastMinute single messages already created on this channel in the last minute
      */
-    static Plan plan(List<FlagView> pending, Map<String, Instant> lastAlerted, int sentLastMinute, Duration cooldown,
-                     int maxPerMinute) {
+    static Plan plan(List<FlagView> pending, AlertProperties.ChannelFilter filter, Map<String, Instant> lastAlerted,
+                     int sentLastMinute, Duration cooldown, int maxPerMinute) {
         var last = new HashMap<>(lastAlerted);
         var singles = new ArrayList<FlagView>();
         var digest = new ArrayList<FlagView>();
         var suppressed = new ArrayList<FlagView>();
         int room = Math.max(0, maxPerMinute - sentLastMinute);
         for (FlagView f : pending) {
+            if (!filter.allows(f)) {
+                suppressed.add(f);
+                continue;
+            }
             Instant prev = last.get(f.ticker());
             if (prev != null && f.raisedAt().isBefore(prev.plus(cooldown))) {
                 suppressed.add(f);
