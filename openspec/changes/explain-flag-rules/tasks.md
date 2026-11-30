@@ -48,7 +48,7 @@
 - Produces: a second constructor `Flag.Evidence(double score, String modelVersion, List<Contributor> topContributors, long postCount, long tradeCount, CatalystCheck catalyst)` that delegates with `List.of()`. Existing callers stay unchanged.
 - Produces: `Validator` messages `evidence.rules[<i>].name is required`, `evidence.rules[<i>].feature is required`, `evidence.rules[<i>].value must be a finite number`, `evidence.rules[<i>].threshold must be a finite number`, `evidence.rules[<i>].points must be a finite number`, in that order per rule, after the existing contributor checks.
 
-- [ ] **Step 1: Write the failing tests in `CommonTest`**
+- [x] **Step 1: Write the failing tests in `CommonTest`**
 
 Add `import dev.pumpwatch.common.Flag.Rule;`, a fixture, and three changes:
 
@@ -90,7 +90,7 @@ void rejectsRulesWithMissingNamesOrNonFiniteNumbers() {
 
 Also add `flagWithRules()` to the `all` array in `jsonRoundTripsEveryRecordType`, and `assertThat(Validator.validate(flagWithRules())).isEmpty();` to `validRecordsHaveNoProblems`.
 
-- [ ] **Step 2: Write the failing API tests**
+- [x] **Step 2: Write the failing API tests**
 
 In `ApiControllerTest` add:
 
@@ -116,21 +116,21 @@ In `NoRawContentTest`:
 - `noPublicResponseTypeHasATextOrAuthorField`: change the `seen` assertion to `contains(Flag.Evidence.class, Flag.Rule.class, Views.ScorePoint.class, Views.FlagMarker.class)`.
 - `polluteInputNeverReachesWatchlistTimelineFlagsOrSseEvents`: build `evidence` with the seven-argument constructor and `List.of(new Flag.Rule("mention surge", "mentionRatio", 12.4, 10, 35))`; after `pollute(...)` also apply `.replace("\"name\":\"mention surge\"", "\"text\":\"" + POST_TEXT + "\",\"authorId\":\"" + AUTHOR + "\",\"name\":\"mention surge\"")` to `flagJson`; after the captor, assert `assertThat(f.getValue().evidence().rules()).containsExactly(new Flag.Rule("mention surge", "mentionRatio", 12.4, 10, 35));`. The existing `doesNotContain` loop stays.
 
-- [ ] **Step 3: Run the tests to verify they fail**
+- [x] **Step 3: Run the tests to verify they fail**
 
 Run (Git Bash, repo root): `mvn -B -pl common,api -am test -Dtest='CommonTest,ApiControllerTest,NoRawContentTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: BUILD FAILURE, test compilation error `cannot find symbol` for `Flag.Rule` / `Rule`.
 
-- [ ] **Step 4: Implement `Flag.Rule`, `Evidence.rules` and the `Validator` checks**
+- [x] **Step 4: Implement `Flag.Rule`, `Evidence.rules` and the `Validator` checks**
 
 `Flag.java`: add the `rules` component, the null-to-empty mapping, the six-argument constructor and the `Rule` record per the Interfaces block. `Validator.validate(Flag)`: loop `e.rules()` by index with the existing `text` and `finite` helpers, using the field prefix `"evidence.rules[" + i + "]."`. If the round-trip test fails because Jackson picks the six-argument constructor, annotate the canonical (compact) constructor with `@com.fasterxml.jackson.annotation.JsonCreator`.
 
-- [ ] **Step 5: Run the tests to verify they pass**
+- [x] **Step 5: Run the tests to verify they pass**
 
 Run: `mvn -B -pl common,api -am test -Dtest='CommonTest,ApiControllerTest,NoRawContentTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: BUILD SUCCESS, `Tests run: ..., Failures: 0, Errors: 0` for each of the three classes.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add common/src api/src/test
@@ -154,7 +154,7 @@ git commit -m "feat(common): carry optional fired rules in flag evidence (#131)"
 - Produces: `RuleScorer.rules(Features f)`: one `Flag.Rule(term.name(), term.feature(), f.values().getOrDefault(term.feature(), 0.0), term.atLeast(), term.points())` per fired term, using the last matching row of each term name, in first-appearance (table) order. `points(f)` sums the same rows, so `score` is unchanged.
 - Produces: `FlagStage` passes `scorer.rules(f)` as the evidence's `rules`.
 
-- [ ] **Step 1: Write the failing `RuleScorerTest` tests**
+- [x] **Step 1: Write the failing `RuleScorerTest` tests**
 
 ```java
 @Test
@@ -195,7 +195,7 @@ private static double points(List<Flag.Rule> rules) {
 }
 ```
 
-- [ ] **Step 2: Write the failing `FlagStageTest` and `SystemProofTest` changes**
+- [x] **Step 2: Write the failing `FlagStageTest` and `SystemProofTest` changes**
 
 `FlagStageTest`:
 - Move the body of `setUp()` into `void use(Scorer scorer)` (same fields, `FlagStage.build(b, scorer, CFG, meters)`); `setUp()` calls `use(STUB)`.
@@ -249,21 +249,21 @@ assertThat(f.evidence().rules()).isNotEmpty();
 assertThat(Math.max(0, Math.min(100, sum))).isEqualTo(f.evidence().score());
 ```
 
-- [ ] **Step 3: Run the tests to verify they fail**
+- [x] **Step 3: Run the tests to verify they fail**
 
 Run: `mvn -B -pl pipeline -am test -Dtest='RuleScorerTest,FlagStageTest,SystemProofTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: BUILD FAILURE, compilation error `cannot find symbol: method rules(Features)` (the `@Override` in `STUB` and the `scorer.rules(...)` calls).
 
-- [ ] **Step 4: Implement**
+- [x] **Step 4: Implement**
 
 `Scorer`: add the default method. `RuleScorer`: a private `Map<String, Term> fired(Features f)` (`LinkedHashMap`, `put(t.name(), t)` when `value >= t.atLeast()`), `points` sums `fired(f).values()` points, and the public `rules(f)` maps the same values to `Flag.Rule` per the Interfaces block. `FlagStage`: pass `scorer.rules(f)` as the seventh `Flag.Evidence` argument. `docs/ml/rule-scorer.md`: after the paragraph about catalyst terms, add one paragraph with no `|` characters: "Each flag from `rules-v1` or `anomaly-v1` lists its fired rules in `evidence.rules`: one entry per term, from the row that counted, with the feature, the measured value, the threshold and the points. The points add up to the score before it is kept between 0 and 100. Other models leave the list empty."
 
-- [ ] **Step 5: Run the tests to verify they pass**
+- [x] **Step 5: Run the tests to verify they pass**
 
 Run: `mvn -B -pl pipeline -am test -Dtest='RuleScorerTest,FlagStageTest,SystemProofTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: BUILD SUCCESS, `Failures: 0, Errors: 0`; `documentedTablesMatchTheCode` still passes.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add pipeline/src docs/ml/rule-scorer.md
@@ -322,7 +322,7 @@ git commit -m "feat(pipeline): record the fired rules behind each flag (#131)"
 | 8.01 | Other Events |
 | 9.01 | Financial Statements and Exhibits |
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `web/tests/sec-items.test.mjs`:
 
@@ -382,21 +382,21 @@ test("fired rules are optional and must be named with finite numbers", () => {
 
 `web/tests/no-raw-content.test.mjs`: add to `polluted` the case `["/api/v1/flags", [{ ...flag, evidence: { ...flag.evidence, rules: [{ name: "mention surge", feature: "mentionRatio", value: 1, threshold: 1, points: 20, author: "alice" }] } }]]`. This case passes already (`hasRawContent` is recursive); it pins the contract.
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run (from `web/`): `node --experimental-strip-types --test tests/sec-items.test.mjs tests/fired-rules.test.mjs tests/api.test.mjs tests/no-raw-content.test.mjs`
 Expected: FAIL. `sec-items` and `fired-rules` with `ERR_MODULE_NOT_FOUND`; the api test at the first `bad` case (`Expected values to be strictly equal: ... null`).
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 Add the type and the `rules` check to `validFlag` (one `&&` clause; a small `validRules` helper next to `validSwing` is fine). Create the two lib files per the Interfaces block.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `node --experimental-strip-types --test tests/sec-items.test.mjs tests/fired-rules.test.mjs tests/api.test.mjs tests/no-raw-content.test.mjs`
 Expected: `# fail 0`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add web/lib/api.ts web/lib/sec-items.ts web/lib/fired-rules.ts web/tests
@@ -418,7 +418,7 @@ git commit -m "feat(web): validate fired rules and name 8-K items (#131)"
   - AMC (index 1): score 65; `topContributors` `[{market, 45}, {social, 40}, {catalyst, -20}]`; `catalyst` `{ found: true, items: ["2.02", "5.02"] }`; rules `mention surge / mentionRatio / 11.2 / 10 / 35`, `broad chatter / distinctAuthors / 8 / 5 / 5`, `price jump / return / 0.17 / 0.15 / 35`, `volume surge / volumeRatio / 6.5 / 5 / 10`, `8-K filing / filings24h / 1 / 1 / -20`.
   - Watchlist and timeline scores keep using `SCORE` (74, 66, 32); timeline flag markers keep `f.evidence.score`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `web/tests/mock-api.test.mjs`, new test (add `import { parseFlagEvent } from "../lib/api.ts";` and `import { itemLabel } from "../lib/sec-items.ts";`):
 
@@ -456,21 +456,21 @@ test("the flag context lists fired rules after the drivers", () => {
 });
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run (from `web/`): `node --experimental-strip-types --test tests/mock-api.test.mjs tests/flag-context.test.mjs`
 Expected: FAIL. Mock test at the score assertion (`[["GME",74],["AMC",66]]` vs expected 75/65); flag-context test with the "Rules fired" suffix missing.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 `mock-api.mjs`: a `MOCK_EVIDENCE` array (two entries with the data above) next to `SWING`; `flagsAt` reads `rules`, `topContributors` and `catalyst` from it and sets `score` to the rule sum. `flag-context.ts`: append the rules sentence per the Interfaces block.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `npm test`
 Expected: `# fail 0` across all web tests.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add web/mock-api.mjs web/lib/flag-context.ts web/tests
@@ -495,30 +495,30 @@ Use the `impeccable` and `design-taste-frontend` skills against `web/DESIGN.md` 
 - Produces: in `FlagFeed`, under the existing evidence `<p>` of each flag, a native `<details>` (closed by default) whose `<summary>` reads "Why this flag (N rule)" / "(N rules)" (just "Why this flag" when N is 0), at least 44px tall on phones (`min-h-11 lg:min-h-7`, same pattern as the row buttons), with a 2px yellow focus ring, containing `<FlagRules evidence={f.evidence} mock={mode === "mock"} />`.
 - Produces: in `LiveMarket`, `<FlagRules evidence={flag.evidence} mock={data.mode === "mock"} />` directly after the "Flag contributions" paragraph, always shown (not collapsed).
 
-- [ ] **Step 1: Start the app and write the failing browser checks**
+- [x] **Step 1: Start the app and write the failing browser checks**
 
 Rebase on `origin/main` first. From `web/` with no `.env` (so `DATA_MODE=mock`), run `npm run dev` in the background. With Playwright MCP (`mcp__playwright__browser_navigate` to `http://127.0.0.1:3000/live`, then `browser_snapshot` or `browser_evaluate`), check:
 - the Flags panel has a `summary` with text "Why this flag (3 rules)" in the GME row and "Why this flag (5 rules)" in the AMC row;
 - `document.querySelectorAll('#flags details[open]').length === 0`.
 
-- [ ] **Step 2: Run the checks to verify they fail**
+- [x] **Step 2: Run the checks to verify they fail**
 
 Expected: no `summary` elements in `#flags`; the "Why this flag" text is not found.
 
-- [ ] **Step 3: Implement `FlagRules` and wire it in**
+- [x] **Step 3: Implement `FlagRules` and wire it in**
 
 Build per the Interfaces block and `web/DESIGN.md`. Keep the `live-view.tsx` diff to the import and the lines inside the `FlagFeed` list item; do not touch `ChartPanel`.
 
-- [ ] **Step 4: Re-run the browser checks and add the open-state checks**
+- [x] **Step 4: Re-run the browser checks and add the open-state checks**
 
 Expected: both summaries found, none open. Click the AMC summary, then check that the AMC row shows "8-K filing", "filings24h 1, at least 1", "-20", "Rules fired (MOCK)", "2.02 Results of Operations and Financial Condition" and the full 5.02 name. Navigate to `http://127.0.0.1:3000/` and check the WHY panel shows the GME rules open ("mention surge", "mentionRatio 12.4, at least 10", "+35") and no "8-K items" label.
 
-- [ ] **Step 5: Lint and build**
+- [x] **Step 5: Lint and build**
 
 Run (from `web/`): `npm run lint` then `npm run build`
 Expected: lint exits 0 with no errors; build ends with the route table and no type errors.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add web/components/flag-rules.tsx web/components/live-view.tsx web/components/live-market.tsx
@@ -529,17 +529,17 @@ git commit -m "feat(web): show fired rules and 8-K item names on flags (#131)"
 
 **Files:** none changed unless a check fails (fix in the owning task's files, test first, separate `fix(...)` commit).
 
-- [ ] **Step 1: Java suite**
+- [x] **Step 1: Java suite**
 
 Run (repo root): `mvn -B verify`
 Expected: `BUILD SUCCESS` for every module (pipeline takes about 13 minutes).
 
-- [ ] **Step 2: Web suite**
+- [x] **Step 2: Web suite**
 
 Run (from `web/`): `npm test`, `npm run lint`, `npm run build`
 Expected: `# fail 0`; lint exit 0; build success.
 
-- [ ] **Step 3: Running app with mock data (Playwright MCP)**
+- [x] **Step 3: Running app with mock data (Playwright MCP)**
 
 With `npm run dev` running and no `.env`, at `http://127.0.0.1:3000/live`:
 1. Flags panel tag reads "MOCK STREAM"; rows GME 75 and AMC 65 show; both "Why this flag" disclosures are closed.
@@ -555,7 +555,7 @@ With `npm run dev` running and no `.env`, at `http://127.0.0.1:3000/live`:
 
 Take a screenshot of the expanded AMC row at desktop and 375px width for the PR.
 
-- [ ] **Step 4: Push and report**
+- [x] **Step 4: Push and report**
 
 ```bash
 git push -u origin feat/flag-rule-evidence
