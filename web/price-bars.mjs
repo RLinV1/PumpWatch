@@ -47,6 +47,7 @@ export function createBarsLoader({ fetchImpl = fetch, keyId, secretKey, feed = "
       const body = await response.json();
       if (!body || typeof body !== "object" || Array.isArray(body)) throw unavailable();
       if (body.bars !== null && !Array.isArray(body.bars)) throw unavailable();
+      if (body.next_page_token !== undefined && body.next_page_token !== null && body.next_page_token !== "") throw unavailable();
       return {
         ticker, from: new Date(from).toISOString(), to: new Date(to).toISOString(), timeframe: "5Min", feed,
         bars: toBars(body.bars ?? [], from, to),

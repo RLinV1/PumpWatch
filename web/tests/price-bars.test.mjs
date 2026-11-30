@@ -100,3 +100,8 @@ test("has a five-second deadline that aborts upstream and needs credentials", as
   await assert.rejects(loader(async () => { calls++; }, { feed: "otc" })("GME", FROM, TO), { message: "Price bars unavailable" });
   assert.equal(calls, 0);
 });
+
+test("rejects a truncated page instead of dropping the newest bars", async () => {
+  const { fetchImpl } = upstream({ bars: [bar(FROM, 24.1)], symbol: "GME", next_page_token: "x" });
+  await assert.rejects(loader(fetchImpl)("GME", FROM, TO), /Price bars unavailable/);
+});
