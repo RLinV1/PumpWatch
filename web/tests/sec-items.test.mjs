@@ -11,5 +11,5 @@ test("known 8-K item codes read with their SEC names", () => {
 });
 
 test("unknown or odd 8-K codes show the raw code", () => {
-  for (const code of ["9.99", "toString", "constructor", "__proto__", ""]) assert.equal(itemLabel(code), code);
+  for (const code of ["9.99", "toString", "constructor", "hasOwnProperty", "__proto__", ""]) assert.equal(itemLabel(code), code);
 });

@@ -234,5 +234,8 @@ test("fired rules are optional and must be named with finite numbers", () => {
   for (const bad of [{ ...rule, value: null }, { ...rule, threshold: "10" }, { ...rule, points: Infinity }, { ...rule, name: "" }, { ...rule, feature: 3 }, null, "rule"])
     assert.equal(api.parseFlagEvent(event([bad])), null);
   assert.equal(api.parseFlagEvent(event(rule)), null);
+  const overflow = JSON.stringify({ data: { ...flag, evidence: { ...flag.evidence, rules: [rule] } } }).replace('"points":35', '"points":1e999');
+  assert.ok(overflow.includes("1e999"));
+  assert.equal(api.parseFlagEvent(overflow), null);
   assert.equal(api.parseFlagEvent(event(Array(21).fill(rule))), null);
 });
