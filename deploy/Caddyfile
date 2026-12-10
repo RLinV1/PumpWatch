@@ -1,9 +1,18 @@
-# The web server owns every route except the live stream: it answers news, movers and sentiment
+# The web server owns every route except the live-data stream: it answers news, movers and sentiment
 # itself and proxies the rest of /api to the private Java API.
+(stream-mock) {
+	to web:3000
+}
+
+(stream-live) {
+	to api:8083
+}
+
 :80 {
-	# Straight to the API: no Node hop per open stream, and nothing that buffers or compresses SSE.
+	# Live data goes straight to the API: no Node hop per open stream, and nothing that buffers or compresses SSE.
 	handle /api/v1/flags/stream {
-		reverse_proxy api:8083 {
+		reverse_proxy {
+			import stream-{$DATA_MODE:mock}
 			flush_interval -1
 		}
 	}
