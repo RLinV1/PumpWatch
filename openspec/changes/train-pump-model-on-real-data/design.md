@@ -98,7 +98,6 @@ If the model is promoted, the owner can point the local pipeline at it with `PIP
 - The cache layout, retry and backoff details, and the order of HTTP calls.
 - How the comparison in section 3 is run, as long as it is leave-one-ticker-out and reported.
 
-## Open questions for the owner
+## Owner decisions
 
-- Should `pre_suspension_runup` be yes? Without it only 6 approved pumps have data, all from 2021, and training stays refused.
-- Is 28 days the right length for that window?
+- 2026-12-09: `pre_suspension_runup` is yes, with a 28-day window, and the design is approved.
