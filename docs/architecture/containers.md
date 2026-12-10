@@ -61,7 +61,7 @@ flowchart LR
   api -->|"webhooks (optional)"| hook(["Slack / Discord"])
 
   browser(["Browser"]) --> proxy
-  proxy -->|"/api/v1/flags/stream"| api
+  proxy -->|"/api/v1/flags/stream<br/>(live mode)"| api
   proxy -->|"everything else"| web
   web -->|"other /api (live mode)"| api
   web -->|"/api/v1/lookup,<br/>assistant"| research
@@ -125,7 +125,7 @@ Compose file.
 | `api` | root `Dockerfile`, `MODULE=api` | `127.0.0.1:8083` | Kafka `scores`, `flags` (also `replay.<runId>.scores/flags`); Postgres read tables | Postgres: `api_scores`, `api_flags`, `alert_flags`, `alert_outbox`; webhooks when alerts are on | `/actuator/health` | `API_PORT`, `API_ALLOWED_ORIGINS`, `API_RATE_LIMIT_PER_MINUTE`, `API_TRUSTED_PROXIES`, `ALERTS_ENABLED`, `ALERTS_WEBHOOK_URLS`, `ALERTS_LINK_BASE`, `ALERTS_COOLDOWN`, `ALERTS_MAX_PER_MINUTE`, `ALERTS_CHANNEL_FILTERS_<n>_TICKERS`, `ALERTS_CHANNEL_FILTERS_<n>_MIN_SCORE`, `KAFKA_BOOTSTRAP`, `POSTGRES_URL` |
 | `web` | `web/Dockerfile` (Node 22, Next.js build, runs `server.mjs`; pinned models fetched at build) | none (listens on 3000 inside the network) | `api` (via `API_ORIGIN`), `research` (via `RESEARCH_ORIGIN`), Alpaca news/movers/quotes, Jetstream, Bluesky AppView search | nothing durable; sentiment windows are in memory | Docker `HEALTHCHECK` fetching `/` | `DATA_MODE`, `API_ORIGIN`, `RESEARCH_ORIGIN`, `TRUST_PROXY_HEADERS`, `WATCHLIST`, `ALPACA_KEY_ID`, `ALPACA_SECRET_KEY`, `ALPACA_FEED`, `SENTIMENT_ENABLED`, `NEWS_SENTIMENT_ENABLED`, `SENTIMENT_MODEL_DIR` |
 | `research` | `research/Dockerfile.service` (Python 3.13, FastAPI/uvicorn, Chroma library built into the image) | none (8090 inside the network) | `web` (via `PUMPWATCH_API_URL`), Gemini, yfinance when mock data is off | none | `/healthz` | `USE_MOCK_DATA` (set from `RESEARCH_USE_MOCK_DATA`), `USE_MOCK_LLM`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `PUMPWATCH_API_URL` |
-| `proxy` | `caddy:2-alpine`, mounts `deploy/Caddyfile` | `${PROXY_BIND:-127.0.0.1}:${PROXY_PORT:-80}` | `web`, `api` | nothing | none (waits for `web` and `api` healthy) | `PROXY_BIND`, `PROXY_PORT` |
+| `proxy` | `caddy:2-alpine`, mounts `deploy/Caddyfile` | `${PROXY_BIND:-127.0.0.1}:${PROXY_PORT:-80}` | `web`, `api` | nothing | none (waits for `web` and `api` healthy) | `PROXY_BIND`, `PROXY_PORT`, `DATA_MODE` (picks the flag stream upstream) |
 | `prometheus` | `prom/prometheus:v3.5.0`, profile `observability` | `127.0.0.1:9090` | `/actuator/prometheus` on the four Java services, `cadvisor`, `blackbox` | volume `promdata` (7 days) | none | none |
 | `blackbox` | `prom/blackbox-exporter:v0.27.0`, profile `observability` | none | `proxy` (`/`, `/api/v1/watchlist`, `/api/v1/flags`), `research` `/healthz` | nothing | none | none |
 | `cadvisor` | `gcr.io/cadvisor/cadvisor:v0.52.1`, profile `observability`, privileged | none | host cgroups, containerd socket | nothing | image `HEALTHCHECK` | none |
@@ -149,8 +149,9 @@ Notes:
 ## Browser path
 
 1. The browser talks only to `proxy` (Caddy, port 80).
-2. `GET /api/v1/flags/stream` (the SSE flag stream) goes straight to `api:8083` with no buffering,
-   so no Node hop is held per open stream.
+2. `GET /api/v1/flags/stream` (the SSE flag stream) is never buffered or gzipped. In `DATA_MODE=live` it goes
+   straight to `api:8083`, so no Node hop is held per open stream. In `DATA_MODE=mock` it goes to `web:3000`,
+   which serves the labelled mock stream, because the API has no mock flags.
 3. Everything else goes to `web:3000` (gzip on). `server.mjs` handles `/api` requests in this order:
    - `assistant` routes (`/api/v1/assistant/...`) and `lookup` routes
      (`/api/v1/lookup/...`) are validated, rate limited and forwarded to
