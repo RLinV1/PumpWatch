@@ -14,7 +14,7 @@ from portfolio_risk.agent import client, mock_agent
 from portfolio_risk.agent.base import AgentResult
 
 
-def slow_mock(question):
+def slow_mock(question, context=""):
     path = Path(question)
     path.with_suffix(".started").write_text("started")
     time.sleep(20)
@@ -75,7 +75,7 @@ def test_normal_mock_response_survives_process_boundary(monkeypatch):
 
 
 
-def failed_mock(question):
+def failed_mock(question, context=""):
     raise RuntimeError("private provider credentials")
 
 

@@ -39,6 +39,11 @@ def _tickers(question: str) -> list[str]:
     return out
 
 
+def _context_ticker(context: str) -> list[str]:
+    match = re.match(r"\s*([A-Z]{1,5}) flag:", context)
+    return [match.group(1)] if match else []
+
+
 def _period(ql: str) -> str:
     return next((p for word, p in _PERIODS if word in ql), "1y")
 
@@ -47,10 +52,10 @@ def _pct(x) -> str:
     return "n/a" if x is None else f"{x:+.2f}%"
 
 
-def run(question: str) -> AgentResult:
+def run(question: str, context: str = "") -> AgentResult:
     q = question.strip()
     ql = q.lower()
-    tk = _tickers(q)
+    tk = _tickers(q) or _context_ticker(context)
     calls: list[dict] = []
 
     def call(name: str, **args) -> dict:
