@@ -180,7 +180,7 @@ def run(path, out: Path | None = None, learned: bool = True) -> dict:
     if long_view:
         same = np.ones(len(df), dtype=bool)
         for c in JAVA_30M:
-            same &= np.isclose(df[f"java_{c}"].to_numpy(), df[c].to_numpy(), rtol=1e-9, atol=1e-9)
+            same &= np.isclose(df[f"java_{c}"].to_numpy(), df[c].to_numpy(), rtol=1e-4, atol=1e-5)  # the replay CSV keeps 6 significant digits
         report["parity_30m_view_java_vs_python"] = float(same.mean())
     scorers = {"rules-v1, 5 min only": py, "anomaly-v1 (z-scores)": table_score(df, ANOMALY_RULES),
                "rules-v1 on the 30 min view only": rules_30m(df),

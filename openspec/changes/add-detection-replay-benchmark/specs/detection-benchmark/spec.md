@@ -30,3 +30,14 @@ Feature extraction SHALL use the configured mention baseline when the trailing h
 #### Scenario: First post after a quiet hour
 - **WHEN** a ticker that traded for an hour with no posts gets one post
 - **THEN** its mention ratio is the post count over the configured baseline, not a huge number
+
+### Requirement: 30 minute view
+rules-v1 SHALL score each 5 minute window with its own market terms and with the market terms of the 30 minute view ending at the same time, and SHALL report the higher total.
+
+#### Scenario: Slow climb
+- **WHEN** a price rises 15% over 30 minutes without 5% in any one 5 minute window
+- **THEN** the 30 minute price jump row fires and the window can reach the flag level
+
+### Requirement: Filings feed on by default
+The SEC filings source SHALL be enabled by default and SHALL start only when a User-Agent is configured; without one it SHALL stay off with a warning and the rest of the connectors SHALL start.
+

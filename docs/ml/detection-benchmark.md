@@ -30,7 +30,7 @@ cd ml && uv run python -m pumpml replay-bench --data /tmp/replay.csv --out /tmp/
 | PUMP_SLOW | pump | +15% to +60% over 60–150 min on 4–15x volume |
 | PUMP_SOCIAL | pump | a fast pump with a burst of posts from new accounts first |
 | NEWS_MOVER | normal | a big move 1–5 min after an 8-K or news item, feeds on |
-| NEWS_MOVER_NO_FEED | normal | the same move with the news and filing feeds off (the live default) |
+| NEWS_MOVER_NO_FEED | normal | the same move with the news and filing feeds off (the live default before the filings feed was turned on) |
 | MEME_HYPE | normal | a rally with organic chatter from established accounts |
 | EARNINGS_GAP | normal | an overnight gap with an earnings catalyst |
 | VOLATILE_DAY | normal | a large cap having a choppy day |
@@ -44,30 +44,33 @@ flag came before the peak; rules-v1 flags caught pumps a median 22 minutes befor
 
 ## Results (200 episodes, 238,842 windows, seed 1)
 
-Java and Python rules-v1 scores match on every window (parity 1.000).
+The replay runs the shipped rules-v1, which scores each 5 minute window with its own market terms and with the 30
+minute view and keeps the higher score. Java and Python agree on every window: the rules-v1 score matches exactly,
+and the 30 minute view values match to the 6 digits the CSV keeps (parity 1.000 for both).
 
-| Scorer | Level | Recall | False flags | Precision | PR-AUC |
-| --- | --- | --- | --- | --- | --- |
-| rules-v1 (5 min, shipped) | 60 | 0.50 | 0.24 | 0.48 | 0.52 |
-| anomaly-v1 (z-scores) | 60 | 0.85 | 0.35 | 0.51 | 0.46 |
-| rules-v1 on the 30 min window | 60 | 0.80 | 0.29 | 0.55 | 0.51 |
-| max(5 min, 30 min) | 60 | 0.80 | 0.29 | 0.55 | 0.52 |
-| LightGBM (5-fold by episode) | 5% false flags | 0.98 | 0.05 | 0.89 | 0.99 |
-| ExtraTrees (5-fold by episode) | 5% false flags | 0.97 | 0.05 | 0.89 | 0.99 |
-| Logistic regression | 5% false flags | 0.47 | 0.05 | 0.80 | 0.79 |
+| Scorer | Level | Recall | False flags | Precision | PR-AUC | Median lead |
+| --- | --- | --- | --- | --- | --- | --- |
+| rules-v1, 5 min only (shipped before) | 60 | 0.50 | 0.24 | 0.48 | 0.52 | 22 min before peak |
+| anomaly-v1 (z-scores) | 60 | 0.85 | 0.35 | 0.51 | 0.46 | 28 min before |
+| rules-v1 on the 30 min view only | 60 | 0.80 | 0.29 | 0.55 | 0.51 | 23 min before |
+| **rules-v1, 5 + 30 min (shipped)** | 60 | **0.80** | 0.29 | **0.55** | 0.52 | 24 min before |
+| LightGBM (5-fold by episode) | 5% false flags | 0.98 | 0.05 | 0.89 | 0.99 | 25 min before |
+| ExtraTrees (5-fold by episode) | 5% false flags | 0.97 | 0.05 | 0.89 | 0.99 | 21 min before |
+| Logistic regression | 5% false flags | 0.45 | 0.05 | 0.79 | 0.79 | 35 min before |
 
-rules-v1 by scenario: fast pumps 0.85 caught, social pumps 0.65, **slow pumps 0.00**.
-It never flags news moves when the feeds are on, but flags 65% of them with the feeds off,
-and flags every meme rally.
+By scenario, the 5 minute rules caught fast pumps 0.85, social pumps 0.65 and **slow pumps 0.00**. With the 30
+minute view: fast 1.00, social 1.00, slow 0.40. Both never flag news moves when the feeds are on, flag every meme
+rally, and flag news moves with the feeds off (0.65 for 5 minutes only, 1.00 with the 30 minute view).
 
 ## What this shows
 
-- **Slow pumps never flag under rules-v1.** On market data alone the 5 minute window can
-  reach 40 without the price-jump term, below the flag level of 60. A 30 minute view
-  catches 40% of slow pumps and every fast and social pump.
+- **Slow pumps never flagged on 5 minute windows.** On market data alone the 5 minute window can
+  reach 40 without the price-jump term, below the flag level of 60. The 30 minute view, now
+  shipped, catches 40% of slow pumps and every fast and social pump.
 - **Catalyst feeds matter more than any model.** Every scorer, learned ones included,
   flags most news moves when the news and filing feeds are off, because on price and
-  volume alone they look like pumps.
+  volume alone they look like pumps. The SEC filings feed is now on by default; it starts
+  once `SEC_USER_AGENT` is set.
 - **Meme rallies are the hardest negative.** Rules flag all of them; the learned models
   flag 10–25%.
 - **anomaly-v1** catches more pumps but flags 40% of thin, illiquid names.
