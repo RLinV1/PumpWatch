@@ -78,5 +78,6 @@ public class PipelineApplication {
         FeatureStage.build(b, p.baselineMentionsPerMinute(), windowMinutes, watchlist, registry);
         ScorerStage.build(b, scorer, p.scoringWindowMinutes(), p.staleAfter(), health);
         FlagStage.build(b, scorer, p.flagConfig(), registry);
+        dev.pumpwatch.pipeline.outcome.OutcomeStage.build(b);
     }
 }

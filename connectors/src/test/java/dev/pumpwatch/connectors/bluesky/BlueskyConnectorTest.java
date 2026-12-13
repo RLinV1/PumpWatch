@@ -38,7 +38,7 @@ import org.springframework.context.annotation.AnnotationConfigApplicationContext
 class BlueskyConnectorTest {
     private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-10-27T12:05:00Z"), ZoneOffset.UTC);
     private static final BlueskyProperties PROPS = new BlueskyProperties(true, "wss://example.test/subscribe",
-            List.of("stock", "shares", "short squeeze"), false);
+            List.of("stock", "shares", "short squeeze"), false, "");
 
     private final List<String[]> sent = new CopyOnWriteArrayList<>(); // topic, key, value
     private final FakeSeenItems seen = new FakeSeenItems();
@@ -68,13 +68,17 @@ class BlueskyConnectorTest {
     }
 
     private Fake run(List<List<String>> batches) throws Exception {
+        return run(PROPS, batches);
+    }
+
+    private Fake run(BlueskyProperties props, List<List<String>> batches) throws Exception {
         publisher = new ConnectorPublisher("bluesky", new InMemoryOutbox(), (t, k, v) -> {
             sent.add(new String[] {t, k, v});
             return CompletableFuture.completedFuture(null);
         }, PumpwatchKafkaProperties.defaults(), meters, CLOCK);
         publisher.start();
         var fake = new Fake(batches);
-        connector = new BlueskyConnector(PROPS, List.of("GME", "AMC", "SNDL"), publisher,
+        connector = new BlueskyConnector(props, List.of("GME", "AMC", "SNDL"), publisher,
                 seen, positions, fake, meters, CLOCK, Duration.ofMillis(1), Duration.ofMillis(4));
         connector.start();
         return fake;
@@ -136,6 +140,36 @@ class BlueskyConnectorTest {
         assertThat(p.eventTime()).isEqualTo(Instant.parse("2026-10-27T12:00:00Z"));
         assertThat(p.ingestTime()).isEqualTo(Instant.parse("2026-10-27T12:05:00Z"));
         assertThat(Json.fromJson(sent.get(1)[2], PostRecord.class).postId()).isEqualTo("did:plc:bbb/3kterm");
+    }
+
+    @Test
+    void postsCarryNoPromoScoreWithoutAModel() throws Exception {
+        run(List.of(lines("jetstream-sample.jsonl")));
+        await(() -> sent.size() >= 2);
+        assertThat(Json.fromJson(sent.get(0)[2], PostRecord.class).promo()).isNull();
+        assertThat(sent.get(0)[2]).doesNotContain("promo");
+    }
+
+    @Test
+    void aLocalPromoModelScoresEachKeptPostWithoutKeepingItsText(@org.junit.jupiter.api.io.TempDir Path dir)
+            throws Exception {
+        Path model = dir.resolve("model.json");
+        Files.writeString(model, """
+                {"kind":"tfidf","vocabulary":{"gme":0},"idf":[1.0],"coef":[2.0],"intercept":-1.0,"threshold":0.5}""");
+        var props = new BlueskyProperties(true, PROPS.url(), PROPS.financeTerms(), false, model.toString());
+        run(props, List.of(lines("jetstream-sample.jsonl")));
+        await(() -> sent.size() >= 2);
+        var p = Json.fromJson(sent.get(0)[2], PostRecord.class);
+        assertThat(p.promo()).isBetween(0.0, 1.0);
+        assertThat(p.text()).isNull();
+    }
+
+    @Test
+    void anUnreadablePromoModelStopsStartup() {
+        var props = new BlueskyProperties(true, PROPS.url(), PROPS.financeTerms(), false, "/no/such/model.json");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> new BlueskyConnector(props, List.of("GME"), null, seen,
+                positions, (u, m) -> { }, meters, CLOCK, Duration.ofMillis(1), Duration.ofMillis(4)))
+                .hasMessageContaining("promo model");
     }
 
     @Test
@@ -203,7 +237,7 @@ class BlueskyConnectorTest {
             return CompletableFuture.completedFuture(null);
         }, PumpwatchKafkaProperties.defaults(), meters, CLOCK);
         publisher.start();
-        var props = new BlueskyProperties(true, "wss://example.test/subscribe", List.of("stock"), true);
+        var props = new BlueskyProperties(true, "wss://example.test/subscribe", List.of("stock"), true, "");
         connector = new BlueskyConnector(props, List.of("GME"), publisher, seen, positions,
                 (uri, onMessage) -> { onMessage.accept(lines("jetstream-sample.jsonl").getFirst()); Thread.sleep(60_000); },
                 meters, CLOCK, Duration.ofMillis(1), Duration.ofMillis(4));

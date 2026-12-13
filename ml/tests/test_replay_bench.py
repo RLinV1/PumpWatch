@@ -23,7 +23,7 @@ def _frame():
     rows += _episode(1, "PUMP_SLOW", 1, [0.03] * 6, [2e5] * 6, [8] * 6)                     # 5 min: 10+10 = 20
     rows += _episode(2, "NEWS_MOVER", 0, [0.2, 0.05], [2e6, 1e6], [30, 10], filings=1)       # 75-20-15 = 40
     rows += _episode(3, "QUIET", 0, [0.0, 0.01], [1e4, 1e4], [1, 1])
-    return R.add_30m(pd.DataFrame(rows).sort_values(["episode_id", "window_end"]).reset_index(drop=True))
+    return R.add_long_views(pd.DataFrame(rows).sort_values(["episode_id", "window_end"]).reset_index(drop=True))
 
 
 def test_rule_table_matches_the_documented_points():
@@ -39,7 +39,11 @@ def test_thirty_minute_view_chains_six_windows():
     assert np.isclose(slow["return30"].iloc[-1], 1.03 ** 6 - 1)
     assert np.isclose(slow["volumeRatio30"].iloc[-1], 8)
     # 19.4% over 30 minutes earns the 0.15 price-jump row, which the 5 minute view never reaches
-    assert R.rules_30m(slow).max() > R.table_score(slow, R.RULES).max()
+    assert R.rules_view(slow, 30).max() > R.table_score(slow, R.RULES).max()
+    # only six windows exist, so the 60 minute view counts the six missing ones as flat
+    assert np.isclose(slow["return60"].iloc[-1], 1.03 ** 6 - 1)
+    assert np.isclose(slow["volumeRatio60"].iloc[-1], (8 * 6 + 6) / 12)
+    assert (R.rules_shipped(slow) >= R.rules_view(slow, 30)).all()
 
 
 def test_episode_metrics_count_pumps_caught_and_negatives_flagged():

@@ -1,0 +1,140 @@
+package dev.pumpwatch.pipeline.outcome;
+
+import dev.pumpwatch.common.Flag;
+import dev.pumpwatch.common.FlagOutcome;
+import dev.pumpwatch.common.Json;
+import dev.pumpwatch.common.TickRecord;
+import dev.pumpwatch.common.Topics;
+import dev.pumpwatch.common.Validator;
+import dev.pumpwatch.pipeline.EventTime;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.apache.kafka.common.serialization.Serdes;
+import org.apache.kafka.streams.KeyValue;
+import org.apache.kafka.streams.StreamsBuilder;
+import org.apache.kafka.streams.kstream.Consumed;
+import org.apache.kafka.streams.kstream.Produced;
+import org.apache.kafka.streams.processor.api.FixedKeyProcessor;
+import org.apache.kafka.streams.processor.api.FixedKeyProcessorContext;
+import org.apache.kafka.streams.processor.api.FixedKeyRecord;
+import org.apache.kafka.streams.state.KeyValueStore;
+import org.apache.kafka.streams.state.Stores;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * flags + ticks to flag-outcomes: after each flag, follows the ticker's trades and publishes what the price did 1 hour,
+ * 1 day and 5 days later, including whether it gave back a quarter or more from its post-flag high. This is how a
+ * flag can be checked against what happened next, the closest thing to a label that live data gives.
+ */
+public final class OutcomeStage {
+    public static final String STORE = "flag-outcome-state";
+    public static final List<Duration> HORIZONS = List.of(Duration.ofHours(1), Duration.ofDays(1), Duration.ofDays(5));
+    /** Open flags per ticker are capped; the oldest is dropped first (a ticker flagged again and again). */
+    static final int MAX_OPEN = 50;
+    private static final Logger log = LoggerFactory.getLogger(OutcomeStage.class);
+
+    private OutcomeStage() {}
+
+    /** Per ticker: the last trade seen and the flags still waiting for a horizon. */
+    record State(long lastMs, double lastPrice, List<Open> open) {
+        State {
+            open = open == null ? List.of() : open;
+        }
+    }
+
+    /** One flag being followed. price is 0 until a trade gives one; done counts the horizons already published. */
+    record Open(long raisedMs, double score, String model, double price, double peak, int done) {}
+
+    /** One input, either a flag or a trade, so both go through one processor keyed by ticker. */
+    record Event(Flag flag, TickRecord tick) {}
+
+    public static void build(StreamsBuilder b) {
+        Consumed<String, String> consumed =
+                Consumed.with(Serdes.String(), Serdes.String()).withTimestampExtractor(new EventTime());
+        b.addStateStore(Stores.keyValueStoreBuilder(Stores.persistentKeyValueStore(STORE), Serdes.String(), Serdes.String())
+                .withLoggingEnabled(Map.of()));
+        var flags = b.stream(Topics.FLAGS, consumed).flatMapValues(OutcomeStage::flag);
+        var ticks = b.stream(Topics.TICKS, consumed).flatMapValues(OutcomeStage::tick);
+        flags.merge(ticks)
+                .processValues(Follow::new, STORE)
+                .flatMapValues(outcomes -> outcomes)
+                .mapValues(Json::toJson)
+                .to(Topics.FLAG_OUTCOMES, Produced.with(Serdes.String(), Serdes.String()));
+    }
+
+    private static List<Event> flag(String json) {
+        try {
+            return List.of(new Event(Json.fromJson(json, Flag.class), null));
+        } catch (RuntimeException e) {
+            log.warn("dropping unreadable flag: {}", e.getMessage());
+            return List.of();
+        }
+    }
+
+    private static List<Event> tick(String json) {
+        try {
+            TickRecord t = Json.fromJson(json, TickRecord.class);
+            return Validator.validate(t).isEmpty() ? List.of(new Event(null, t)) : List.of();
+        } catch (RuntimeException e) {
+            log.warn("dropping unreadable tick: {}", e.getMessage());
+            return List.of();
+        }
+    }
+
+    static final class Follow implements FixedKeyProcessor<String, Event, List<FlagOutcome>> {
+        private FixedKeyProcessorContext<String, List<FlagOutcome>> ctx;
+        private KeyValueStore<String, String> store;
+
+        @Override
+        public void init(FixedKeyProcessorContext<String, List<FlagOutcome>> context) {
+            ctx = context;
+            store = context.getStateStore(STORE);
+        }
+
+        @Override
+        public void process(FixedKeyRecord<String, Event> r) {
+            String saved = store.get(r.key());
+            State s = saved == null ? new State(Long.MIN_VALUE, 0, List.of()) : Json.fromJson(saved, State.class);
+            var step = r.value().flag() != null ? onFlag(s, r.value().flag()) : onTick(s, r.key(), r.value().tick());
+            store.put(r.key(), Json.toJson(step.key));
+            if (!step.value.isEmpty()) ctx.forward(r.withValue(step.value));
+        }
+    }
+
+    static KeyValue<State, List<FlagOutcome>> onFlag(State s, Flag f) {
+        List<Open> open = new ArrayList<>(s.open());
+        double p = s.lastPrice();
+        open.add(new Open(f.raisedAt().toEpochMilli(), f.evidence().score(), f.evidence().modelVersion(), p, p, 0));
+        while (open.size() > MAX_OPEN) open.remove(0);
+        return KeyValue.pair(new State(s.lastMs(), s.lastPrice(), open), List.of());
+    }
+
+    static KeyValue<State, List<FlagOutcome>> onTick(State s, String ticker, TickRecord t) {
+        long ms = t.eventTime().toEpochMilli();
+        double price = t.price().doubleValue();
+        List<Open> open = new ArrayList<>();
+        List<FlagOutcome> out = new ArrayList<>();
+        for (Open o : s.open()) {
+            if (ms < o.raisedMs()) { // a late trade from before the flag only sets the starting price
+                open.add(o.price() == 0 ? new Open(o.raisedMs(), o.score(), o.model(), price, price, o.done()) : o);
+                continue;
+            }
+            double base = o.price() == 0 ? price : o.price();
+            double peak = Math.max(o.price() == 0 ? price : o.peak(), price);
+            int done = o.done();
+            while (done < HORIZONS.size() && ms >= o.raisedMs() + HORIZONS.get(done).toMillis()) {
+                double drawdown = price / peak - 1;
+                out.add(new FlagOutcome(FlagOutcome.VERSION, t.eventTime(), ticker, Instant.ofEpochMilli(o.raisedMs()),
+                        (int) HORIZONS.get(done).toMinutes(), o.score(), o.model(), base, price, price / base - 1,
+                        peak / base - 1, drawdown, drawdown <= FlagOutcome.DUMP_DRAWDOWN));
+                done++;
+            }
+            if (done < HORIZONS.size()) open.add(new Open(o.raisedMs(), o.score(), o.model(), base, peak, done));
+        }
+        return KeyValue.pair(new State(Math.max(ms, s.lastMs()), ms >= s.lastMs() ? price : s.lastPrice(), open), out);
+    }
+}

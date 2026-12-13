@@ -82,6 +82,7 @@ consumers need the relevant key/offset deduplication.
 | `features` | Per-ticker event-time windows | Scorer, recorder |
 | `scores` | Versioned (v2) risk scores, stale-source markers and an optional `swing` forecast (median and upper band in percent, regime calm/elevated/extreme) | Flagger, API, recorder |
 | `flags` | Threshold crossings and evidence | API, recorder; alerts read the API tables |
+| `flag-outcomes` | Price 1 hour, 1 day and 5 days after each flag, and whether it dumped | Not read yet; for checking flags |
 
 ### Extract, aggregate, score and flag
 

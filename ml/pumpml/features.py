@@ -11,6 +11,8 @@ RULES = [
     ("distinctAuthors", 5, 5), ("distinctAuthors", 20, 10),
     ("newAccountShare", 0.3, 5), ("newAccountShare", 0.6, 10),
     ("duplicateShare", 0.3, 5), ("duplicateShare", 0.6, 10),
+    ("promoShare", 0.5, 10),
+    ("campaignShare", 0.3, 5), ("campaignShare", 0.6, 10),
     ("return", 0.05, 20), ("return", 0.15, 35),
     ("volume", 100_000, 10), ("volume", 1_000_000, 20),
     ("volumeRatio", 5, 10), ("volumeRatio", 20, 20),

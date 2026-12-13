@@ -16,13 +16,20 @@ import java.util.TreeMap;
  * @param secs  last trade of each second (key = epoch second), used for return and realised volatility
  * @param ms    latest event time folded in
  * @param cats  catalyst events; only carried by catalyst deltas, never kept in a window total
+ * @param scoredPosts      mentions whose post had a promo score
+ * @param promoPosts       of those, the ones scored as promotional
+ * @param campaignMentions mentions by an author who pushed at least {@link #CAMPAIGN_TICKERS} other tickers in the
+ *                         24 hours before
  */
 public record Agg(long mentions, Set<String> authors, long newAccounts, List<Long> hashes, long trades, long volume,
-                  long dollarMicros, Map<Long, Pt> secs, long ms, List<Cat> cats) {
+                  long dollarMicros, Map<Long, Pt> secs, long ms, List<Cat> cats, long scoredPosts, long promoPosts,
+                  long campaignMentions) {
+    /** An author who pushed this many other tickers in the last 24 hours counts as running a campaign. */
+    public static final int CAMPAIGN_TICKERS = 2;
     /** shortcut: duplicate detection keeps the smallest 2000 hashes per window, to bound state and the O(n^2) pass. */
     public static final int MAX_HASHES = 2000;
     public static final Agg EMPTY =
-            new Agg(0, Set.of(), 0, List.of(), 0, 0, 0, Map.of(), Long.MIN_VALUE, List.of());
+            new Agg(0, Set.of(), 0, List.of(), 0, 0, 0, Map.of(), Long.MIN_VALUE, List.of(), 0, 0, 0);
 
     /** Last trade seen inside one second. */
     public record Pt(long ms, double price) {}
@@ -35,16 +42,24 @@ public record Agg(long mentions, Set<String> authors, long newAccounts, List<Lon
     }
 
     public static Agg mention(long ms, String author, boolean newAccount, long hash) {
-        return new Agg(1, Set.of(author), newAccount ? 1 : 0, List.of(hash), 0, 0, 0, Map.of(), ms, List.of());
+        return mention(ms, author, newAccount, hash, null, 0);
+    }
+
+    /** @param promotional null when the post had no promo score */
+    public static Agg mention(long ms, String author, boolean newAccount, long hash, Boolean promotional,
+                              int otherTickers) {
+        return new Agg(1, Set.of(author), newAccount ? 1 : 0, List.of(hash), 0, 0, 0, Map.of(), ms, List.of(),
+                promotional == null ? 0 : 1, Boolean.TRUE.equals(promotional) ? 1 : 0,
+                otherTickers >= CAMPAIGN_TICKERS ? 1 : 0);
     }
 
     public static Agg trade(long ms, double price, long size) {
         return new Agg(0, Set.of(), 0, List.of(), 1, size, Math.round(price * size * 1e6), Map.of(Math.floorDiv(ms, 1000), new Pt(ms, price)),
-                ms, List.of());
+                ms, List.of(), 0, 0, 0);
     }
 
     public static Agg catalyst(Cat c) {
-        return new Agg(0, Set.of(), 0, List.of(), 0, 0, 0, Map.of(), c.ms(), List.of(c));
+        return new Agg(0, Set.of(), 0, List.of(), 0, 0, 0, Map.of(), c.ms(), List.of(c), 0, 0, 0);
     }
 
     /** Folds a delta into a window total. Catalysts are ignored here; they live in {@link Ctx}. */
@@ -57,7 +72,8 @@ public record Agg(long mentions, Set<String> authors, long newAccounts, List<Lon
         Map<Long, Pt> s = new TreeMap<>(secs);
         o.secs.forEach((k, p) -> s.merge(k, p, (x, y) -> y.ms() > x.ms() || (y.ms() == x.ms() && y.price() > x.price()) ? y : x));
         return new Agg(mentions + o.mentions, a, newAccounts + o.newAccounts, h, trades + o.trades, volume + o.volume,
-                dollarMicros + o.dollarMicros, s, Math.max(ms, o.ms), List.of());
+                dollarMicros + o.dollarMicros, s, Math.max(ms, o.ms), List.of(), scoredPosts + o.scoredPosts,
+                promoPosts + o.promoPosts, campaignMentions + o.campaignMentions);
     }
 
     private TreeMap<Long, Pt> sorted() {
@@ -80,6 +96,16 @@ public record Agg(long mentions, Set<String> authors, long newAccounts, List<Lon
             prev = p.price();
         }
         return Math.sqrt(sum);
+    }
+
+    /** Share of scored posts that read as promotional; 0 when no post had a promo score. */
+    public double promoShare() {
+        return scoredPosts == 0 ? 0.0 : (double) promoPosts / scoredPosts;
+    }
+
+    /** Share of mentions from authors pushing several tickers at once. */
+    public double campaignShare() {
+        return mentions == 0 ? 0.0 : (double) campaignMentions / mentions;
     }
 
     public double newAccountShare() {

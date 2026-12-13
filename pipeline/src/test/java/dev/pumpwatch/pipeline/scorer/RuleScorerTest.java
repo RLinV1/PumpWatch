@@ -182,12 +182,31 @@ class RuleScorerTest {
     }
 
     @Test
+    void promotionalPostsAndMultiTickerPushersAddSocialPoints() {
+        Map<String, Double> campaign = Map.of("mentionRatio", 3.0, "promoShare", 0.6, "campaignShare", 0.7);
+        assertThat(new RuleScorer().score(with(campaign)).score()).isEqualTo(40);
+        assertThat(new RuleScorer().rules(with(campaign))).extracting(r -> r.name())
+                .contains("promotional language", "multi-ticker pushers");
+        Map<String, Double> unscored = Map.of("mentionRatio", 3.0, "promoShare", 0.0, "campaignShare", 0.0);
+        assertThat(new RuleScorer().score(with(unscored)).score()).isEqualTo(20);
+    }
+
+    @Test
     void theWindowsOwnMarketTermsWinWhenTheyScoreHigher() {
         Map<String, Double> fast = Map.of("return", 0.2, "volumeRatio", 25.0, "volume", 2_000_000.0,
                 "return30", 0.2, "volumeRatio30", 5.0, "volume30", 2_000_000.0, "mentionRatio", 3.0);
         assertThat(new RuleScorer().score(with(fast)).score()).isEqualTo(95);
         assertThat(new RuleScorer().rules(with(fast))).extracting(r -> r.name()).contains("price jump")
                 .doesNotContain("price jump over 30 min");
+    }
+
+    @Test
+    void anHourLongClimbScoresOnTheSixtyMinuteView() {
+        Map<String, Double> hour = Map.of("return30", 0.08, "volumeRatio30", 4.0, "volume30", 600_000.0,
+                "return60", 0.18, "volumeRatio60", 4.0, "volume60", 1_200_000.0);
+        assertThat(new RuleScorer().score(with(hour)).score()).isEqualTo(55);
+        assertThat(new RuleScorer().rules(with(hour))).extracting(r -> r.name())
+                .containsExactly("price jump over 60 min", "traded volume over 60 min");
     }
 
     @Test
@@ -203,7 +222,7 @@ class RuleScorerTest {
         List<String> rules = new ArrayList<>(), longView = new ArrayList<>(), anomaly = new ArrayList<>();
         List<String> into = rules;
         for (String line : Files.readAllLines(Path.of("..", "docs", "ml", "rule-scorer.md"))) {
-            if (line.startsWith("## 30 minute view")) into = longView;
+            if (line.startsWith("## 30 and 60 minute views")) into = longView;
             if (line.startsWith("## Anomaly table")) into = anomaly;
             String[] c = line.split("\\|");
             if (c.length == 6 && c[3].trim().startsWith("`")) {

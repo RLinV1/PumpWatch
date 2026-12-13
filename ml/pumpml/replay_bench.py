@@ -36,7 +36,7 @@ LEARNED = ["return", "volume", "volumeRatio", "volatility", "filings24h", "newsO
            "z.return", "z.volume", "z.volumeRatio", "z.volatility", "z.mentionRatio",
            "return30", "volumeRatio30"]
 LEVEL = 60.0
-JAVA_30M = ["return30", "volumeRatio30", "volume30"]
+JAVA_VIEWS = [f"{f}{m}" for m in (30, 60) for f in ("return", "volumeRatio", "volume")]
 
 
 def table_score(df: pd.DataFrame, rules) -> np.ndarray:
@@ -52,35 +52,48 @@ def table_score(df: pd.DataFrame, rules) -> np.ndarray:
 def load(path) -> pd.DataFrame:
     df = pd.read_csv(path, parse_dates=["window_end", "peak_time", "event_start", "event_end"])
     df = df.sort_values(["episode_id", "window_end"]).reset_index(drop=True)
-    # newer replays carry the pipeline's own 30 minute view; keep it apart to check it against add_30m
-    df = df.rename(columns={c: f"java_{c}" for c in JAVA_30M if c in df})
-    return add_30m(df)
+    # newer replays carry the pipeline's own longer views; keep them apart to check them against add_long_views
+    df = df.rename(columns={c: f"java_{c}" for c in JAVA_VIEWS if c in df})
+    return add_long_views(df)
 
 
-def add_30m(df: pd.DataFrame) -> pd.DataFrame:
-    """30 minute view from six back-to-back 5 minute windows ending 0, 5, ..., 25 minutes earlier: chained return and
-    the mean volume ratio (= 30 minute volume over 30 minutes of baseline). Same numbers the pipeline's 30 minute window
-    would give, up to the price change between one window's last trade and the next window's first."""
+VIEWS = {30: 6, 60: 12}  # LongView.VIEWS: view minutes -> chained 5 minute windows
+
+
+def add_long_views(df: pd.DataFrame) -> pd.DataFrame:
+    """30 and 60 minute views from 6 (12) back-to-back 5 minute windows ending 0, 5, 10, ... minutes earlier: chained
+    return, mean volume ratio (= view volume over the view's baseline) and summed volume. Same numbers as the
+    pipeline's LongView, which the replay CSV also carries for a parity check."""
     parts = []
     for _, g in df.groupby("episode_id", sort=False):
         g = g.set_index("window_end")
         ret, vr, vol = g["return"].fillna(0), g["volumeRatio"].fillna(1), g["volume"].fillna(0)
-        r30, vr30, v30 = np.log1p(ret), vr.copy(), vol.copy()
-        for k in range(1, 6):
-            lag = g.index - pd.Timedelta(minutes=5 * k)
-            r30 = r30 + np.log1p(ret.reindex(lag).fillna(0).to_numpy())
-            vr30 = vr30 + vr.reindex(lag).fillna(1).to_numpy()
-            v30 = v30 + vol.reindex(lag).fillna(0).to_numpy()
-        g = g.assign(return30=np.expm1(r30), volumeRatio30=vr30 / 6, volume30=v30)
-        parts.append(g.reset_index())
+        cols = {}
+        for minutes, n in VIEWS.items():
+            r, v_r, v = np.log1p(ret), vr.copy(), vol.copy()
+            for k in range(1, n):
+                lag = g.index - pd.Timedelta(minutes=5 * k)
+                r = r + np.log1p(ret.reindex(lag).fillna(0).to_numpy())
+                v_r = v_r + vr.reindex(lag).fillna(1).to_numpy()
+                v = v + vol.reindex(lag).fillna(0).to_numpy()
+            cols.update({f"return{minutes}": np.expm1(r), f"volumeRatio{minutes}": v_r / n, f"volume{minutes}": v})
+        parts.append(g.assign(**cols).reset_index())
     return pd.concat(parts, ignore_index=True)
 
 
-def rules_30m(df: pd.DataFrame) -> np.ndarray:
-    """rules-v1 with the market terms read from the 30 minute view (pipeline.scoring-window-minutes=30)."""
+def rules_view(df: pd.DataFrame, minutes: int) -> np.ndarray:
+    """rules-v1 with the market terms read from the 30 or 60 minute view."""
     d = df.drop(columns=["return", "volumeRatio", "volume"]).rename(
-        columns={"return30": "return", "volumeRatio30": "volumeRatio", "volume30": "volume"})
+        columns={f"return{minutes}": "return", f"volumeRatio{minutes}": "volumeRatio", f"volume{minutes}": "volume"})
     return table_score(d, RULES)
+
+
+def rules_shipped(df: pd.DataFrame) -> np.ndarray:
+    """RuleScorer: the highest of the 5 minute score and each longer view's score."""
+    s = table_score(df, RULES)
+    for minutes in VIEWS:
+        s = np.maximum(s, rules_view(df, minutes))
+    return s
 
 
 def episode_table(df: pd.DataFrame, s: np.ndarray) -> pd.DataFrame:
@@ -167,10 +180,16 @@ def run(path, out: Path | None = None, learned: bool = True) -> dict:
     df = load(path)
     java = df["java_score"].to_numpy()
     py = table_score(df, RULES)
-    both = np.maximum(py, rules_30m(df))
+    shipped = rules_shipped(df)
+    s30 = np.maximum(py, rules_view(df, 30))
+    # replays made before the longer views scored the 5 minute window alone; the first long-view replays had 30 only
+    if "java_return60" in df:
+        expected = shipped
+    elif "java_return30" in df:
+        expected = s30
+    else:
+        expected = py
     long_view = "java_return30" in df
-    # replays made before the 30 minute view scored the 5 minute window alone
-    expected = both if long_view else py
     ok = ~np.isnan(java)
     report = {
         "data": f"SYNTHETIC replay: {df['episode_id'].nunique()} episodes, {len(df)} windows (MarketScenarios.java)",
@@ -179,12 +198,12 @@ def run(path, out: Path | None = None, learned: bool = True) -> dict:
     }
     if long_view:
         same = np.ones(len(df), dtype=bool)
-        for c in JAVA_30M:
+        for c in [c for c in JAVA_VIEWS if f"java_{c}" in df]:
             same &= np.isclose(df[f"java_{c}"].to_numpy(), df[c].to_numpy(), rtol=1e-4, atol=1e-5)  # the replay CSV keeps 6 significant digits
-        report["parity_30m_view_java_vs_python"] = float(same.mean())
+        report["parity_long_views_java_vs_python"] = float(same.mean())
     scorers = {"rules-v1, 5 min only": py, "anomaly-v1 (z-scores)": table_score(df, ANOMALY_RULES),
-               "rules-v1 on the 30 min view only": rules_30m(df),
-               "rules-v1, 5 + 30 min (shipped)": both}
+               "rules-v1, 5 + 30 min": s30,
+               "rules-v1, 5 + 30 + 60 min (shipped)": shipped}
     if learned:
         for name, make in models().items():
             scorers[f"learned: {name} (5-fold, by episode)"] = _learned(df, make)

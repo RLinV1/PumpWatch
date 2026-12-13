@@ -24,6 +24,9 @@ move, so it lowers the score. They can never raise it, and the score never goes 
 | new accounts | social | `newAccountShare` | 0.6 | 10 |
 | copied posts | social | `duplicateShare` | 0.3 | 5 |
 | copied posts | social | `duplicateShare` | 0.6 | 10 |
+| promotional language | social | `promoShare` | 0.5 | 10 |
+| multi-ticker pushers | social | `campaignShare` | 0.3 | 5 |
+| multi-ticker pushers | social | `campaignShare` | 0.6 | 10 |
 | price jump | market | `return` | 0.05 | 20 |
 | price jump | market | `return` | 0.15 | 35 |
 | traded volume | market | `volume` | 100000 | 10 |
@@ -35,7 +38,7 @@ move, so it lowers the score. They can never raise it, and the score never goes 
 | 8-K filing | catalyst | `filings24h` | 1 | -20 |
 | catalyst before the move | catalyst | `catalystPrecededMove` | 1 | -15 |
 
-The positive maximum is 65 (social) + 75 (market) = 140, so many signals together saturate at 100. The largest catalyst reduction
+The positive maximum is 85 (social) + 75 (market) = 160, so many signals together saturate at 100. The largest catalyst reduction
 is 30 + 20 + 15 = 65. Not scored: `mentions`, `trades`, `volatility`, `dollarVolume`, `minutesSinceCatalyst` and the
 `item.<code>` counts. The flag's catalyst check (`found`, and the item codes shown) comes from `minutesSinceCatalyst`
 and the `item.<code>` features.
@@ -47,16 +50,26 @@ otherwise by a fixed one (`pipeline.baseline-mentions-per-minute` times the wind
 there is an hour of history with trades. A ticker that traded all week with no posts therefore compares its first post
 with the fixed baseline, not with a rate of zero.
 
-## 30 minute view
+`promoShare` is the share of the window's scored posts that the promo classifier (`python -m pumpml promo --tfidf`)
+calls promotional, at probability 0.5 or more. It is 0 when no post was scored, which is the default: the Bluesky
+connector scores posts only when `pumpwatch.sources.bluesky.promo-model` points at a model.json on your machine. The
+classifier was trained on crypto pump-group messages, so treat it as a weak signal on stock posts until it has been
+checked on them.
+
+`campaignShare` is the share of the window's mentions whose author also pushed at least 2 other watchlist tickers in
+the 24 hours before. One account pushing several tickers in a day is a common pattern in promotion campaigns; a fan of
+one stock does not count.
+
+## 30 and 60 minute views
 
 A pump that climbs slowly can stay under the flag level in every 5 minute window, because the market terms alone add
-at most 40 without the price jump. So `rules-v1` also scores each 5 minute window against a 30 minute view of the
-market: the six back-to-back 5 minute windows ending 0, 5, ..., 25 minutes earlier, with their returns compounded
-(`return30`), volume ratios averaged (`volumeRatio30`) and volume summed (`volume30`). A missing window counts as no
-move, a ratio of 1 and no volume. The window is scored twice, once with the market rows above and once with the rows
-below in their place, and the higher score counts. The social and catalyst rows are the same in both. The flag lists
-the fired rules of the score that counted. `pipeline.long-view: false` scores the 5 minute window only.
-`anomaly-v1` does not use the 30 minute view.
+at most 40 without the price jump. So `rules-v1` also scores each 5 minute window against a 30 and a 60 minute view of
+the market: the 6 (or 12) back-to-back 5 minute windows ending 0, 5, 10, ... minutes earlier, with their returns
+compounded (`return30`, `return60`), volume ratios averaged (`volumeRatio30`, `volumeRatio60`) and volume summed
+(`volume30`, `volume60`). A missing window counts as no move, a ratio of 1 and no volume. The window is scored three
+times, with the 5 minute market rows above, then the 30 minute rows below, then the 60 minute rows, and the highest
+score counts. The social and catalyst rows are the same in all three. The flag lists the fired rules of the score that
+counted. `pipeline.long-view: false` scores the 5 minute window only. `anomaly-v1` does not use the longer views.
 
 | Term | Group | Feature | At least | Points |
 | --- | --- | --- | --- | --- |
@@ -66,9 +79,15 @@ the fired rules of the score that counted. `pipeline.long-view: false` scores th
 | traded volume over 30 min | market | `volume30` | 1000000 | 20 |
 | volume surge over 30 min | market | `volumeRatio30` | 5 | 10 |
 | volume surge over 30 min | market | `volumeRatio30` | 20 | 20 |
+| price jump over 60 min | market | `return60` | 0.05 | 20 |
+| price jump over 60 min | market | `return60` | 0.15 | 35 |
+| traded volume over 60 min | market | `volume60` | 100000 | 10 |
+| traded volume over 60 min | market | `volume60` | 1000000 | 20 |
+| volume surge over 60 min | market | `volumeRatio60` | 5 | 10 |
+| volume surge over 60 min | market | `volumeRatio60` | 20 | 20 |
 
-On the synthetic replay in [detection-benchmark.md](detection-benchmark.md) this catches slow pumps the 5 minute
-window misses. It also scores news-driven moves higher, so it depends on the news and filing feeds being on.
+On the synthetic replay in [detection-benchmark.md](detection-benchmark.md) the longer views catch slow pumps the 5
+minute window misses. They also score news-driven moves higher, so they depend on the news and filing feeds being on.
 
 ## Anomaly table (`anomaly-v1`)
 

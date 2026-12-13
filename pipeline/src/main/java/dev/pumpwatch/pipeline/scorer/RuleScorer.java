@@ -13,9 +13,9 @@ import java.util.Map;
  * Threshold-and-weight scorer. The tables are documented in docs/ml/rule-scorer.md; RuleScorerTest keeps them equal.
  * {@link #anomaly()} is the same machinery over the z-score features, for use before labels exist.
  *
- * <p>The rule scorer also reads the 30 minute view of a 5 minute window ({@code return30}, {@code volume30},
- * {@code volumeRatio30}, see {@code LongView}): it scores the window once with the 5 minute market terms and once with
- * the 30 minute ones, and keeps the higher score, so a pump that climbs slowly over half an hour still adds up.
+ * <p>The rule scorer also reads the 30 and 60 minute views of a 5 minute window ({@code return30}, {@code volume60},
+ * ..., see {@code LongView}): it scores the window with the 5 minute market terms, then with the 30 minute ones, then
+ * with the 60 minute ones, and keeps the highest score, so a pump that climbs slowly over an hour still adds up.
  * {@link #shortOnly()} turns that off.
  */
 public class RuleScorer implements Scorer {
@@ -43,6 +43,9 @@ public class RuleScorer implements Scorer {
             new Term("new accounts", "social", "newAccountShare", 0.6, 10),
             new Term("copied posts", "social", "duplicateShare", 0.3, 5),
             new Term("copied posts", "social", "duplicateShare", 0.6, 10),
+            new Term("promotional language", "social", "promoShare", 0.5, 10),
+            new Term("multi-ticker pushers", "social", "campaignShare", 0.3, 5),
+            new Term("multi-ticker pushers", "social", "campaignShare", 0.6, 10),
             new Term("price jump", "market", "return", 0.05, 20),
             new Term("price jump", "market", "return", 0.15, 35),
             new Term("traded volume", "market", "volume", 100_000, 10),
@@ -50,17 +53,27 @@ public class RuleScorer implements Scorer {
             new Term("volume surge", "market", "volumeRatio", 5, 10),
             new Term("volume surge", "market", "volumeRatio", 20, 20)), CATALYST_TERMS);
 
-    /** The market terms read from the 30 minute view; the social and catalyst terms stay those of the window. */
-    public static final List<Term> LONG_MARKET_TERMS = List.of(
-            new Term("price jump over 30 min", "market", "return30", 0.05, 20),
-            new Term("price jump over 30 min", "market", "return30", 0.15, 35),
-            new Term("traded volume over 30 min", "market", "volume30", 100_000, 10),
-            new Term("traded volume over 30 min", "market", "volume30", 1_000_000, 20),
-            new Term("volume surge over 30 min", "market", "volumeRatio30", 5, 10),
-            new Term("volume surge over 30 min", "market", "volumeRatio30", 20, 20));
+    /** The market terms read from the 30 and 60 minute views; the social and catalyst terms stay those of the window. */
+    public static final List<Term> LONG_MARKET_TERMS = concat(longMarket(30), longMarket(60));
 
-    public static final List<Term> LONG_TERMS = concat(concat(
-            TERMS.stream().filter(t -> t.group().equals("social")).toList(), LONG_MARKET_TERMS), CATALYST_TERMS);
+    /** One table per view: the window's social terms, that view's market terms, the catalyst terms. */
+    public static final List<List<Term>> LONG_TABLES = List.of(longTable(30), longTable(60));
+
+    private static List<Term> longMarket(int minutes) {
+        String over = " over " + minutes + " min";
+        return List.of(
+                new Term("price jump" + over, "market", "return" + minutes, 0.05, 20),
+                new Term("price jump" + over, "market", "return" + minutes, 0.15, 35),
+                new Term("traded volume" + over, "market", "volume" + minutes, 100_000, 10),
+                new Term("traded volume" + over, "market", "volume" + minutes, 1_000_000, 20),
+                new Term("volume surge" + over, "market", "volumeRatio" + minutes, 5, 10),
+                new Term("volume surge" + over, "market", "volumeRatio" + minutes, 20, 20));
+    }
+
+    private static List<Term> longTable(int minutes) {
+        return concat(concat(TERMS.stream().filter(t -> t.group().equals("social")).toList(), longMarket(minutes)),
+                CATALYST_TERMS);
+    }
 
     /** Same shape over z-scores (see {@link AnomalyBaseline}); a z-score below the history minimum is absent. */
     public static final List<Term> ANOMALY_TERMS = concat(List.of(
@@ -81,16 +94,16 @@ public class RuleScorer implements Scorer {
 
     private final String version;
     private final List<Term> terms;
-    private final List<Term> longTerms;
+    private final List<List<Term>> longTables;
 
     public RuleScorer() {
-        this(VERSION, TERMS, LONG_TERMS);
+        this(VERSION, TERMS, LONG_TABLES);
     }
 
-    private RuleScorer(String version, List<Term> terms, List<Term> longTerms) {
+    private RuleScorer(String version, List<Term> terms, List<List<Term>> longTables) {
         this.version = version;
         this.terms = terms;
-        this.longTerms = longTerms;
+        this.longTables = longTables;
     }
 
     public static RuleScorer anomaly() {
@@ -114,12 +127,15 @@ public class RuleScorer implements Scorer {
                 f.staleSources(), null);
     }
 
-    /** The fired terms of whichever table scores higher; the window's own table wins a tie. */
+    /** The fired terms of whichever table scores highest; the window's own table, then the shorter view, wins a tie. */
     private Map<String, Term> fired(Features f) {
-        Map<String, Term> own = fired(f, terms);
-        if (longTerms == null) return own;
-        Map<String, Term> longView = fired(f, longTerms);
-        return sum(longView) > sum(own) ? longView : own;
+        Map<String, Term> best = fired(f, terms);
+        if (longTables == null) return best;
+        for (List<Term> table : longTables) {
+            Map<String, Term> view = fired(f, table);
+            if (sum(view) > sum(best)) best = view;
+        }
+        return best;
     }
 
     private static Map<String, Term> fired(Features f, List<Term> table) {

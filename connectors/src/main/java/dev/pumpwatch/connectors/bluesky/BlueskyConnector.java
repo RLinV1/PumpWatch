@@ -56,6 +56,7 @@ public class BlueskyConnector implements Connector {
     private final ConnectorPositions positions;
     private final JetstreamClient client;
     private final ProfileClient profiles;
+    private final dev.pumpwatch.common.PromoModel promo;
     /** Account creation dates by DID, least recently used out at 10k. Only the Jetstream thread touches it. */
     private final Map<String, Instant> createdAtCache = new LinkedHashMap<>(16, 0.75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<String, Instant> eldest) { return size() > 10_000; }
@@ -102,6 +103,19 @@ public class BlueskyConnector implements Connector {
         this.unparseable = Counter.builder("pumpwatch.bluesky.unparseable").register(meters);
         this.kept = Counter.builder("pumpwatch.bluesky.kept").register(meters);
         this.purged = Counter.builder("pumpwatch.bluesky.deleted").register(meters);
+        this.promo = loadPromo(props.promoModel());
+    }
+
+    /** A promo model that is set but cannot be read stops startup, so a typo never silently turns the feature off. */
+    private static dev.pumpwatch.common.PromoModel loadPromo(String path) {
+        if (path == null || path.isBlank()) return null;
+        try {
+            var m = dev.pumpwatch.common.PromoModel.load(java.nio.file.Path.of(path));
+            log.info("scoring Bluesky posts with the promo model at {}", path);
+            return m;
+        } catch (java.io.IOException ex) {
+            throw new IllegalStateException("cannot read the promo model at " + path + ": " + ex.getMessage(), ex);
+        }
     }
 
     @Override public String name() { return SOURCE; }
@@ -205,7 +219,7 @@ public class BlueskyConnector implements Connector {
         var created = parseTime(record.path("createdAt").asText(null));
         var post = new PostRecord(SchemaVersions.POST, created, clock.instant(), SOURCE, postId,
                 did == null ? null : Keys.authorKey(did), accountCreatedAt(did), List.copyOf(tickers), SimHash.of(text),
-                props.retainText() ? text : null);
+                props.retainText() ? text : null, promo == null ? null : promo.score(text));
         if (publish(Keys.postKey(SOURCE, postId), post) && postId != null) seen.markNew(SOURCE, postId);
     }
 
