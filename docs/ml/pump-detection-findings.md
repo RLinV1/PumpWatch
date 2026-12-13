@@ -2,7 +2,12 @@
 
 December 2026. Covers two pull requests: #145 (bug fix, replay benchmark, 30 minute view, SEC filings feed on by
 default) and the follow-up #146 (60 minute view, promo score, cross-ticker campaigns, organic crowd rule, flag outcomes,
-real-data tools).
+real-data tools, stress scenarios).
+
+An independent check asked whether the first numbers were inflated. Partly they were: the fixes had been tuned and
+scored on the same seed, and the synthetic pumps and meme rallies differed in a way that made the organic crowd rule
+look perfect. The section "Independent check and fresh seeds" has the harder scenarios, the fixes, and their results on
+three seeds that nothing was tuned on. Those numbers are the ones to quote.
 
 ## Summary
 
@@ -11,9 +16,14 @@ real-data tools).
   news feed was off.
 - **What changed it most:** scoring longer views of the market. Adding the 30 minute view raised recall from 50% to
   80%; adding the 60 minute view on top raised it to 95%. False flags stayed about the same.
-- **False flags halved:** a new "organic crowd" rule holds back a move that only ordinary accounts are talking about.
-  It removed every meme-rally false flag and cut false flags from 29% to 14% with recall unchanged at 95%. The 14% left
-  is news moves with the news feeds off; with the feeds on, which is the default, the false-flag rate is 0%.
+- **False flags cut:** a new "organic crowd" rule holds back a move that a crowd of ordinary accounts is talking
+  about. On the tuning seed it removed every meme-rally false flag (29% to 14%). On fresh seeds with messier meme
+  rallies, the first version still flagged all 60 of them; the fixed version flags 21 of 60, and 3 of 60 clean meme
+  rallies. So "0% false flags with the feeds on" held only for the tuning seed's clean scenarios.
+- **Fresh seeds, shipped rules (seeds 2 to 4):** the original three pump kinds are caught 173 of 180 times (96%, 92 to
+  98%). With the feeds on, 24 of 480 normal days are flagged (5%, 3 to 7%), all of them meme rallies. Pumps that bring
+  their own press release are caught 6 of 60 times; an opt-in setting raises that to 35 of 60, after the peak, at the
+  cost of flagging 37 of 60 news moves that fade.
 - **The news feed matters.** With the filings and news feeds on, real news moves were never flagged. With them off,
   65% to 100% of news moves were flagged. That is why the SEC filings feed is now on by default.
 - **Best model:** LightGBM trained on the pipeline's own features reached 98% recall at a 5% false-flag rate. This is
@@ -47,7 +57,8 @@ live) and writes every scored window. `python -m pumpml replay-bench` then score
 
 ## Results
 
-All on the same 200-episode synthetic replay.
+All on the same 200-episode synthetic replay (seed 1, the seed the rules were tuned on; see "Independent check and
+fresh seeds" for seeds nothing was tuned on).
 
 | Scorer | Recall | False flags | Precision | PR-AUC | Median lead |
 | --- | --- | --- | --- | --- | --- |
@@ -55,7 +66,7 @@ All on the same 200-episode synthetic replay.
 | anomaly-v1 (z-scores), with the organic crowd row | 85% | 21% | 64% | 0.64 | 28 min before |
 | rules-v1, 5 + 30 min (PR #145) | 80% | 29% | 55% | 0.52 | 24 min before |
 | rules-v1, 5 + 30 + 60 min (follow-up) | 95% | 29% | 59% | 0.53 | 26 min before |
-| **rules-v1, 5 + 30 + 60 min + organic crowd (shipped)** | **95%** | **14%** | **74%** | 0.77 | 26 min before |
+| **rules-v1, 5 + 30 + 60 min + organic crowd (shipped, seed 1)** | **95%** | **14%** | **74%** | 0.77 | 26 min before |
 | LightGBM, level 60 | 98% | 19% | 69% | 0.99 | 32 min before |
 | LightGBM, set to 5% false flags | 98% | 5% | 89% | 0.99 | 25 min before |
 | Extra trees, set to 5% false flags | 97% | 5% | 89% | 0.99 | 21 min before |
@@ -85,9 +96,108 @@ Pump rows show recall; the others show the false-flag rate.
 - **Meme hype** (lots of chatter and a big move with no promotion) was flagged by every rule table, because on price
   and volume it looks like a pump and the chatter itself added points. What sets it apart is who is talking: only
   established accounts, in their own words, with no new accounts, copied posts, promotion or multi-ticker pushers.
-  The organic crowd rule reads exactly that and takes meme false flags from 100% to 0% without missing a pump.
+  The organic crowd rule reads exactly that and takes meme false flags from 100% to 0% on this seed without missing a
+  pump; on fresh seeds with messier rallies it still flags some (see below).
 - **News moves** are handled only when the news and filings feeds are on. Keep them on.
 - **Earnings gaps, quiet days, volatile days and thin prints** were never or rarely flagged by rules-v1.
+
+## Independent check and fresh seeds
+
+### What the check found
+
+A separate review reran the benchmark and got the same numbers, so nothing was miscounted. It found three ways the
+numbers flattered the rules:
+
+1. **The organic crowd rule split the classes by construction.** Synthetic pumps had no ordinary posters and meme
+   rallies had only ordinary posters, so the rule could not miss. Its 65 points were also chosen on the same seed it
+   was scored on. With 15 to 35% new or copied posts mixed into a meme rally, 18 of 20 rallies were flagged again.
+2. **No synthetic pump had a press release.** One wire story before the ramp took caught pumps from 20 of 20 to 0 of
+   20, because the news rows take a 75 point pump down to 40.
+3. **Most negatives were easy.** 80 of the 140 normal days never reach the flag level on market terms alone. On the 40
+   that do, half were flagged. And with 20 episodes per scenario, a rate like 17 of 20 means anything from 64% to 95%.
+
+### What was tested
+
+- **Three stress scenarios** were added to the replay (`-Dbench.stress=true`, see docs/ml/detection-benchmark.md): a
+  pump with its own wire story (PUMP_PRESS), a meme rally with 10 to 50% of its posts from new accounts with copied
+  hype (MEME_MESSY), and a news move that gives back part of its gain (NEWS_FADE).
+- **Fixes were tuned on seed 1 only** (the original 200 episodes plus 60 stress episodes), then scored once on seeds
+  2, 3 and 4 (260 episodes each). Seed 4 also makes the stress cases harder: messier meme rallies (30 to 60% copied
+  posts), press-release pumps that give back less (40 to 80%), and news moves that fade more (30 to 80%).
+- A pump counts as caught if any window from its start to the end of its event (which runs past the price peak)
+  reaches 60, so a flag after the top still counts as caught. The lead times below show when.
+
+### Fixes tried
+
+| Version | What changes |
+| --- | --- |
+| PR 146 as first pushed | organic crowd only when at most 10% of the hour's chatter is pump-marked; new-account and copied-post rows at 0.3 / 0.6 |
+| **Shipped now** | organic crowd counts ordinary posters whatever the share; new-account and copied-post rows at 0.5 / 0.8 |
+| + pump-and-dump shape, 20% / 50% (opt-in `pipeline.dump-shape`) | once the last hour ran up 20% and gave back half, news and filings stop lowering the score |
+| + pump-and-dump shape, 30% / 60% | the same with a 30% run-up and 60% give-back |
+| + pump-and-dump shape, 8-K still counts | the 20% / 50% version, but an 8-K filing still lowers the score |
+
+### Results on fresh seeds (2 to 4 pooled, 95% intervals)
+
+| Version | Pumps caught | Normal days flagged | Pump-like normal days flagged |
+| --- | --- | --- | --- |
+| PR 146 as first pushed | 179/240 (69-80%) | 122/540 (19-26%) | 108/276 (34-45%) |
+| **Shipped now** | **179/240 (69-80%)** | **83/540 (13-19%)** | 77/276 (23-33%) |
+| + pump-and-dump shape, 20% / 50% | 208/240 (82-90%) | 120/540 (19-26%) | 114/276 (36-47%) |
+| + pump-and-dump shape, 30% / 60% | 201/240 (79-88%) | 102/540 (16-22%) | 96/276 (29-41%) |
+| + pump-and-dump shape, 8-K still counts | 208/240 (82-90%) | 97/540 (15-21%) | 91/276 (28-39%) |
+
+"Normal days" include the 60 news moves with the feeds off, which every version flags (59 of 60). Without them, the
+shipped rules flag 24 of 480 normal days (3-7%), against 63 of 480 (10-16%) for PR 146 as first pushed. "Pump-like"
+normal days are the ones that reach the flag level on market terms alone.
+
+Per seed, the shipped rules caught 61, 58, 61 and 60 of 80 pumps (seed 1, then 2 to 4) and flagged 24, 24, 27 and 32
+of 180 normal days, so the tuning seed was not better than the fresh ones.
+
+### By scenario (fresh seeds pooled)
+
+| Scenario | PR 146 as first pushed | Shipped now | + dump shape 20% / 50% | + dump shape 30% / 60% |
+| --- | --- | --- | --- | --- |
+| Fast pump (caught) | 60/60 | 60/60 | 60/60 | 60/60 |
+| Slow pump (caught) | 53/60 (78-94%) | 53/60 | 53/60 | 53/60 |
+| Social pump (caught) | 60/60 | 60/60 | 60/60 | 60/60 |
+| Pump with press release (caught) | 6/60 (5-20%) | 6/60 | 35/60 (46-70%) | 28/60 (35-59%) |
+| Meme rally (flagged) | 3/60 (2-14%) | 3/60 | 3/60 | 3/60 |
+| Messy meme rally (flagged) | 60/60 | 21/60 (24-48%) | 21/60 | 21/60 |
+| News move that fades (flagged) | 0/60 | 0/60 | 37/60 (49-73%) | 19/60 (21-44%) |
+| News move, feeds on (flagged) | 0/60 | 0/60 | 0/60 | 0/60 |
+| News move, feeds off (flagged) | 59/60 | 59/60 | 59/60 | 59/60 |
+| Earnings gap, volatile day, thin prints, quiet day (flagged) | 0/240 | 0/240 | 0/240 | 0/240 |
+
+### What this means
+
+- **The messy meme fix holds up.** Counting ordinary posters whatever the share, and raising the new-account and
+  copied-post rows to half the posts, took messy meme flags from 60 of 60 to 21 of 60 on fresh data and missed no
+  extra pump. It is on.
+- **Press-release pumps are the open gap.** By default only 6 of 60 are caught. The pump-and-dump shape catches up to
+  35 of 60, but every pump it adds is flagged after the top (a median 17 to 27 minutes after the peak, depending on
+  the seed), and it flags 37 of 60 news moves that fade. Those numbers trade about one false flag for each extra
+  catch, so it ships as a setting, `pipeline.dump-shape`, off by default. Turn it on if a late warning on a
+  press-release pump is worth more to you than the extra news false flags.
+- **The 8-K version looks best but is partly an artifact.** Synthetic press-release pumps never file an 8-K, while the
+  fading news moves do, so letting 8-Ks still count separates them by construction, the same trap as the first
+  organic crowd rule. It is not shipped.
+- **Lead time** for the other pumps on fresh seeds: fast pumps about 24 to 30 minutes before the peak, slow pumps
+  about 49 to 61 minutes before, social pumps 18 to 26 minutes before.
+- **Still synthetic.** Every number here comes from the project's own generator, including the stress cases. Real bars and
+  labeled real episodes are the only way to know the real rates.
+
+### Reproduce
+
+```
+# tuning seed, then a fresh one (about 23 minutes each on 4 CPUs)
+mvn -B -q -pl pipeline -am test -Dtest=DetectionBenchmarkTest -Dsurefire.failIfNoSpecifiedTests=false \
+  -Dbench.out=$PWD/held-s2.csv -Dbench.stress=true -Dbench.perKind=20 -Dbench.seed=2 "-DargLine=-Xmx11g"
+# harder stress cases
+  ... -Dbench.seed=4 -Dbench.memeMess=0.3,0.6 -Dbench.pressGiveBack=0.4,0.8 -Dbench.newsGiveBack=0.3,0.8
+# replay with the pump-and-dump shape on: add -Dbench.dumpShape=true
+cd ml && python -m pumpml replay-bench --data ../held-s2.csv --out held-s2.json
+```
 
 ## What was built
 
@@ -100,7 +210,10 @@ Pump rows show recall; the others show the false-flag rate.
 | 60 minute view | follow-up | Adds the last hour to the views | `LongViewTest`, `RuleScorerTest` |
 | Promo score | follow-up | Optional local promo model scores Bluesky posts; `promoShare` and a +10 rule | `PromoModelTest` (Java matches Python to 1e-9), `BlueskyConnectorTest`, `MentionExtractorTest` |
 | Cross-ticker campaigns | follow-up | Counts the other tickers each author pushed in 24 h; `campaignShare` and +5 / +10 rules | `MentionExtractorTest`, `AggTest` |
-| Organic crowd | follow-up | 5 or more organic mentions in the last hour with at most 10% pump-marked ones take 65 points off | `LongViewTest`, `RuleScorerTest`, `FeatureStageTest`, `test_replay_bench.py`, parity in the bench |
+| Organic crowd | follow-up | 5 or more organic mentions in the last hour take 65 points off, whatever share of the chatter is pump-marked | `LongViewTest`, `RuleScorerTest`, `FeatureStageTest`, `test_replay_bench.py`, parity in the bench |
+| Stricter promo shares | follow-up | New-account and copied-post rows start at 0.5 and 0.8 of the window's posts (were 0.3 and 0.6) | `RuleScorerTest`, `test_rule_table_matches_docs` |
+| Pump-and-dump shape | follow-up | Opt-in `pipeline.dump-shape`: once the last hour ran up 20% and gave half back, news and filings stop lowering the score | `LongViewTest`, `RuleScorerTest`, `test_replay_bench.py` |
+| Stress scenarios | follow-up | `-Dbench.stress=true` adds press-release pumps, messy meme rallies and fading news moves | the replays in this file |
 | Flag outcomes | follow-up | New `flag-outcomes` topic: price at 1 h, 1 day and 5 days after a flag, and whether it fell 25% from its high | `OutcomeStageTest` |
 | Minute-bar recorder | follow-up | `pumpml bars-fetch` and `bars-bench` for the labeled episodes, run on your machine | `test_bars.py` (fake Alpaca, synthetic bars) |
 | SEC suspensions | follow-up | `pumpml suspensions` lists new suspension orders for label review | `test_suspensions.py` (fixture feed) |
@@ -116,11 +229,15 @@ Pump rows show recall; the others show the false-flag rate.
 - **The promo model** was trained on crypto pump-group chat, not stock posts. Treat `promoShare` as a weak signal until
   it is checked on stock posts. It is off unless you point the connector at a model file.
 - **The SEC suspensions feed address** could not be opened from the cloud machine. Check it in a browser first.
-- **The organic crowd rule is a trade-off.** A pump coordinated off the platform (for example in a private chat
-  group) whose only public posts are ordinary ones would not be flagged while that chatter lasts. One new account,
-  copied post, promotional post or multi-ticker pusher in more than 10% of the hour's mentions turns the rule off.
-  The replay's pumps either have no posts or have marked ones, so it cannot measure this case; watch the flag
-  outcomes topic for missed dumps once it runs on real data.
+- **The organic crowd rule is a trade-off.** A pump that draws 5 or more ordinary posters in an hour, or is
+  coordinated off the platform while ordinary accounts talk about it, is held under the flag level while that chatter
+  lasts. The replay's pumps have no ordinary posters at all, which is why the rule separates them perfectly there;
+  that split is a property of the generator, not evidence about real pumps. Watch the flag outcomes topic for missed
+  dumps once it runs on real data.
+- **Press-release pumps are mostly missed by default** (6 of 60 on fresh seeds). The opt-in pump-and-dump shape
+  catches more of them, but only after the top, and it flags news moves that fade.
+- **Small samples.** 20 episodes per scenario per seed means a rate like 17 of 20 is somewhere between 64% and 95%.
+  The fresh-seed tables pool three seeds and give 95% intervals.
 - **The promo and campaign rules** add points that were not measured on the replay, because the synthetic posts have
   no text and no cross-ticker authors. Their values (+10, +5 / +10) are starting points.
 
@@ -144,14 +261,16 @@ cd ml && python -m pumpml replay-bench --data ../replay.csv --out replay-report.
 
 ## False flags
 
-Before the organic crowd rule, all of the 29% false-flag rate came from two scenarios:
+On the tuning seed, before the organic crowd rule, all of the 29% false-flag rate came from two scenarios:
 
 - **Meme rallies (20 of 40 false flags):** fixed by the organic crowd rule, now 0%.
 - **News moves with the feeds off (the other 20):** on price and volume alone these look like pumps at flag time, and
   no rule in the table can tell them apart without a news or filing feed. With the feeds on, which is now the default
   once `SEC_USER_AGENT` is set, they are never flagged. Keep the feeds on.
 
-So the shipped rules flag 14% of normal days with the feeds off and 0% with them on, and still catch 95% of pumps.
+So on the tuning seed the rules flag 14% of normal days with the feeds off and 0% with them on, and still catch 95% of
+pumps. On fresh seeds with the stress scenarios added, meme rallies with some copied hype are most of the false flags
+left (21 of 60 messy rallies, 3 of 60 clean ones); see "Independent check and fresh seeds".
 A first try that only took 20 to 40 points off for an hour of organic chatter left most meme rallies flagged, because
 the chatter's own points and strong market terms added up to more than 100; 65 points is enough to keep any move that
 only ordinary accounts talk about under the flag level.

@@ -17,6 +17,13 @@ import java.util.Map;
  * ..., see {@code LongView}): it scores the window with the 5 minute market terms, then with the 30 minute ones, then
  * with the 60 minute ones, and keeps the highest score, so a pump that climbs slowly over an hour still adds up.
  * {@link #shortOnly()} turns that off.
+ *
+ * <p>News and filings lower the score because a real catalyst explains a move. A pump can come with its own press
+ * release, though, and then collapses where a repriced stock holds. With {@link #withDumpShape()} (off by default),
+ * once the last hour shows a run-up of at least
+ * {@link #DUMP_RUN_UP} with at least {@link #DUMP_GIVE_BACK} of it given back ({@code runUp60}, {@code giveBack60}),
+ * the news, filing and catalyst-timing deductions stop counting and the rule "gave back the run-up" is listed instead.
+ * The organic crowd deduction still counts.
  */
 public class RuleScorer implements Scorer {
     public static final String VERSION = "rules-v1";
@@ -27,6 +34,14 @@ public class RuleScorer implements Scorer {
      * by rising threshold; the last matching row counts. Negative points (catalyst terms) lower the score.
      */
     public record Term(String name, String group, String feature, double atLeast, double points) {}
+
+    /** A run-up over the last hour at least this large (0.2 = 20%) ... */
+    public static final double DUMP_RUN_UP = 0.2;
+    /** ... with at least this share of it given back turns the news and filing deductions off. */
+    public static final double DUMP_GIVE_BACK = 0.5;
+    /** The catalyst terms a pump-and-dump shape turns off: everything but the organic crowd. */
+    public static final java.util.Set<String> NEWS_TERMS = java.util.Set.of("newsOutlets6h", "filings24h", "catalystPrecededMove");
+    static final Term GAVE_BACK = new Term("gave back the run-up", "market", "giveBack60", DUMP_GIVE_BACK, 0);
 
     private static final List<Term> CATALYST_TERMS = List.of(
             new Term("news coverage", "catalyst", "newsOutlets6h", 1, -20),
@@ -40,10 +55,10 @@ public class RuleScorer implements Scorer {
             new Term("mention surge", "social", "mentionRatio", 10, 35),
             new Term("broad chatter", "social", "distinctAuthors", 5, 5),
             new Term("broad chatter", "social", "distinctAuthors", 20, 10),
-            new Term("new accounts", "social", "newAccountShare", 0.3, 5),
-            new Term("new accounts", "social", "newAccountShare", 0.6, 10),
-            new Term("copied posts", "social", "duplicateShare", 0.3, 5),
-            new Term("copied posts", "social", "duplicateShare", 0.6, 10),
+            new Term("new accounts", "social", "newAccountShare", 0.5, 5),
+            new Term("new accounts", "social", "newAccountShare", 0.8, 10),
+            new Term("copied posts", "social", "duplicateShare", 0.5, 5),
+            new Term("copied posts", "social", "duplicateShare", 0.8, 10),
             new Term("promotional language", "social", "promoShare", 0.5, 10),
             new Term("multi-ticker pushers", "social", "campaignShare", 0.3, 5),
             new Term("multi-ticker pushers", "social", "campaignShare", 0.6, 10),
@@ -96,24 +111,35 @@ public class RuleScorer implements Scorer {
     private final String version;
     private final List<Term> terms;
     private final List<List<Term>> longTables;
+    private final boolean dumpShape;
 
     public RuleScorer() {
-        this(VERSION, TERMS, LONG_TABLES);
+        this(VERSION, TERMS, LONG_TABLES, false);
     }
 
-    private RuleScorer(String version, List<Term> terms, List<List<Term>> longTables) {
+    private RuleScorer(String version, List<Term> terms, List<List<Term>> longTables, boolean dumpShape) {
         this.version = version;
         this.terms = terms;
         this.longTables = longTables;
+        this.dumpShape = dumpShape;
     }
 
     public static RuleScorer anomaly() {
-        return new RuleScorer(ANOMALY_VERSION, ANOMALY_TERMS, null);
+        return new RuleScorer(ANOMALY_VERSION, ANOMALY_TERMS, null, false);
     }
 
     /** The rule tables without the 30 minute view: market terms from the scored window only. */
     public static RuleScorer shortOnly() {
-        return new RuleScorer(VERSION, TERMS, null);
+        return new RuleScorer(VERSION, TERMS, null, false);
+    }
+
+    /**
+     * The same tables with the pump-and-dump shape on ({@code pipeline.dump-shape}): see {@link #dumped(Features)}.
+     * Off by default, because on the replay it flags about as many fading news moves as it catches pumps with a press
+     * release, and it catches those after the peak.
+     */
+    public RuleScorer withDumpShape() {
+        return new RuleScorer(version, terms, longTables, true);
     }
 
     @Override
@@ -130,21 +156,30 @@ public class RuleScorer implements Scorer {
 
     /** The fired terms of whichever table scores highest; the window's own table, then the shorter view, wins a tie. */
     private Map<String, Term> fired(Features f) {
-        Map<String, Term> best = fired(f, terms);
+        Map<String, Term> best = fired(f, terms, dumpShape);
         if (longTables == null) return best;
         for (List<Term> table : longTables) {
-            Map<String, Term> view = fired(f, table);
+            Map<String, Term> view = fired(f, table, dumpShape);
             if (sum(view) > sum(best)) best = view;
         }
         return best;
     }
 
-    private static Map<String, Term> fired(Features f, List<Term> table) {
+    private static Map<String, Term> fired(Features f, List<Term> table, boolean dumpShape) {
+        boolean dumped = dumpShape && dumped(f);
         Map<String, Term> perTerm = new LinkedHashMap<>();
         for (Term t : table) {
+            if (dumped && NEWS_TERMS.contains(t.feature())) continue;
             if (f.values().getOrDefault(t.feature(), 0.0) >= t.atLeast()) perTerm.put(t.name(), t);
         }
+        if (dumped) perTerm.put(GAVE_BACK.name(), GAVE_BACK);
         return perTerm;
+    }
+
+    /** The last hour ran up and gave most of it back: a pump-and-dump shape, which news does not explain. */
+    static boolean dumped(Features f) {
+        return f.values().getOrDefault("runUp60", 0.0) >= DUMP_RUN_UP
+                && f.values().getOrDefault("giveBack60", 0.0) >= DUMP_GIVE_BACK;
     }
 
     private static double sum(Map<String, Term> fired) {

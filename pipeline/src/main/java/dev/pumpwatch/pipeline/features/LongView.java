@@ -14,8 +14,13 @@ import java.util.Map;
  *
  * <p>Over the last hour it also sums the window mentions ({@code mentions60}) and the organic ones
  * ({@code organicMentions60}: no new account, no copied text, no promotional language, no multi-ticker pusher).
- * {@code organicCrowd} is {@code organicMentions60} when at most {@link #MAX_SUSPECT_SHARE} of the hour's mentions
- * carry a pump marker, else 0: a crowd of ordinary accounts talking about a move, as in a meme rally.
+ * {@code organicCrowd} is {@code organicMentions60}: how many ordinary accounts are talking about a move, as in a meme
+ * rally. It counts them whatever share of the chatter they are, because a real rally draws copied posts and new
+ * accounts too.
+ *
+ * <p>From the same 12 windows it reads the hour's price path: {@code runUp60} is the rise from the lowest close to the
+ * highest one after it, and {@code giveBack60} the share of that rise lost since the high (0 = still at the high,
+ * 1 = back to where it started). A pump that spikes and collapses gives back most of its run-up within the hour.
  */
 public record LongView(List<Entry> entries) {
     public static final LongView EMPTY = new LongView(List.of());
@@ -24,9 +29,8 @@ public record LongView(List<Entry> entries) {
     public static final Map<Integer, Integer> VIEWS = Map.of(30, 6, 60, 12);
     static final int KEEP = 12;
     static final long STEP_SECONDS = WINDOW_MINUTES * 60L;
-    /** The organic crowd counts only while pump-marked mentions stay below this share of the hour's mentions. */
-    public static final double MAX_SUSPECT_SHARE = 0.1;
     static final int CROWD_PARTS = 12;
+    static final int PATH_PARTS = 12;
 
     /** {@code mentions} and {@code organic} read 0 in views stored before they existed. */
     public record Entry(long endSecond, double ret, double volumeRatio, double volume, double mentions, double organic) {}
@@ -70,8 +74,26 @@ public record LongView(List<Entry> entries) {
         }
         out.put("mentions60", mentions);
         out.put("organicMentions60", organic);
-        out.put("organicCrowd", mentions - organic <= MAX_SUSPECT_SHARE * mentions ? organic : 0.0);
+        out.put("organicCrowd", organic);
+        path(endSecond, out);
         return out;
+    }
+
+    /** {@code runUp60} and {@code giveBack60} from the closes of the hour's 12 windows, oldest first. */
+    private void path(long endSecond, Map<String, Double> out) {
+        double close = 0.0, high = 0.0, low = 0.0, lowBeforeHigh = 0.0; // log closes, start of the hour = 0
+        for (int k = PATH_PARTS - 1; k >= 0; k--) {
+            Entry e = find(endSecond - k * STEP_SECONDS);
+            close += Math.log1p(e == null ? 0.0 : e.ret());
+            low = Math.min(low, close);
+            if (close > high) {
+                high = close;
+                lowBeforeHigh = low;
+            }
+        }
+        double rise = Math.exp(high) - Math.exp(lowBeforeHigh);
+        out.put("runUp60", Math.expm1(high - lowBeforeHigh));
+        out.put("giveBack60", rise > 1e-12 ? (Math.exp(high) - Math.exp(close)) / rise : 0.0);
     }
 
     private Entry find(long endSecond) {

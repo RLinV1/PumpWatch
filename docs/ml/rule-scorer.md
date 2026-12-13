@@ -20,10 +20,10 @@ move, so it lowers the score. They can never raise it, and the score never goes 
 | mention surge | social | `mentionRatio` | 10 | 35 |
 | broad chatter | social | `distinctAuthors` | 5 | 5 |
 | broad chatter | social | `distinctAuthors` | 20 | 10 |
-| new accounts | social | `newAccountShare` | 0.3 | 5 |
-| new accounts | social | `newAccountShare` | 0.6 | 10 |
-| copied posts | social | `duplicateShare` | 0.3 | 5 |
-| copied posts | social | `duplicateShare` | 0.6 | 10 |
+| new accounts | social | `newAccountShare` | 0.5 | 5 |
+| new accounts | social | `newAccountShare` | 0.8 | 10 |
+| copied posts | social | `duplicateShare` | 0.5 | 5 |
+| copied posts | social | `duplicateShare` | 0.8 | 10 |
 | promotional language | social | `promoShare` | 0.5 | 10 |
 | multi-ticker pushers | social | `campaignShare` | 0.3 | 5 |
 | multi-ticker pushers | social | `campaignShare` | 0.6 | 10 |
@@ -40,16 +40,32 @@ move, so it lowers the score. They can never raise it, and the score never goes 
 | organic crowd | catalyst | `organicCrowd` | 5 | -65 |
 
 The positive maximum is 85 (social) + 75 (market) = 160, so many signals together saturate at 100. The largest catalyst reduction
-is 30 + 20 + 15 + 65 = 130. Not scored: `mentions`, `trades`, `volatility`, `dollarVolume`, `minutesSinceCatalyst` and the
+is 30 + 20 + 15 + 65 = 130 (65 once the opt-in pump-and-dump shape turns the news rows off). Not scored: `mentions`, `trades`, `volatility`, `dollarVolume`, `minutesSinceCatalyst` and the
 `item.<code>` counts. The flag's catalyst check (`found`, and the item codes shown) comes from `minutesSinceCatalyst`
 and the `item.<code>` features.
 
 `organicCrowd` is the number of organic mentions in the last hour (12 back-to-back 5 minute windows): mentions from
-established accounts, in their own words, not promotional and not from multi-ticker pushers. It counts only when at
-most 10% of the hour's mentions carry one of those pump markers, and is 0 otherwise. At 5 or more it takes 65 points,
-which keeps a move that only ordinary accounts are talking about, such as a meme rally, under the flag level whatever
-the market terms say. A single promoter, copied post or new account in the mix turns it off. The trade-off: a pump
-coordinated off the platform, whose only public chatter is ordinary, is not flagged while that chatter lasts.
+established accounts, in their own words, not promotional and not from multi-ticker pushers. At 5 or more it takes 65
+points, which keeps a move that a crowd of ordinary accounts is talking about, such as a meme rally, under the flag
+level whatever the market terms say. It counts those accounts whatever share of the chatter they are: a real rally
+draws copied posts and new accounts too, and a first version that stopped counting at 10% marked chatter still flagged
+most rallies with 10 to 50% of it. A coordinated pump has next to no ordinary posters, so it keeps its points. The
+trade-off: a pump that also draws 5 or more ordinary posters in the hour, or that is coordinated off the platform
+while ordinary accounts talk about it, is held under the level while that chatter lasts.
+
+The new-account and copied-post rows start at half the window's posts (0.5, then 0.8 for the higher row). At 0.3 a
+rally with some copied hype earned them on top of the mention surge and reached the level on chatter alone; a
+coordinated push is close to all new accounts and copied text.
+
+**Pump-and-dump shape (opt-in, `pipeline.dump-shape: true`).** News and filings lower the score because a real
+catalyst explains a move, but a pump can bring its own press release. With the setting on, when the last hour shows a run-up of at least 20% (`runUp60`, from the lowest close of
+the 12 windows to the highest one after it) and has given back at least half of it since (`giveBack60`), the news
+coverage, 8-K filing and catalyst-before-the-move rows stop counting, and the flag lists "gave back the run-up"
+(0 points) instead. A stock repriced by news holds its gain; a pump with a press release spikes and collapses. The
+organic crowd row still counts. It is off by default because on fresh replay seeds it caught 35 of 60 press-release
+pumps (6 without it) but also flagged 37 of 60 news moves that faded, and it catches those pumps after the peak (a
+median 17 to 32 minutes after). A real news move that gives back half its gain within the hour is scored as if it had
+no news. See docs/ml/pump-detection-findings.md.
 
 Each flag from `rules-v1` or `anomaly-v1` lists its fired rules in `evidence.rules`: one entry per term, from the row that counted, with the feature, the measured value, the threshold and the points. The points add up to the score before it is kept between 0 and 100. Other models leave the list empty.
 

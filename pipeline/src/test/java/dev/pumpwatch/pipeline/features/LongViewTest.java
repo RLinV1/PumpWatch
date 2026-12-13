@@ -64,13 +64,40 @@ class LongViewTest {
     }
 
     @Test
-    void pumpMarkedMentionsOverTenPercentTurnTheCrowdOff() {
+    void pumpMarkedMentionsLowerTheCrowdButDoNotTurnItOff() {
         long end = 1_000_000L;
-        LongView v = LongView.EMPTY.add(end - 300L, chatter(10, 10)).add(end, chatter(10, 7.9));
+        LongView v = LongView.EMPTY.add(end - 300L, chatter(10, 10)).add(end, chatter(10, 3));
         Map<String, Double> f = v.features(end);
-        assertThat(f.get("organicMentions60")).isCloseTo(17.9, within(1e-9));
-        assertThat(f.get("organicCrowd")).isEqualTo(0.0);
-        assertThat(LongView.EMPTY.add(end, chatter(10, 9)).features(end).get("organicCrowd")).isEqualTo(9.0);
+        assertThat(f.get("organicMentions60")).isEqualTo(13.0);
+        assertThat(f.get("organicCrowd")).isEqualTo(13.0);
+        assertThat(LongView.EMPTY.add(end, chatter(10, 0)).features(end).get("organicCrowd")).isEqualTo(0.0);
+    }
+
+    private static LongView path(long end, double... returns) {
+        LongView v = LongView.EMPTY;
+        for (int i = 0; i < returns.length; i++) v = v.add(end - (returns.length - 1 - i) * 300L, window(returns[i], 1.0, 0));
+        return v;
+    }
+
+    @Test
+    void runUpAndGiveBackFollowTheHoursCloses() {
+        long end = 1_000_000L;
+        // flat, then +10% three times (high 1.331), then -10% twice (1.0781): gave back 0.2529 of the 0.331 rise
+        Map<String, Double> f = path(end, 0, 0, 0, 0, 0, 0, 0, 0.1, 0.1, 0.1, -0.1, -0.1).features(end);
+        assertThat(f.get("runUp60")).isCloseTo(0.331, within(1e-9));
+        assertThat(f.get("giveBack60")).isCloseTo((1.331 - 1.331 * 0.81) / 0.331, within(1e-9));
+    }
+
+    @Test
+    void theRunUpStartsFromTheLowBeforeTheHighAndAStillRisingPathGivesNothingBack() {
+        long end = 1_000_000L;
+        // dips 20% first, then climbs 50%: the run-up is measured from the dip
+        Map<String, Double> f = path(end, -0.2, 0.5).features(end);
+        assertThat(f.get("runUp60")).isCloseTo(0.5, within(1e-9));
+        assertThat(f.get("giveBack60")).isZero();
+        Map<String, Double> down = path(end, -0.1, -0.1).features(end);
+        assertThat(down.get("runUp60")).isZero();
+        assertThat(down.get("giveBack60")).isZero();
     }
 
     @Test

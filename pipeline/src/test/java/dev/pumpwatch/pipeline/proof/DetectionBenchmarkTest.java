@@ -18,7 +18,9 @@ import org.junit.jupiter.api.Test;
  * Writes the replay benchmark dataset: every 5 minute window of day 1 for every episode, with the rules-v1 score the
  * pipeline produced and all feature values (z-scores included), for ml/pumpml/replay_bench.py to score and compare.
  * Opt-in, it takes minutes: {@code mvn -pl pipeline test -Dtest=DetectionBenchmarkTest -Dbench.out=target/replay.csv}
- * (optional {@code -Dbench.perKind=20 -Dbench.seed=1 -Dbench.threads=4 -Dbench.kinds=PUMP_SOCIAL,MEME_HYPE}).
+ * (optional {@code -Dbench.perKind=20 -Dbench.seed=1 -Dbench.threads=4 -Dbench.kinds=PUMP_SOCIAL,MEME_HYPE},
+ * {@code -Dbench.stress=true} to add the stress kinds, whose ranges {@code MarketScenarios.Knobs} reads, and
+ * {@code -Dbench.dumpShape=true} to replay with the pump-and-dump shape on).
  */
 class DetectionBenchmarkTest {
     @Test
@@ -30,10 +32,13 @@ class DetectionBenchmarkTest {
         int threads = Integer.getInteger("bench.threads", Runtime.getRuntime().availableProcessors());
         long t0 = System.currentTimeMillis();
         String only = System.getProperty("bench.kinds", "");
-        var kinds = only.isBlank() ? java.util.EnumSet.allOf(MarketScenarios.Kind.class)
+        boolean stress = Boolean.getBoolean("bench.stress");
+        var kinds = only.isBlank() ? java.util.Arrays.stream(MarketScenarios.Kind.values()).filter(k -> stress || !k.stress)
+                        .collect(java.util.stream.Collectors.toCollection(() -> java.util.EnumSet.noneOf(MarketScenarios.Kind.class)))
                 : java.util.Arrays.stream(only.split(",")).map(String::trim).map(MarketScenarios.Kind::valueOf)
                         .collect(java.util.stream.Collectors.toCollection(() -> java.util.EnumSet.noneOf(MarketScenarios.Kind.class)));
-        List<Result> rs = DetectionBenchmark.run(DetectionBenchmark.episodes(perKind, seed, kinds), RuleScorer::new, 5, threads);
+        List<Result> rs = DetectionBenchmark.run(DetectionBenchmark.episodes(perKind, seed, kinds),
+                Boolean.getBoolean("bench.dumpShape") ? () -> new RuleScorer().withDumpShape() : RuleScorer::new, 5, threads);
         write(rs, Path.of(out));
         for (Result r : rs) {
             System.out.printf(Locale.ROOT, "BENCH %-20s %s eventMax=%5.1f dayMax=%5.1f flags@60=%d lead=%s %s%n",

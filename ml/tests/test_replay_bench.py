@@ -74,8 +74,32 @@ def test_organic_crowd_keeps_an_ordinary_chatter_move_under_the_level():
     assert R.rules_shipped(fast).max() < R.LEVEL <= R.rules_shipped(fast, R.RULES_BEFORE).max()
 
 
-def test_one_pump_marker_in_the_chatter_turns_the_organic_crowd_off():
+def test_new_accounts_lower_the_organic_crowd_without_turning_it_off():
     crowd = _chatter(_frame(), "PUMP_FAST", 3, new_share=0.34)
     fast = crowd[crowd.scenario == "PUMP_FAST"]
+    assert np.allclose(fast["organicCrowd"], [1.98, 3.96, 5.94])
+    assert (fast["organicCrowdFirstTry"] == 0).all()  # the first crowd row stopped counting at 10% marked
+    everyone_new = _chatter(_frame(), "PUMP_FAST", 3, new_share=1.0)
+    fast = everyone_new[everyone_new.scenario == "PUMP_FAST"]
     assert (fast["organicCrowd"] == 0).all()
     assert R.rules_shipped(fast).max() >= R.LEVEL
+
+
+def test_price_path_matches_long_view():
+    idx = pd.date_range("2026-03-03 15:00", periods=12, freq="5min", tz="UTC")
+    ret = pd.Series([0] * 7 + [0.1, 0.1, 0.1, -0.1, -0.1], index=idx, dtype=float)
+    p = R.price_path(ret, idx)
+    assert np.isclose(p["runUp60"][-1], 0.331)
+    assert np.isclose(p["giveBack60"][-1], (1.331 - 1.331 * 0.81) / 0.331)
+    dip = pd.Series([0] * 10 + [-0.2, 0.5], index=idx, dtype=float)
+    q = R.price_path(dip, idx)
+    assert np.isclose(q["runUp60"][-1], 0.5) and q["giveBack60"][-1] == 0
+
+
+def test_a_dump_after_a_run_up_turns_the_news_rows_off_when_the_setting_is_on():
+    row = pd.DataFrame({"return30": [0.3], "volume30": [1e6], "volumeRatio30": [20.0], "return": [0.0], "volume": [0.0],
+                        "volumeRatio": [1.0], "return60": [0.0], "volume60": [0.0], "volumeRatio60": [1.0],
+                        "newsOutlets6h": [1.0], "catalystPrecededMove": [1.0], "runUp60": [0.4], "giveBack60": [0.4]})
+    assert R.rules_shipped(row, dump=True)[0] == 40
+    assert R.rules_shipped(row.assign(giveBack60=0.6), dump=True)[0] == 75
+    assert R.rules_shipped(row.assign(giveBack60=0.6))[0] == 40  # off by default

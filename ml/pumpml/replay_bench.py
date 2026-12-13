@@ -37,19 +37,37 @@ LEARNED = ["return", "volume", "volumeRatio", "volatility", "filings24h", "newsO
            "z.return", "z.volume", "z.volumeRatio", "z.volatility", "z.mentionRatio",
            "return30", "volumeRatio30"]
 LEVEL = 60.0
-JAVA_VIEWS = [f"{f}{m}" for m in (30, 60) for f in ("return", "volumeRatio", "volume")] + ["organicCrowd"]
-# rules-v1 before the organic crowd row, for the before/after rows of the report
-RULES_BEFORE = [r for r in RULES if r[0] != "organicCrowd"]
-CROWD_PARTS, MAX_SUSPECT_SHARE = 12, 0.1  # LongView
+JAVA_VIEWS = ([f"{f}{m}" for m in (30, 60) for f in ("return", "volumeRatio", "volume")]
+              + ["organicCrowd", "runUp60", "giveBack60"])
+# earlier rules-v1 tables, for the before/after rows of the report: promo-share thresholds 0.3/0.6, then the first
+# organic crowd row (counted only while at most 10% of the hour's mentions carried a pump marker)
+_OLD_SHARES = {("newAccountShare", 0.5): 0.3, ("newAccountShare", 0.8): 0.6, ("duplicateShare", 0.5): 0.3, ("duplicateShare", 0.8): 0.6}
+RULES_FIRST_CROWD = [(f, _OLD_SHARES.get((f, a), a), p) for f, a, p in RULES]
+RULES_BEFORE = [r for r in RULES_FIRST_CROWD if r[0] != "organicCrowd"]
+CROWD_PARTS, FIRST_CROWD_MAX_SUSPECT_SHARE = 12, 0.1  # LongView
+DUMP_RUN_UP, DUMP_GIVE_BACK = 0.2, 0.5  # RuleScorer
+NEWS_TERMS = {"newsOutlets6h", "filings24h", "catalystPrecededMove"}
 
 
-def table_score(df: pd.DataFrame, rules) -> np.ndarray:
-    """Threshold table: per feature the last matching row counts; the sum is kept between 0 and 100 (RuleScorer)."""
+def dumped(df: pd.DataFrame) -> np.ndarray:
+    """RuleScorer.dumped: the last hour ran up and gave most of it back."""
+    if "runUp60" not in df or "giveBack60" not in df:
+        return np.zeros(len(df), dtype=bool)
+    return ((df["runUp60"].fillna(0) >= DUMP_RUN_UP) & (df["giveBack60"].fillna(0) >= DUMP_GIVE_BACK)).to_numpy()
+
+
+def table_score(df: pd.DataFrame, rules, dump: bool = False) -> np.ndarray:
+    """Threshold table: per feature the last matching row counts; the sum is kept between 0 and 100 (RuleScorer).
+    With {@code dump} (pipeline.dump-shape, off by default), the news and filing rows do not count on windows with a
+    pump-and-dump shape."""
     pts = {}
+    off = dumped(df) if dump else np.zeros(len(df), dtype=bool)
     for feat, at_least, p in rules:
         if feat in df:
             v = df[feat].fillna(-np.inf if feat.startswith("z.") else 0.0)
             pts[feat] = np.where(v >= at_least, p, pts.get(feat, 0))
+            if feat in NEWS_TERMS:
+                pts[feat] = np.where(off, 0, pts[feat])
     return np.clip(sum(pts.values()), 0, 100) if pts else np.zeros(len(df))
 
 
@@ -81,7 +99,9 @@ def add_long_views(df: pd.DataFrame) -> pd.DataFrame:
             lag = g.index - pd.Timedelta(minutes=5 * k)
             m60 = m60 + mentions.reindex(lag).fillna(0).to_numpy()
             o60 = o60 + organic.reindex(lag).fillna(0).to_numpy()
-        cols["organicCrowd"] = np.where(m60 - o60 <= MAX_SUSPECT_SHARE * m60, o60, 0.0)
+        cols["organicCrowd"] = o60
+        cols["organicCrowdFirstTry"] = np.where(m60 - o60 <= FIRST_CROWD_MAX_SUSPECT_SHARE * m60, o60, 0.0)
+        cols.update(price_path(ret, g.index))
         for minutes, n in VIEWS.items():
             r, v_r, v = np.log1p(ret), vr.copy(), vol.copy()
             for k in range(1, n):
@@ -94,19 +114,39 @@ def add_long_views(df: pd.DataFrame) -> pd.DataFrame:
     return pd.concat(parts, ignore_index=True)
 
 
-def rules_view(df: pd.DataFrame, minutes: int, rules=RULES) -> np.ndarray:
+def price_path(ret: pd.Series, index: pd.DatetimeIndex, parts: int = 12) -> dict:
+    """LongView's runUp60 and giveBack60: over the closes of 12 back-to-back windows, the rise from the lowest close
+    to the highest one after it, and the share of that rise lost since."""
+    lr = np.stack([np.log1p(ret.reindex(index - pd.Timedelta(minutes=5 * (parts - 1 - k))).fillna(0).to_numpy())
+                   for k in range(parts)], axis=1)
+    cum = np.concatenate([np.zeros((len(index), 1)), np.cumsum(lr, axis=1)], axis=1)
+    hi_idx = np.argmax(cum, axis=1)
+    rows = np.arange(len(index))
+    hi = cum[rows, hi_idx]
+    lo = np.array([cum[i, : hi_idx[i] + 1].min() for i in rows])
+    rise = np.exp(hi) - np.exp(lo)
+    give = np.where(rise > 1e-12, (np.exp(hi) - np.exp(cum[:, -1])) / np.maximum(rise, 1e-12), 0.0)
+    return {"runUp60": np.expm1(hi - lo), "giveBack60": give}
+
+
+def rules_view(df: pd.DataFrame, minutes: int, rules=RULES, dump: bool = False) -> np.ndarray:
     """rules-v1 with the market terms read from the 30 or 60 minute view."""
     d = df.drop(columns=["return", "volumeRatio", "volume"]).rename(
         columns={f"return{minutes}": "return", f"volumeRatio{minutes}": "volumeRatio", f"volume{minutes}": "volume"})
-    return table_score(d, rules)
+    return table_score(d, rules, dump)
 
 
-def rules_shipped(df: pd.DataFrame, rules=RULES) -> np.ndarray:
+def rules_shipped(df: pd.DataFrame, rules=RULES, dump: bool = False) -> np.ndarray:
     """RuleScorer: the highest of the 5 minute score and each longer view's score."""
-    s = table_score(df, rules)
+    s = table_score(df, rules, dump)
     for minutes in VIEWS:
-        s = np.maximum(s, rules_view(df, minutes, rules))
+        s = np.maximum(s, rules_view(df, minutes, rules, dump))
     return s
+
+
+def rules_first_crowd(df: pd.DataFrame) -> np.ndarray:
+    """rules-v1 as first shipped with the organic crowd row: 10% suspect-share cut, old promo shares, no dump rule."""
+    return rules_shipped(df.assign(organicCrowd=df["organicCrowdFirstTry"]), RULES_FIRST_CROWD, dump=False)
 
 
 def episode_table(df: pd.DataFrame, s: np.ndarray) -> pd.DataFrame:
@@ -192,14 +232,22 @@ def level_for_false_flags(ep: pd.DataFrame, max_rate: float) -> float:
 def run(path, out: Path | None = None, learned: bool = True) -> dict:
     df = load(path)
     java = df["java_score"].to_numpy()
-    py = table_score(df, RULES_BEFORE)
-    s30 = np.maximum(py, rules_view(df, 30, RULES_BEFORE))
-    s60 = rules_shipped(df, RULES_BEFORE)
+    py = table_score(df, RULES_BEFORE, dump=False)
+    s30 = np.maximum(py, rules_view(df, 30, RULES_BEFORE, dump=False))
+    s60 = rules_shipped(df, RULES_BEFORE, dump=False)
+    first_crowd = rules_first_crowd(df)
     shipped = rules_shipped(df)
+    dump_shape = rules_shipped(df, dump=True)
     # replays made before the longer views scored the 5 minute window alone; the first long-view replays had 30 only,
-    # and replays before the organic crowd row had no organicCrowd column
-    if "java_organicCrowd" in df:
-        expected = shipped
+    # replays before the organic crowd row had no organicCrowd column, and those before the dump rule no runUp60
+    replay_dump = None
+    if "java_runUp60" in df:
+        # the replay ran with pipeline.dump-shape off (the default) or on (-Dbench.dumpShape=true); compare with the one it ran
+        okj = ~np.isnan(java)
+        replay_dump = bool(np.mean(np.abs(java[okj] - dump_shape[okj]) < 1e-6) > np.mean(np.abs(java[okj] - shipped[okj]) < 1e-6))
+        expected = dump_shape if replay_dump else shipped
+    elif "java_organicCrowd" in df:
+        expected = first_crowd
     elif "java_return60" in df:
         expected = s60
     elif "java_return30" in df:
@@ -213,15 +261,21 @@ def run(path, out: Path | None = None, learned: bool = True) -> dict:
         "parity_rules_java_vs_python": float(np.mean(np.abs(java[ok] - expected[ok]) < 1e-6)),
         "scorers": {},
     }
+    if replay_dump is not None:
+        report["replay_dump_shape"] = replay_dump
     if long_view:
         same = np.ones(len(df), dtype=bool)
         for c in [c for c in JAVA_VIEWS if f"java_{c}" in df]:
-            same &= np.isclose(df[f"java_{c}"].to_numpy(), df[c].to_numpy(), rtol=1e-4, atol=1e-5)  # the replay CSV keeps 6 significant digits
+            # replays from before the dump rule carry the first organic crowd (with its share cut)
+            mine = "organicCrowdFirstTry" if c == "organicCrowd" and "java_runUp60" not in df else c
+            same &= np.isclose(df[f"java_{c}"].to_numpy(), df[mine].to_numpy(), rtol=1e-4, atol=1e-5)  # the replay CSV keeps 6 significant digits
         report["parity_long_views_java_vs_python"] = float(same.mean())
     scorers = {"rules-v1, 5 min only": py, "anomaly-v1 (z-scores)": table_score(df, ANOMALY_RULES),
                "rules-v1, 5 + 30 min": s30,
                "rules-v1, 5 + 30 + 60 min": s60,
-               "rules-v1, 5 + 30 + 60 min + organic crowd (shipped)": shipped}
+               "rules-v1, 5 + 30 + 60 min + organic crowd, first try": first_crowd,
+               "rules-v1, + crowd by count, stricter promo shares (shipped)": shipped,
+               "rules-v1 shipped + pump-and-dump shape (pipeline.dump-shape, opt-in)": dump_shape}
     if learned:
         for name, make in models().items():
             scorers[f"learned: {name} (5-fold, by episode)"] = _learned(df, make)

@@ -41,6 +41,7 @@ public class PipelineApplication {
     Scorer scorer(PipelineProperties p) {
         Scorer pump = "anomaly".equals(p.scorer()) ? RuleScorer.anomaly() : OnnxScorer.orRules(p.modelDir());
         if (!p.longView() && pump instanceof RuleScorer && !"anomaly".equals(p.scorer())) pump = RuleScorer.shortOnly();
+        if (p.dumpShape() && pump instanceof RuleScorer rules && !"anomaly".equals(p.scorer())) pump = rules.withDumpShape();
         return VolatilityScorer.orBaseline(p.volModelDir()).on(pump);
     }
 

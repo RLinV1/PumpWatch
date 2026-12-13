@@ -37,6 +37,32 @@ cd ml && uv run python -m pumpml replay-bench --data /tmp/replay.csv --out /tmp/
 | THIN_PRINT | normal | an illiquid name with sticky small prints |
 | QUIET | normal | nothing happens |
 
+### Stress scenarios
+
+`-Dbench.stress=true` adds three harder kinds, written after an independent check found gaps the 10 kinds above
+cannot show. They replay after the original kinds, so a seed's original tapes stay the same with or without them.
+
+| Scenario | Label | What happens |
+| --- | --- | --- |
+| PUMP_PRESS | pump | a pump with its own wire news story from 1 to 3 outlets, 1 to 10 min before the ramp; half also get coordinated posts |
+| MEME_MESSY | normal | a meme rally where a share of the posts come from new accounts with copied hype |
+| NEWS_FADE | normal | a news move that gives back part of its gain later in the day |
+
+Three knobs set how hard they are, each as `lo,hi` for a uniform draw:
+
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `bench.pressGiveBack` | `0.5,0.95` | share of the run-up a press-release pump gives back |
+| `bench.memeMess` | `0.1,0.5` | share of a messy meme rally's posts from new accounts with copied text |
+| `bench.newsGiveBack` | `0.2,0.7` | share of its gain a fading news move gives back |
+
+A stress replay of 260 episodes needs about 11 GB of heap:
+
+```bash
+mvn -B -q -pl pipeline -am test -Dtest=DetectionBenchmarkTest -Dsurefire.failIfNoSpecifiedTests=false \
+  -Dbench.out=/tmp/stress.csv -Dbench.stress=true -Dbench.perKind=20 -Dbench.seed=2 "-DargLine=-Xmx11g"
+```
+
 A pump counts as caught if any window in its event span reaches the flag level.
 A normal ticker counts as a false flag if any window on the event day does.
 Lead is the first flag's time minus the price peak, in minutes. A negative number means the
