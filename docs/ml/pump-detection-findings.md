@@ -128,3 +128,17 @@ mvn -pl pipeline -am test -Dtest=DetectionBenchmarkTest -Dsurefire.failIfNoSpeci
   -Dbench.out=$PWD/replay.csv -Dbench.perKind=20 -Dbench.seed=1
 cd ml && python -m pumpml replay-bench --data ../replay.csv --out replay-report.json
 ```
+
+## False flags: work in progress (paused Dec 13)
+
+All of the 29% false-flag rate comes from two scenarios. Every other normal scenario is at 0%.
+
+- **News moves with the feeds off (20 of 40 false flags).** On price and volume alone these look like pumps at flag
+  time. With the filings and news feeds on, which is now the default, they are never flagged. Counted with the feeds
+  on, the false-flag rate is 17% (meme rallies only).
+- **Meme rallies (the other 20).** Most flagged meme windows hold only 2 to 4 posts, and many flag on market terms
+  alone, so a deduction for organic chatter in the last hour (tried offline at 5 to 20 posts and 20 to 40 points)
+  removed none of them. The next idea to try is scoring the chatter over the whole run-up, not per window, before
+  touching the market terms.
+
+No detection code changed for this yet.
