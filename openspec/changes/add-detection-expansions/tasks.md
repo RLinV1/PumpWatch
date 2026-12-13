@@ -7,6 +7,7 @@
 - [x] `OutcomeStage` and `FlagOutcome` on `flag-outcomes`
 - [x] `pumpml bars-fetch` and `bars-bench`, tested with a fake Alpaca response and synthetic bars
 - [x] `pumpml suspensions`, tested with a fixture feed
+- [x] `organicCrowd` in `LongView`, the "organic crowd" row in `RuleScorer`, docs table and parity in `replay_bench`
 - [ ] Owner: run `bars-fetch` with real keys and record the `bars-bench` table
 - [ ] Owner: confirm the SEC suspensions feed address opens, then run `pumpml suspensions`
 - [ ] Owner: train the promo model with `--tfidf` and set `BLUESKY_PROMO_MODEL` to try the promo feature

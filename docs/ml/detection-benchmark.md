@@ -51,9 +51,10 @@ and the 30 and 60 minute view values match to the 6 digits the CSV keeps (parity
 | Scorer | Level | Recall | False flags | Precision | PR-AUC | Median lead |
 | --- | --- | --- | --- | --- | --- | --- |
 | rules-v1, 5 min only (shipped before) | 60 | 0.50 | 0.24 | 0.48 | 0.52 | 22 min before peak |
-| anomaly-v1 (z-scores) | 60 | 0.85 | 0.35 | 0.51 | 0.46 | 28 min before |
+| anomaly-v1 (z-scores), with the organic crowd row | 60 | 0.85 | 0.21 | 0.64 | 0.64 | 28 min before |
 | rules-v1, 5 + 30 min | 60 | 0.80 | 0.29 | 0.55 | 0.52 | 24 min before |
-| **rules-v1, 5 + 30 + 60 min (shipped)** | 60 | **0.95** | 0.29 | **0.59** | 0.53 | 26 min before |
+| rules-v1, 5 + 30 + 60 min | 60 | 0.95 | 0.29 | 0.59 | 0.53 | 26 min before |
+| **rules-v1, 5 + 30 + 60 min + organic crowd (shipped)** | 60 | **0.95** | **0.14** | **0.74** | 0.77 | 26 min before |
 | LightGBM (5-fold by episode) | 5% false flags | 0.98 | 0.05 | 0.89 | 0.99 | 25 min before |
 | ExtraTrees (5-fold by episode) | 5% false flags | 0.97 | 0.05 | 0.89 | 0.99 | 21 min before |
 | Logistic regression | 5% false flags | 0.45 | 0.05 | 0.79 | 0.79 | 35 min before |
@@ -72,8 +73,8 @@ minutes only, 1.00 with the longer views).
   flags most news moves when the news and filing feeds are off, because on price and
   volume alone they look like pumps. The SEC filings feed is now on by default; it starts
   once `SEC_USER_AGENT` is set.
-- **Meme rallies are the hardest negative.** Rules flag all of them; the learned models
-  flag 10–25%.
+- **Meme rallies were the hardest negative.** Rules flagged all of them until the organic crowd row
+  (only established accounts talking, no pump markers in the last hour); with it, none are flagged.
 - **anomaly-v1** catches more pumps but flags 40% of thin, illiquid names.
 
 ## Limits

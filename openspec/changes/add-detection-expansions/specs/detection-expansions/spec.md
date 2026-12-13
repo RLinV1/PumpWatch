@@ -24,6 +24,17 @@ When a promo model path is set, the Bluesky connector SHALL attach the model's p
 - **WHEN** the promo model path is set but cannot be read
 - **THEN** the connector fails to start
 
+### Requirement: Organic crowd
+rules-v1 SHALL take 65 points off when the last hour holds 5 or more organic mentions (established account, own words, not promotional, not a multi-ticker pusher) and at most 10% of that hour's mentions carry one of those pump markers.
+
+#### Scenario: Meme rally
+- **WHEN** a small cap rallies 30% on heavy volume while only established accounts post about it in their own words
+- **THEN** no flag is raised
+
+#### Scenario: Marked chatter
+- **WHEN** the same rally's chatter includes more than 10% posts from new accounts, copied text, promotional posts or multi-ticker pushers
+- **THEN** the organic crowd row does not fire
+
 ### Requirement: Cross-ticker campaigns
 Each mention SHALL carry how many other watchlist tickers the same author mentioned in the 24 hours before, and `campaignShare` SHALL be the share of mentions whose author pushed at least 2 others.
 

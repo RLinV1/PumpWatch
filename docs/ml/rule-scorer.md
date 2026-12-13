@@ -37,11 +37,19 @@ move, so it lowers the score. They can never raise it, and the score never goes 
 | news coverage | catalyst | `newsOutlets6h` | 3 | -30 |
 | 8-K filing | catalyst | `filings24h` | 1 | -20 |
 | catalyst before the move | catalyst | `catalystPrecededMove` | 1 | -15 |
+| organic crowd | catalyst | `organicCrowd` | 5 | -65 |
 
 The positive maximum is 85 (social) + 75 (market) = 160, so many signals together saturate at 100. The largest catalyst reduction
-is 30 + 20 + 15 = 65. Not scored: `mentions`, `trades`, `volatility`, `dollarVolume`, `minutesSinceCatalyst` and the
+is 30 + 20 + 15 + 65 = 130. Not scored: `mentions`, `trades`, `volatility`, `dollarVolume`, `minutesSinceCatalyst` and the
 `item.<code>` counts. The flag's catalyst check (`found`, and the item codes shown) comes from `minutesSinceCatalyst`
 and the `item.<code>` features.
+
+`organicCrowd` is the number of organic mentions in the last hour (12 back-to-back 5 minute windows): mentions from
+established accounts, in their own words, not promotional and not from multi-ticker pushers. It counts only when at
+most 10% of the hour's mentions carry one of those pump markers, and is 0 otherwise. At 5 or more it takes 65 points,
+which keeps a move that only ordinary accounts are talking about, such as a meme rally, under the flag level whatever
+the market terms say. A single promoter, copied post or new account in the mix turns it off. The trade-off: a pump
+coordinated off the platform, whose only public chatter is ordinary, is not flagged while that chatter lasts.
 
 Each flag from `rules-v1` or `anomaly-v1` lists its fired rules in `evidence.rules`: one entry per term, from the row that counted, with the feature, the measured value, the threshold and the points. The points add up to the score before it is kept between 0 and 100. Other models leave the list empty.
 
@@ -117,6 +125,7 @@ The catalyst rows are the same as above.
 | news coverage | catalyst | `newsOutlets6h` | 3 | -30 |
 | 8-K filing | catalyst | `filings24h` | 1 | -20 |
 | catalyst before the move | catalyst | `catalystPrecededMove` | 1 | -15 |
+| organic crowd | catalyst | `organicCrowd` | 5 | -65 |
 
 Overlapping hopping windows are not independent samples, so the history understates the true spread and z-scores run
 high; that is why the z thresholds are 3 and 5 rather than the textbook values.

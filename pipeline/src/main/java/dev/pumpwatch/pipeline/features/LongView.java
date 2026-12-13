@@ -11,6 +11,11 @@ import java.util.Map;
  * averages their volume ratios and {@code volume30} sums their volume; the {@code 60} features do the same over 12
  * windows. A missing window counts as no move, a neutral volume ratio and no volume. Same numbers as
  * {@code add_long_views} in {@code ml/pumpml/replay_bench.py}.
+ *
+ * <p>Over the last hour it also sums the window mentions ({@code mentions60}) and the organic ones
+ * ({@code organicMentions60}: no new account, no copied text, no promotional language, no multi-ticker pusher).
+ * {@code organicCrowd} is {@code organicMentions60} when at most {@link #MAX_SUSPECT_SHARE} of the hour's mentions
+ * carry a pump marker, else 0: a crowd of ordinary accounts talking about a move, as in a meme rally.
  */
 public record LongView(List<Entry> entries) {
     public static final LongView EMPTY = new LongView(List.of());
@@ -19,8 +24,12 @@ public record LongView(List<Entry> entries) {
     public static final Map<Integer, Integer> VIEWS = Map.of(30, 6, 60, 12);
     static final int KEEP = 12;
     static final long STEP_SECONDS = WINDOW_MINUTES * 60L;
+    /** The organic crowd counts only while pump-marked mentions stay below this share of the hour's mentions. */
+    public static final double MAX_SUSPECT_SHARE = 0.1;
+    static final int CROWD_PARTS = 12;
 
-    public record Entry(long endSecond, double ret, double volumeRatio, double volume) {}
+    /** {@code mentions} and {@code organic} read 0 in views stored before they existed. */
+    public record Entry(long endSecond, double ret, double volumeRatio, double volume, double mentions, double organic) {}
 
     public LongView {
         entries = entries == null ? List.of() : entries;
@@ -32,7 +41,8 @@ public record LongView(List<Entry> entries) {
         long oldest = endSecond - (KEEP - 1) * STEP_SECONDS;
         for (Entry e : entries) if (e.endSecond() >= oldest && e.endSecond() < endSecond) kept.add(e);
         kept.add(new Entry(endSecond, finite(values.get("return"), 0.0), finite(values.get("volumeRatio"), 1.0),
-                finite(values.get("volume"), 0.0)));
+                finite(values.get("volume"), 0.0), finite(values.get("mentions"), 0.0),
+                finite(values.get("organicMentions"), 0.0)));
         return new LongView(kept);
     }
 
@@ -51,6 +61,16 @@ public record LongView(List<Entry> entries) {
             out.put("volumeRatio" + minutes, ratio / parts);
             out.put("volume" + minutes, volume);
         });
+        double mentions = 0.0, organic = 0.0;
+        for (int k = 0; k < CROWD_PARTS; k++) {
+            Entry e = find(endSecond - k * STEP_SECONDS);
+            if (e == null) continue;
+            mentions += e.mentions();
+            organic += e.organic();
+        }
+        out.put("mentions60", mentions);
+        out.put("organicMentions60", organic);
+        out.put("organicCrowd", mentions - organic <= MAX_SUSPECT_SHARE * mentions ? organic : 0.0);
         return out;
     }
 

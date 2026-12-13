@@ -192,6 +192,17 @@ class RuleScorerTest {
     }
 
     @Test
+    void anOrdinaryCrowdKeepsAStrongMoveUnderTheFlagLevel() {
+        Map<String, Double> rally = Map.of("mentionRatio", 12.0, "distinctAuthors", 25.0, "return", 0.2,
+                "volume", 2_000_000.0, "volumeRatio", 25.0, "organicCrowd", 5.0);
+        assertThat(new RuleScorer().score(with(rally)).score()).isEqualTo(55);
+        assertThat(new RuleScorer().rules(with(rally))).extracting(r -> r.name()).contains("organic crowd");
+        Map<String, Double> fewer = new java.util.HashMap<>(rally);
+        fewer.put("organicCrowd", 4.0);
+        assertThat(new RuleScorer().score(with(fewer)).score()).isEqualTo(100);
+    }
+
+    @Test
     void theWindowsOwnMarketTermsWinWhenTheyScoreHigher() {
         Map<String, Double> fast = Map.of("return", 0.2, "volumeRatio", 25.0, "volume", 2_000_000.0,
                 "return30", 0.2, "volumeRatio30", 5.0, "volume30", 2_000_000.0, "mentionRatio", 3.0);

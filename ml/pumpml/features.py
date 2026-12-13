@@ -19,4 +19,5 @@ RULES = [
     ("newsOutlets6h", 1, -20), ("newsOutlets6h", 3, -30),
     ("filings24h", 1, -20),
     ("catalystPrecededMove", 1, -15),
+    ("organicCrowd", 5, -65),
 ]

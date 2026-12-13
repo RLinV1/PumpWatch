@@ -232,6 +232,10 @@ public final class FeatureStage {
         v.put("duplicateShare", a.duplicateShare());
         v.put("promoShare", a.promoShare());
         v.put("campaignShare", a.campaignShare());
+        // mentions with none of the pump markers: established account, own words, not promotional, not a multi-ticker
+        // pusher (each share taken as independent); LongView sums them into the organic crowd feature
+        v.put("organicMentions", a.mentions() * (1 - a.newAccountShare()) * (1 - a.duplicateShare())
+                * (1 - a.promoShare()) * (1 - a.campaignShare()));
         v.put("mentionRatio", a.mentions() / Math.max(1e-9, mentionBase * minutes));
         v.put("trades", (double) a.trades());
         v.put("volume", (double) a.volume());

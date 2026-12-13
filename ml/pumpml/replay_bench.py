@@ -28,6 +28,7 @@ ANOMALY_RULES = [  # RuleScorer.ANOMALY_TERMS
     ("newsOutlets6h", 1, -20), ("newsOutlets6h", 3, -30),
     ("filings24h", 1, -20),
     ("catalystPrecededMove", 1, -15),
+    ("organicCrowd", 5, -65),
 ]
 # Learned-model inputs. Price level, dollar volume, time of day and the volatility-model inputs are left out: in the
 # generator they mostly encode which scenario made the tape, which a real model could not lean on.
@@ -36,7 +37,10 @@ LEARNED = ["return", "volume", "volumeRatio", "volatility", "filings24h", "newsO
            "z.return", "z.volume", "z.volumeRatio", "z.volatility", "z.mentionRatio",
            "return30", "volumeRatio30"]
 LEVEL = 60.0
-JAVA_VIEWS = [f"{f}{m}" for m in (30, 60) for f in ("return", "volumeRatio", "volume")]
+JAVA_VIEWS = [f"{f}{m}" for m in (30, 60) for f in ("return", "volumeRatio", "volume")] + ["organicCrowd"]
+# rules-v1 before the organic crowd row, for the before/after rows of the report
+RULES_BEFORE = [r for r in RULES if r[0] != "organicCrowd"]
+CROWD_PARTS, MAX_SUSPECT_SHARE = 12, 0.1  # LongView
 
 
 def table_score(df: pd.DataFrame, rules) -> np.ndarray:
@@ -69,6 +73,15 @@ def add_long_views(df: pd.DataFrame) -> pd.DataFrame:
         g = g.set_index("window_end")
         ret, vr, vol = g["return"].fillna(0), g["volumeRatio"].fillna(1), g["volume"].fillna(0)
         cols = {}
+        shares = [g[c].fillna(0) if c in g else 0.0 for c in ("newAccountShare", "duplicateShare", "promoShare", "campaignShare")]
+        mentions = g["mentions"].fillna(0) if "mentions" in g else pd.Series(0.0, index=g.index)
+        organic = mentions * (1 - shares[0]) * (1 - shares[1]) * (1 - shares[2]) * (1 - shares[3])
+        m60, o60 = mentions.to_numpy().copy(), organic.to_numpy().copy()
+        for k in range(1, CROWD_PARTS):
+            lag = g.index - pd.Timedelta(minutes=5 * k)
+            m60 = m60 + mentions.reindex(lag).fillna(0).to_numpy()
+            o60 = o60 + organic.reindex(lag).fillna(0).to_numpy()
+        cols["organicCrowd"] = np.where(m60 - o60 <= MAX_SUSPECT_SHARE * m60, o60, 0.0)
         for minutes, n in VIEWS.items():
             r, v_r, v = np.log1p(ret), vr.copy(), vol.copy()
             for k in range(1, n):
@@ -81,18 +94,18 @@ def add_long_views(df: pd.DataFrame) -> pd.DataFrame:
     return pd.concat(parts, ignore_index=True)
 
 
-def rules_view(df: pd.DataFrame, minutes: int) -> np.ndarray:
+def rules_view(df: pd.DataFrame, minutes: int, rules=RULES) -> np.ndarray:
     """rules-v1 with the market terms read from the 30 or 60 minute view."""
     d = df.drop(columns=["return", "volumeRatio", "volume"]).rename(
         columns={f"return{minutes}": "return", f"volumeRatio{minutes}": "volumeRatio", f"volume{minutes}": "volume"})
-    return table_score(d, RULES)
+    return table_score(d, rules)
 
 
-def rules_shipped(df: pd.DataFrame) -> np.ndarray:
+def rules_shipped(df: pd.DataFrame, rules=RULES) -> np.ndarray:
     """RuleScorer: the highest of the 5 minute score and each longer view's score."""
-    s = table_score(df, RULES)
+    s = table_score(df, rules)
     for minutes in VIEWS:
-        s = np.maximum(s, rules_view(df, minutes))
+        s = np.maximum(s, rules_view(df, minutes, rules))
     return s
 
 
@@ -179,12 +192,16 @@ def level_for_false_flags(ep: pd.DataFrame, max_rate: float) -> float:
 def run(path, out: Path | None = None, learned: bool = True) -> dict:
     df = load(path)
     java = df["java_score"].to_numpy()
-    py = table_score(df, RULES)
+    py = table_score(df, RULES_BEFORE)
+    s30 = np.maximum(py, rules_view(df, 30, RULES_BEFORE))
+    s60 = rules_shipped(df, RULES_BEFORE)
     shipped = rules_shipped(df)
-    s30 = np.maximum(py, rules_view(df, 30))
-    # replays made before the longer views scored the 5 minute window alone; the first long-view replays had 30 only
-    if "java_return60" in df:
+    # replays made before the longer views scored the 5 minute window alone; the first long-view replays had 30 only,
+    # and replays before the organic crowd row had no organicCrowd column
+    if "java_organicCrowd" in df:
         expected = shipped
+    elif "java_return60" in df:
+        expected = s60
     elif "java_return30" in df:
         expected = s30
     else:
@@ -203,7 +220,8 @@ def run(path, out: Path | None = None, learned: bool = True) -> dict:
         report["parity_long_views_java_vs_python"] = float(same.mean())
     scorers = {"rules-v1, 5 min only": py, "anomaly-v1 (z-scores)": table_score(df, ANOMALY_RULES),
                "rules-v1, 5 + 30 min": s30,
-               "rules-v1, 5 + 30 + 60 min (shipped)": shipped}
+               "rules-v1, 5 + 30 + 60 min": s60,
+               "rules-v1, 5 + 30 + 60 min + organic crowd (shipped)": shipped}
     if learned:
         for name, make in models().items():
             scorers[f"learned: {name} (5-fold, by episode)"] = _learned(df, make)

@@ -32,7 +32,8 @@ public class RuleScorer implements Scorer {
             new Term("news coverage", "catalyst", "newsOutlets6h", 1, -20),
             new Term("news coverage", "catalyst", "newsOutlets6h", 3, -30),
             new Term("8-K filing", "catalyst", "filings24h", 1, -20),
-            new Term("catalyst before the move", "catalyst", "catalystPrecededMove", 1, -15));
+            new Term("catalyst before the move", "catalyst", "catalystPrecededMove", 1, -15),
+            new Term("organic crowd", "catalyst", "organicCrowd", 5, -65));
 
     public static final List<Term> TERMS = concat(List.of(
             new Term("mention surge", "social", "mentionRatio", 3, 20),

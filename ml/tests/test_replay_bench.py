@@ -53,3 +53,29 @@ def test_episode_metrics_count_pumps_caught_and_negatives_flagged():
     assert m["recall"] == 0.5 and m["false_flag_rate"] == 0.0 and m["precision"] == 1.0
     assert m["by_scenario"]["PUMP_SLOW"]["recall"] == 0.0
     assert m["median_lead_minutes"] == -5.0  # first window at 60+ ends 5 minutes before the peak
+
+
+def _chatter(df, scenario, mentions, new_share=0.0):
+    d = df.copy()
+    on = d.scenario == scenario
+    d.loc[on, "mentions"] = mentions
+    d.loc[on, "newAccountShare"] = new_share
+    d["mentions"] = d["mentions"].fillna(0)
+    d["newAccountShare"] = d["newAccountShare"].fillna(0)
+    return R.add_long_views(d.drop(columns=[c for c in R.JAVA_VIEWS if c in d]))
+
+
+def test_organic_crowd_keeps_an_ordinary_chatter_move_under_the_level():
+    plain = _frame()
+    crowd = _chatter(plain, "PUMP_FAST", 3)
+    fast = crowd[crowd.scenario == "PUMP_FAST"]
+    # the hour's organic mentions add up window by window; the crowd row fires from 5
+    assert list(fast["organicCrowd"]) == [3.0, 6.0, 9.0]
+    assert R.rules_shipped(fast).max() < R.LEVEL <= R.rules_shipped(fast, R.RULES_BEFORE).max()
+
+
+def test_one_pump_marker_in_the_chatter_turns_the_organic_crowd_off():
+    crowd = _chatter(_frame(), "PUMP_FAST", 3, new_share=0.34)
+    fast = crowd[crowd.scenario == "PUMP_FAST"]
+    assert (fast["organicCrowd"] == 0).all()
+    assert R.rules_shipped(fast).max() >= R.LEVEL
