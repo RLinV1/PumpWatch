@@ -4,6 +4,7 @@ import dev.pumpwatch.common.Flag;
 import dev.pumpwatch.common.Headers;
 import dev.pumpwatch.common.Json;
 import dev.pumpwatch.common.Score;
+import dev.pumpwatch.common.Signal;
 import dev.pumpwatch.common.Topics;
 import dev.pumpwatch.common.Validator;
 import java.nio.charset.StandardCharsets;
@@ -15,7 +16,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
-/** Copies scores and flags (live and replay-run topics) into the read tables. Invalid records are skipped. */
+/** Copies scores, flags and market signals (live and replay-run topics) into the read tables. Invalid records are skipped. */
 @Component
 public class Ingest {
     private static final Logger log = LoggerFactory.getLogger(Ingest.class);
@@ -25,7 +26,7 @@ public class Ingest {
         this.repo = repo;
     }
 
-    @KafkaListener(topicPattern = "(replay\\.[A-Za-z0-9-]+\\.)?(" + Topics.SCORES + "|" + Topics.FLAGS + ")")
+    @KafkaListener(topicPattern = "(replay\\.[A-Za-z0-9-]+\\.)?(" + Topics.SCORES + "|" + Topics.FLAGS + "|" + Topics.SIGNALS + ")")
     public void onRecords(List<ConsumerRecord<String, String>> records) {
         records.forEach(this::handle);
     }
@@ -40,6 +41,9 @@ public class Ingest {
             if (r.topic().endsWith(Topics.SCORES)) {
                 Score s = Json.fromJson(r.value(), Score.class);
                 if (ok(Validator.validate(s), r)) repo.saveScore(runId, r.topic(), r.partition(), r.offset(), s);
+            } else if (r.topic().endsWith(Topics.SIGNALS)) {
+                Signal g = Json.fromJson(r.value(), Signal.class);
+                if (ok(Validator.validate(g), r)) repo.saveSignal(runId, r.topic(), r.partition(), r.offset(), g);
             } else {
                 Flag f = Json.fromJson(r.value(), Flag.class);
                 if (ok(Validator.validate(f), r)) repo.saveFlag(runId, r.topic(), r.partition(), r.offset(), f);

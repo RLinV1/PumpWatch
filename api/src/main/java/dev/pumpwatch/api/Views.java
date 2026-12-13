@@ -35,6 +35,10 @@ public final class Views {
         }
     }
 
+    /** A market signal (hype, unusual volume, block trade, run-up, unusual options); never a flag. */
+    public record SignalView(long id, String ticker, String kind, Instant raisedAt, String summary,
+                             java.util.Map<String, Double> measures) {}
+
     /** Scores and flag markers share one event-time axis: windowEnd for scores, raisedAt for flags. */
     public record Timeline(String ticker, Instant from, Instant to, List<ScorePoint> scores, List<FlagMarker> flags) {}
 

@@ -15,9 +15,11 @@ import dev.pumpwatch.common.Flag;
 import dev.pumpwatch.common.Headers;
 import dev.pumpwatch.common.Json;
 import dev.pumpwatch.common.SchemaVersions;
+import dev.pumpwatch.common.Signal;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -102,6 +104,20 @@ class IngestTest {
         ingest.handle(new ConsumerRecord<>("flags", 0, 6L, "GME", Json.toJson(flag())) {{
             headers().add(Headers.RUN_ID, "bad/id".getBytes(StandardCharsets.UTF_8));
         }});
+        verify(repo, never()).saveFlag(any(), any(), anyInt(), anyLong(), any());
+    }
+
+    @Test
+    void signalsAreStoredLiveAndPerReplayRunAndInvalidOnesSkipped() {
+        var g = new Signal(SchemaVersions.SIGNAL, T, T, "GME", Signal.HYPE, "12 ordinary accounts, up 14%",
+                Map.of("organicCrowd", 12.0));
+        ingest.handle(new ConsumerRecord<>("signals", 0, 5L, "GME", Json.toJson(g)));
+        verify(repo).saveSignal(eq("live"), eq("signals"), eq(0), eq(5L), any());
+        ingest.handle(new ConsumerRecord<>("replay.run-9.signals", 1, 6L, "GME", Json.toJson(g)));
+        verify(repo).saveSignal(eq("run-9"), eq("replay.run-9.signals"), eq(1), eq(6L), any());
+        var bad = new Signal(SchemaVersions.SIGNAL, T, T, "GME", "moon", "x", Map.of());
+        ingest.handle(new ConsumerRecord<>("signals", 0, 7L, "GME", Json.toJson(bad)));
+        verify(repo, never()).saveSignal(any(), any(), anyInt(), eq(7L), any());
         verify(repo, never()).saveFlag(any(), any(), anyInt(), anyLong(), any());
     }
 }

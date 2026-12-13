@@ -2,14 +2,17 @@ package dev.pumpwatch.api;
 
 import dev.pumpwatch.api.Views.FlagView;
 import dev.pumpwatch.api.Views.ScoreView;
+import dev.pumpwatch.api.Views.SignalView;
 import dev.pumpwatch.common.Flag;
 import dev.pumpwatch.common.Json;
 import dev.pumpwatch.common.Score;
+import dev.pumpwatch.common.Signal;
 import dev.pumpwatch.common.Swing;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
@@ -42,6 +45,24 @@ public class ReadRepository {
                 INSERT INTO api_flags (run_id, topic, kafka_partition, kafka_offset, ticker, raised_at, evidence)
                 VALUES (?,?,?,?,?,?,?::jsonb) ON CONFLICT (run_id, ticker, raised_at) DO NOTHING""",
                 runId, topic, partition, offset, f.ticker(), Timestamp.from(f.raisedAt()), Json.toJson(f.evidence()));
+    }
+
+    /** Idempotent: the same run, ticker, kind and time is stored once, whatever the Kafka offset. */
+    public void saveSignal(String runId, String topic, int partition, long offset, Signal g) {
+        jdbc.update("""
+                INSERT INTO api_signals (run_id, topic, kafka_partition, kafka_offset, ticker, kind, raised_at, summary,
+                                         measures)
+                VALUES (?,?,?,?,?,?,?,?,?::jsonb) ON CONFLICT (run_id, ticker, kind, raised_at) DO NOTHING""",
+                runId, topic, partition, offset, g.ticker(), g.kind(), Timestamp.from(g.eventTime()), g.summary(),
+                Json.toJson(g.measures()));
+    }
+
+    /** Newest first; ticker and kind are optional filters. */
+    public List<SignalView> recentSignals(String runId, String ticker, String kind, int limit) {
+        return jdbc.query("""
+                SELECT id, ticker, kind, raised_at, summary, measures FROM api_signals
+                WHERE run_id = ? AND (?::text IS NULL OR ticker = ?) AND (?::text IS NULL OR kind = ?)
+                ORDER BY raised_at DESC, id DESC LIMIT ?""", SIGNAL, runId, ticker, ticker, kind, kind, limit);
     }
 
     /** Only the run's last day of scores is scanned, measured from its newest row so replay runs work too. */
@@ -105,6 +126,11 @@ public class ReadRepository {
     private static final RowMapper<FlagView> FLAG = (rs, i) -> new FlagView(rs.getLong("id"), rs.getString("ticker"),
             rs.getTimestamp("raised_at").toInstant(), Json.fromJson(rs.getString("evidence"), Flag.Evidence.class),
             swing(rs.getString("swing")));
+
+    @SuppressWarnings("unchecked")
+    private static final RowMapper<SignalView> SIGNAL = (rs, i) -> new SignalView(rs.getLong("id"), rs.getString("ticker"),
+            rs.getString("kind"), rs.getTimestamp("raised_at").toInstant(), rs.getString("summary"),
+            (Map<String, Double>) Json.fromJson(rs.getString("measures"), Map.class));
 
     private static Swing swing(String json) {
         return json == null ? null : Json.fromJson(json, Swing.class);

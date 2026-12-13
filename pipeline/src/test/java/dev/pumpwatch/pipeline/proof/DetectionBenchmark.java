@@ -33,7 +33,13 @@ import org.apache.kafka.streams.TopologyTestDriver;
 final class DetectionBenchmark {
     static final double FLAG_LEVEL = 60;
 
-    record Result(Episode episode, List<Score> scores, List<Flag> flags, List<Features> features) {
+    record Result(Episode episode, List<Score> scores, List<Flag> flags, List<Features> features,
+                  List<dev.pumpwatch.common.Signal> signals) {
+        /** True if a market signal of this kind fired on day 1. */
+        boolean signalled(String kind) {
+            return signals.stream().anyMatch(s -> s.kind().equals(kind));
+        }
+
         /** Highest score from the event start to the event end (whole of day 1 for kinds without an event). */
         double maxEventScore() {
             return scores.stream().filter(this::inEvent).mapToDouble(Score::score).max().orElse(0);
@@ -98,6 +104,7 @@ final class DetectionBenchmark {
         Map<String, List<Score>> scores = new HashMap<>();
         Map<String, List<Flag>> flags = new HashMap<>();
         Map<String, List<Features>> feats = new HashMap<>();
+        Map<String, List<dev.pumpwatch.common.Signal>> sigs = new HashMap<>();
         try (TopologyTestDriver d = new TopologyTestDriver(b.build(), cfg)) {
             var ser = Serdes.String().serializer();
             Map<String, org.apache.kafka.streams.TestInputTopic<String, String>> in = new HashMap<>();
@@ -112,10 +119,14 @@ final class DetectionBenchmark {
                     .forEach(f -> flags.computeIfAbsent(f.ticker(), k -> new ArrayList<>()).add(f));
             d.createOutputTopic(Topics.FEATURES, str, str).readValuesToList().stream().map(v -> Json.fromJson(v, Features.class))
                     .forEach(f -> feats.computeIfAbsent(f.ticker(), k -> new ArrayList<>()).add(f));
+            d.createOutputTopic(Topics.SIGNALS, str, str).readValuesToList().stream()
+                    .map(v -> Json.fromJson(v, dev.pumpwatch.common.Signal.class))
+                    .filter(g -> !g.eventTime().isBefore(MarketScenarios.DAY1) && g.eventTime().isBefore(close))
+                    .forEach(g -> sigs.computeIfAbsent(g.ticker(), k -> new ArrayList<>()).add(g));
         }
         return eps.stream().map(e -> new Result(e, scores.getOrDefault(e.ticker(), List.of()),
                 flags.getOrDefault(e.ticker(), List.of()).stream().filter(f -> !f.raisedAt().isBefore(MarketScenarios.DAY1)).toList(),
-                feats.getOrDefault(e.ticker(), List.of()))).toList();
+                feats.getOrDefault(e.ticker(), List.of()), sigs.getOrDefault(e.ticker(), List.of()))).toList();
     }
 
     private static Instant time(Ev e) {

@@ -41,7 +41,7 @@ services:
     command:
       - |
         set -e
-        for t in raw-posts ticks raw-news raw-filings ingest-dlq mentions features scores flags source-health flag-outcomes; do
+        for t in raw-posts ticks raw-news raw-filings ingest-dlq mentions features scores flags source-health flag-outcomes daily-bars options-activity signals; do
           /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --create --if-not-exists \
             --topic "$$t" --partitions "$${TOPIC_PARTITIONS}" --replication-factor 1
         done
