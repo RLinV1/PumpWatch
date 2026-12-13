@@ -205,8 +205,12 @@ public final class FeatureStage {
     static Features toFeatures(Windowed<String> w, int minutes, Agg a, Ctx ctx, double fallbackMentionsPerMinute) {
         Instant start = w.window().startTime(), end = w.window().endTime();
         Ctx.Baseline base = ctx.baseline(start.toEpochMilli());
-        // without a full hour of history the configured mention baseline stands in and the volume ratio is neutral
-        double mentionBase = base.known() ? base.mentionsPerMinute() : fallbackMentionsPerMinute;
+        // without a full hour of history the configured mention baseline stands in and the volume ratio is neutral.
+        // The same holds per input when the history has none of it (trades but no posts, or posts but no trades):
+        // a zero trailing rate is no baseline, and dividing by it turned the first post or trade into a huge ratio.
+        boolean mentionsKnown = base.known() && base.mentionsPerMinute() > 0;
+        boolean volumeKnown = base.known() && base.volumePerMinute() > 0;
+        double mentionBase = mentionsKnown ? base.mentionsPerMinute() : fallbackMentionsPerMinute;
         Map<String, Double> v = new HashMap<>();
         v.put("mentions", (double) a.mentions());
         v.put("distinctAuthors", (double) a.authors().size());
@@ -218,7 +222,7 @@ public final class FeatureStage {
         v.put("dollarVolume", a.dollarMicros() / 1e6);
         v.put("return", a.windowReturn());
         v.put("volatility", a.realisedVolatility());
-        v.put("volumeRatio", base.known() ? a.volume() / Math.max(1.0, base.volumePerMinute() * minutes) : 1.0);
+        v.put("volumeRatio", volumeKnown ? a.volume() / Math.max(1.0, base.volumePerMinute() * minutes) : 1.0);
         v.putAll(ctx.catalystFeatures(start.toEpochMilli(), end.toEpochMilli()));
         return new Features(SchemaVersions.FEATURES, end, Instant.now(), w.key(), start, end, minutes, v, null);
     }

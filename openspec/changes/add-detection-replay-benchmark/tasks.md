@@ -1,0 +1,8 @@
+# Tasks
+
+- [x] Scenario generator for pumps (fast, slow, social) and normal moves (news with and without feeds, meme rally, earnings gap, volatile large cap, thin prints, quiet)
+- [x] Opt-in replay test that runs scenarios through the topology and writes a CSV
+- [x] `pumpml replay-bench` with rule, anomaly, 30 minute and learned scorers
+- [x] Fix the zero mention and volume baselines in `FeatureStage`, with tests
+- [x] Results and limits in `docs/ml/detection-benchmark.md`
+- [ ] Replay labelled episodes with recorded real minute bars

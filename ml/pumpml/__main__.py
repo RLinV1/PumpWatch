@@ -1,4 +1,4 @@
-"""python -m pumpml train|evaluate|vol-baseline|vol-train|vol-evaluate   (add --synthetic to use the fixture data)"""
+"""python -m pumpml train|evaluate|vol-baseline|vol-train|vol-evaluate|replay-bench   (add --synthetic to use the fixture data)"""
 import argparse
 import json
 from pathlib import Path
@@ -44,7 +44,19 @@ def main(argv=None):
     e.add_argument("--model-dir", required=True)
     e.add_argument("--calm", nargs=2, metavar=("START", "END"), help="explicit calm dates (default: percentile rule)")
     e.add_argument("--stressed", nargs=2, metavar=("START", "END"), help="explicit stressed dates")
+    rb = sub.add_parser("replay-bench", help="score the pipeline replay CSV (DetectionBenchmarkTest) with every scorer")
+    rb.add_argument("--data", required=True, help="CSV written by DetectionBenchmarkTest (-Dbench.out=...)")
+    rb.add_argument("--out", help="write the full report here as JSON")
+    rb.add_argument("--no-learned", action="store_true", help="skip the learned models (rule tables only)")
     a = p.parse_args(argv)
+
+    if a.cmd == "replay-bench":
+        from . import replay_bench
+        r = replay_bench.run(a.data, Path(a.out) if a.out else None, learned=not a.no_learned)
+        print(r["data"])
+        print(f"rules-v1 Java/Python parity: {r['parity_rules_java_vs_python']:.3f}")
+        print(replay_bench.markdown(r))
+        return
 
     if a.cmd == "promo-train":
         from . import promo

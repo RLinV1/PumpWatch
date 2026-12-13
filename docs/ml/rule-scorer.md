@@ -42,8 +42,10 @@ and the `item.<code>` features.
 
 Each flag from `rules-v1` or `anomaly-v1` lists its fired rules in `evidence.rules`: one entry per term, from the row that counted, with the feature, the measured value, the threshold and the points. The points add up to the score before it is kept between 0 and 100. Other models leave the list empty.
 
-`mentionRatio` is mentions divided by a rolling per-ticker baseline once an hour of history exists, otherwise by a
-fixed one (`pipeline.baseline-mentions-per-minute` times the window minutes). `volumeRatio` is 1 until there is history.
+`mentionRatio` is mentions divided by a rolling per-ticker baseline once an hour of history with mentions exists,
+otherwise by a fixed one (`pipeline.baseline-mentions-per-minute` times the window minutes). `volumeRatio` is 1 until
+there is an hour of history with trades. A ticker that traded all week with no posts therefore compares its first post
+with the fixed baseline, not with a rate of zero.
 
 ## Anomaly table (`anomaly-v1`)
 

@@ -205,6 +205,30 @@ class FeatureStageTest {
     }
 
     @Test
+    void firstMentionAfterAQuietWeekUsesTheConfiguredBaselineNotZero() {
+        // an hour of trades but no mentions: the trailing mention rate is 0, so the configured baseline (2 a minute)
+        // stands in; dividing by the zero rate made one post read as a billion-times surge
+        tick(at(5, 0), "10.00", 600);
+        tick(at(125, 0), "10.00", 600);
+        mention(at(125, 1), "a");
+        close();
+        Features w = latest(drain(), 1, at(126, 0));
+        assertThat(w.values().get("mentionRatio")).isCloseTo(1.0 / (2.0 * 1), within(1e-9));
+    }
+
+    @Test
+    void mentionsWithoutTradeHistoryKeepTheVolumeRatioNeutral() {
+        // an hour of posts but no trades: the trailing volume rate is 0, so the ratio stays at 1 like a ticker with
+        // no history; dividing by the zero rate made the first trades read as a volume surge of their raw size
+        mention(at(5, 1), "a");
+        mention(at(125, 1), "b");
+        tick(at(125, 0), "10.00", 5000);
+        close();
+        Features w = latest(drain(), 1, at(126, 0));
+        assertThat(w.values().get("volumeRatio")).isEqualTo(1.0);
+    }
+
+    @Test
     void overnightGapDoesNotInflateVolumeRatio() {
         int day2 = 24 * 60;
         // steady 10 shares a minute from 10:00 to 14:00 on both days, with no ticks in between
