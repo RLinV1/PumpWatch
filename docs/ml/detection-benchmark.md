@@ -45,28 +45,29 @@ flag came before the peak; rules-v1 flags caught pumps a median 22 minutes befor
 ## Results (200 episodes, 238,842 windows, seed 1)
 
 The replay runs the shipped rules-v1, which scores each 5 minute window with its own market terms and with the 30
-minute view and keeps the higher score. Java and Python agree on every window: the rules-v1 score matches exactly,
-and the 30 minute view values match to the 6 digits the CSV keeps (parity 1.000 for both).
+and 60 minute views and keeps the highest score. Java and Python agree on every window: the rules-v1 score matches,
+and the 30 and 60 minute view values match to the 6 digits the CSV keeps (parity 1.000 for both).
 
 | Scorer | Level | Recall | False flags | Precision | PR-AUC | Median lead |
 | --- | --- | --- | --- | --- | --- | --- |
 | rules-v1, 5 min only (shipped before) | 60 | 0.50 | 0.24 | 0.48 | 0.52 | 22 min before peak |
 | anomaly-v1 (z-scores) | 60 | 0.85 | 0.35 | 0.51 | 0.46 | 28 min before |
-| rules-v1 on the 30 min view only | 60 | 0.80 | 0.29 | 0.55 | 0.51 | 23 min before |
-| **rules-v1, 5 + 30 min (shipped)** | 60 | **0.80** | 0.29 | **0.55** | 0.52 | 24 min before |
+| rules-v1, 5 + 30 min | 60 | 0.80 | 0.29 | 0.55 | 0.52 | 24 min before |
+| **rules-v1, 5 + 30 + 60 min (shipped)** | 60 | **0.95** | 0.29 | **0.59** | 0.53 | 26 min before |
 | LightGBM (5-fold by episode) | 5% false flags | 0.98 | 0.05 | 0.89 | 0.99 | 25 min before |
 | ExtraTrees (5-fold by episode) | 5% false flags | 0.97 | 0.05 | 0.89 | 0.99 | 21 min before |
 | Logistic regression | 5% false flags | 0.45 | 0.05 | 0.79 | 0.79 | 35 min before |
 
 By scenario, the 5 minute rules caught fast pumps 0.85, social pumps 0.65 and **slow pumps 0.00**. With the 30
-minute view: fast 1.00, social 1.00, slow 0.40. Both never flag news moves when the feeds are on, flag every meme
-rally, and flag news moves with the feeds off (0.65 for 5 minutes only, 1.00 with the 30 minute view).
+minute view: fast 1.00, social 1.00, slow 0.40; adding the 60 minute view raises slow pumps to 0.85. All three never
+flag news moves when the feeds are on, flag every meme rally, and flag news moves with the feeds off (0.65 for 5
+minutes only, 1.00 with the longer views).
 
 ## What this shows
 
 - **Slow pumps never flagged on 5 minute windows.** On market data alone the 5 minute window can
-  reach 40 without the price-jump term, below the flag level of 60. The 30 minute view, now
-  shipped, catches 40% of slow pumps and every fast and social pump.
+  reach 40 without the price-jump term, below the flag level of 60. The 30 and 60 minute
+  views, now shipped, catch 85% of slow pumps and every fast and social pump.
 - **Catalyst feeds matter more than any model.** Every scorer, learned ones included,
   flags most news moves when the news and filing feeds are off, because on price and
   volume alone they look like pumps. The SEC filings feed is now on by default; it starts
