@@ -1,4 +1,4 @@
-"""python -m pumpml train|evaluate|vol-baseline|vol-train|vol-evaluate|replay-bench   (add --synthetic to use the fixture data)"""
+"""python -m pumpml train|evaluate|vol-baseline|vol-train|vol-evaluate|replay-bench|bars-fetch|bars-bench|suspensions   (add --synthetic to use the fixture data)"""
 import argparse
 import json
 from pathlib import Path
@@ -48,7 +48,44 @@ def main(argv=None):
     rb.add_argument("--data", required=True, help="CSV written by DetectionBenchmarkTest (-Dbench.out=...)")
     rb.add_argument("--out", help="write the full report here as JSON")
     rb.add_argument("--no-learned", action="store_true", help="skip the learned models (rule tables only)")
+    bf = sub.add_parser("bars-fetch", help="download Alpaca minute bars around each labeled episode (your keys, your machine)")
+    bf.add_argument("--labels", help="episodes CSV (default data/labels/episodes.csv)")
+    bf.add_argument("--out", help="output folder (default ml/data/bars, gitignored)")
+    bf.add_argument("--class", dest="cls", action="append", help="only these label classes (repeatable)")
+    bb = sub.add_parser("bars-bench", help="score recorded minute bars with the rules-v1 market terms per label class")
+    bb.add_argument("--bars", help="bars CSV (default ml/data/bars/bars.csv)")
+    bb.add_argument("--labels", help="episodes CSV (default data/labels/episodes.csv)")
+    bb.add_argument("--out", help="write the full report here as JSON")
+    su = sub.add_parser("suspensions", help="SEC trading suspensions not yet in the label set, for review")
+    su.add_argument("--feed", help="RSS feed URL (default: the SEC trading suspensions feed)")
+    su.add_argument("--file", help="read a saved copy of the feed instead of downloading it")
+    su.add_argument("--labels", help="episodes CSV (default data/labels/episodes.csv)")
+    su.add_argument("--out", default="data/suspensions-to-review.csv", help="review CSV (default under ml/data, gitignored)")
     a = p.parse_args(argv)
+
+    if a.cmd == "suspensions":
+        from . import suspensions as S
+        xml = Path(a.file).read_bytes() if a.file else S.fetch(a.feed or S.FEED)
+        rows = S.mark_known(S.parse(xml), labels.load(Path(a.labels) if a.labels else None))
+        out = S.write(rows, Path(a.out))
+        new = [r for r in rows if r["in_labels"] == "no"]
+        print(f"{len(rows)} suspensions in the feed, {len(new)} not in the label set; review {out}")
+        return
+
+    if a.cmd in ("bars-fetch", "bars-bench"):
+        from . import bars
+        eps = labels.load(Path(a.labels) if a.labels else None)
+        if a.cmd == "bars-fetch":
+            eps = [e for e in eps if not a.cls or e["class"] in a.cls]
+            cov = bars.fetch(eps, Path(a.out) if a.out else bars.DEFAULT_OUT)
+            got = sum(1 for c in cov if c.get("bars"))
+            print(f"{got} of {len(cov)} episodes returned bars; details in coverage.json")
+            return
+        r = bars.bench(Path(a.bars) if a.bars else bars.DEFAULT_OUT / "bars.csv", eps)
+        if a.out:
+            Path(a.out).write_text(json.dumps(r, indent=1), encoding="utf-8")
+        print(bars.markdown(r))
+        return
 
     if a.cmd == "replay-bench":
         from . import replay_bench

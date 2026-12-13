@@ -4,6 +4,8 @@ pumpwatch:
       enabled: ${BLUESKY_ENABLED:false} # off until terms are verified (docs/data/sources.md)
       url: ${BLUESKY_JETSTREAM_URL:wss://jetstream2.us-east.bsky.network/subscribe}
       retain-text: ${BLUESKY_RETAIN_TEXT:false} # opt-in: keep raw post text on the record (default: derived fields only)
+      # optional: a local TF-IDF promo model.json (python -m pumpml promo --tfidf); blank = no promo score on posts
+      promo-model: ${BLUESKY_PROMO_MODEL:}
       # a watchlist ticker without a cashtag must appear with one of these (case-insensitive)
       finance-terms:
         - stock

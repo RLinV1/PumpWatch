@@ -78,7 +78,7 @@ final class DetectionBenchmark {
     private static List<Result> runBatch(List<Episode> eps, Scorer scorer) {
         List<String> tickers = eps.stream().map(Episode::ticker).toList();
         PipelineProperties props = new PipelineProperties(tickers, 5, 0.1, FLAG_LEVEL, Duration.ofMinutes(30), 10,
-                Duration.ofHours(1), "rules", Duration.ofMinutes(5), "", "", List.of(5), true);
+                Duration.ofHours(1), "rules", Duration.ofMinutes(5), "", "", List.of(5), true, false);
         StreamsBuilder b = new StreamsBuilder();
         PipelineApplication.build(b, props, scorer, List.of(5));
         Properties cfg = new Properties();
@@ -129,17 +129,24 @@ final class DetectionBenchmark {
     }
 
     static List<Episode> episodes(int perKind, long seed) {
-        return episodes(perKind, seed, java.util.EnumSet.allOf(Kind.class));
+        return episodes(perKind, seed, java.util.EnumSet.copyOf(java.util.Arrays.stream(Kind.values()).filter(k -> !k.stress).toList()));
     }
 
-    /** Seeds and tickers depend only on the position in the full kind cycle, so a subset replays the same tapes. */
+    /**
+     * Seeds and tickers depend only on the position in the kind cycle, so a subset replays the same tapes. The original
+     * ten kinds cycle first; the stress kinds follow in a cycle of their own, so adding them leaves the first tapes as
+     * they were.
+     */
     static List<Episode> episodes(int perKind, long seed, java.util.Set<Kind> kinds) {
         List<Episode> out = new ArrayList<>();
         int n = 0;
-        for (int i = 0; i < perKind; i++) {
-            for (Kind k : Kind.values()) {
-                n++;
-                if (kinds.contains(k)) out.add(MarketScenarios.generate(k, ticker(n - 1), seed * 1_000_003L + n));
+        for (boolean stress : new boolean[] {false, true}) {
+            List<Kind> cycle = java.util.Arrays.stream(Kind.values()).filter(k -> k.stress == stress).toList();
+            for (int i = 0; i < perKind; i++) {
+                for (Kind k : cycle) {
+                    n++;
+                    if (kinds.contains(k)) out.add(MarketScenarios.generate(k, ticker(n - 1), seed * 1_000_003L + n));
+                }
             }
         }
         return out;
@@ -157,7 +164,9 @@ final class DetectionBenchmark {
         return switch (k) {
             case PUMP_FAST, PUMP_SLOW, PUMP_SOCIAL -> "pump";
             case NEWS_MOVER, NEWS_MOVER_NO_FEED, EARNINGS_GAP -> "news";
-            case MEME_HYPE -> "hype";
+            case PUMP_PRESS -> "pump";
+            case NEWS_FADE -> "news";
+            case MEME_HYPE, MEME_MESSY -> "hype";
             default -> "control";
         };
     }

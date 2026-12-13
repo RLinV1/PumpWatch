@@ -41,6 +41,7 @@ public class PipelineApplication {
     Scorer scorer(PipelineProperties p) {
         Scorer pump = "anomaly".equals(p.scorer()) ? RuleScorer.anomaly() : OnnxScorer.orRules(p.modelDir());
         if (!p.longView() && pump instanceof RuleScorer && !"anomaly".equals(p.scorer())) pump = RuleScorer.shortOnly();
+        if (p.dumpShape() && pump instanceof RuleScorer rules && !"anomaly".equals(p.scorer())) pump = rules.withDumpShape();
         return VolatilityScorer.orBaseline(p.volModelDir()).on(pump);
     }
 
@@ -78,5 +79,6 @@ public class PipelineApplication {
         FeatureStage.build(b, p.baselineMentionsPerMinute(), windowMinutes, watchlist, registry);
         ScorerStage.build(b, scorer, p.scoringWindowMinutes(), p.staleAfter(), health);
         FlagStage.build(b, scorer, p.flagConfig(), registry);
+        dev.pumpwatch.pipeline.outcome.OutcomeStage.build(b);
     }
 }
