@@ -5,17 +5,33 @@ import dev.pumpwatch.connectors.core.SeenItems;
 import dev.pumpwatch.connectors.core.SourceRegistry;
 import java.net.http.HttpClient;
 import java.time.Clock;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Condition;
+import org.springframework.context.annotation.ConditionContext;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.type.AnnotatedTypeMetadata;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** Wires the connector only when {@code pumpwatch.sources.sec.enabled=true}. Needs the database. */
+/**
+ * Wires the connector when {@code pumpwatch.sources.sec.enabled} is true (the default) and
+ * {@code pumpwatch.sources.sec.user-agent} is set, since SEC asks every client to name a contact. Needs the database.
+ */
 @Configuration
-@ConditionalOnProperty(name = "pumpwatch.sources.sec.enabled", havingValue = "true")
+@Conditional(SecConfig.Ready.class)
 @EnableConfigurationProperties(SecProperties.class)
 class SecConfig {
+    static final class Ready implements Condition {
+        @Override
+        public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
+            var env = context.getEnvironment();
+            String ua = env.getProperty("pumpwatch.sources.sec.user-agent", "");
+            return "true".equalsIgnoreCase(env.getProperty("pumpwatch.sources.sec.enabled", "false").trim())
+                    && !ua.isBlank();
+        }
+    }
+
     @Bean(initMethod = "start", destroyMethod = "stop")
     SecConnector secConnector(SecProperties props, ConnectorPublishers publishers, SourceRegistry registry,
                               SeenItems seen, JdbcTemplate jdbc, Clock clock) {

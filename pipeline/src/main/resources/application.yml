@@ -20,6 +20,8 @@ spring:
 pipeline:
   watchlist: ${WATCHLIST:GME,AMC,SNDL}
   scoring-window-minutes: 5
+  # rules-v1 also scores the 30 minute view of each 5 minute window (catches slow climbs); false = 5 minutes only
+  long-view: true
   baseline-mentions-per-minute: 1.0
   flag-level: 60
   cooldown: PT30M

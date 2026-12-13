@@ -36,6 +36,7 @@ LEARNED = ["return", "volume", "volumeRatio", "volatility", "filings24h", "newsO
            "z.return", "z.volume", "z.volumeRatio", "z.volatility", "z.mentionRatio",
            "return30", "volumeRatio30"]
 LEVEL = 60.0
+JAVA_30M = ["return30", "volumeRatio30", "volume30"]
 
 
 def table_score(df: pd.DataFrame, rules) -> np.ndarray:
@@ -51,6 +52,8 @@ def table_score(df: pd.DataFrame, rules) -> np.ndarray:
 def load(path) -> pd.DataFrame:
     df = pd.read_csv(path, parse_dates=["window_end", "peak_time", "event_start", "event_end"])
     df = df.sort_values(["episode_id", "window_end"]).reset_index(drop=True)
+    # newer replays carry the pipeline's own 30 minute view; keep it apart to check it against add_30m
+    df = df.rename(columns={c: f"java_{c}" for c in JAVA_30M if c in df})
     return add_30m(df)
 
 
@@ -164,15 +167,24 @@ def run(path, out: Path | None = None, learned: bool = True) -> dict:
     df = load(path)
     java = df["java_score"].to_numpy()
     py = table_score(df, RULES)
+    both = np.maximum(py, rules_30m(df))
+    long_view = "java_return30" in df
+    # replays made before the 30 minute view scored the 5 minute window alone
+    expected = both if long_view else py
     ok = ~np.isnan(java)
     report = {
         "data": f"SYNTHETIC replay: {df['episode_id'].nunique()} episodes, {len(df)} windows (MarketScenarios.java)",
-        "parity_rules_java_vs_python": float(np.mean(np.abs(java[ok] - py[ok]) < 1e-6)),
+        "parity_rules_java_vs_python": float(np.mean(np.abs(java[ok] - expected[ok]) < 1e-6)),
         "scorers": {},
     }
-    scorers = {"rules-v1 (5 min, shipped)": py, "anomaly-v1 (z-scores)": table_score(df, ANOMALY_RULES),
-               "rules-v1 on the 30 min window": rules_30m(df),
-               "max(rules-v1 5 min, 30 min)": np.maximum(py, rules_30m(df))}
+    if long_view:
+        same = np.ones(len(df), dtype=bool)
+        for c in JAVA_30M:
+            same &= np.isclose(df[f"java_{c}"].to_numpy(), df[c].to_numpy(), rtol=1e-9, atol=1e-9)
+        report["parity_30m_view_java_vs_python"] = float(same.mean())
+    scorers = {"rules-v1, 5 min only": py, "anomaly-v1 (z-scores)": table_score(df, ANOMALY_RULES),
+               "rules-v1 on the 30 min view only": rules_30m(df),
+               "rules-v1, 5 + 30 min (shipped)": both}
     if learned:
         for name, make in models().items():
             scorers[f"learned: {name} (5-fold, by episode)"] = _learned(df, make)

@@ -35,8 +35,10 @@ pumpwatch:
     # requests-per-minute: set BELOW the source's published limit, never at it.
     sec:
       requests-per-minute: 300  # SEC publishes 10 req/s (600/min)
-      enabled: ${SEC_ENABLED:false} # off until terms verified (docs/data/sources.md)
-      requires-user-agent: true # when enabled, startup fails if SEC_USER_AGENT is empty
+      # on by default: 8-K filings are the catalyst feed that keeps news-driven moves from being flagged.
+      # It starts once SEC_USER_AGENT names a contact; without one it stays off with a warning.
+      enabled: ${SEC_ENABLED:true}
+      requires-user-agent: true
       user-agent: ${SEC_USER_AGENT:}
 
 management:

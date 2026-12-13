@@ -22,7 +22,9 @@ public record PipelineProperties(
         /** Directory of a vol-train model (median.onnx, upper.onnx, model.json, reference.json); empty means the HAR-RV baseline. */
         @DefaultValue("") String volModelDir,
         /** Feature windows to build. Only scoring-window-minutes is read downstream; each extra window costs state and CPU. */
-        @DefaultValue("5") List<Integer> windowMinutes) {
+        @DefaultValue("5") List<Integer> windowMinutes,
+        /** rules-v1 also scores the 5 minute window's 30 minute view and keeps the higher score; false = 5 minutes only. */
+        @DefaultValue("true") boolean longView) {
 
     public FlagConfig flagConfig() {
         return new FlagConfig(scoringWindowMinutes, flagLevel, cooldown, reflagMargin, catalystLookback);
