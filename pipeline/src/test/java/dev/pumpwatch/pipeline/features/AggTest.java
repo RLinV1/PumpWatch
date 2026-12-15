@@ -33,4 +33,36 @@ class AggTest {
         assertThat(a.promoShare()).isZero();
         assertThat(a.campaignShare()).isZero();
     }
+
+    @Test
+    void closingAPaneCountsMillisecondsWithSeveralPrints() {
+        // ms 1000 has three prints, ms 2000 two, ms 3000 one: two bursts
+        Agg a = Agg.EMPTY.merge(Agg.trade(1000, 10.0, 100)).merge(Agg.trade(1000, 10.1, 100))
+                .merge(Agg.trade(1000, 10.2, 100)).merge(Agg.trade(2000, 10.2, 50)).merge(Agg.trade(2000, 10.3, 50))
+                .merge(Agg.trade(3000, 10.3, 10));
+        assertThat(a.bursts()).isZero();
+        Agg closed = a.closePane();
+        assertThat(closed.bursts()).isEqualTo(2);
+        assertThat(closed.prints()).isEmpty();
+        assertThat(closed.trades()).isEqualTo(6);
+        // a window that merges closed panes adds their counts
+        assertThat(Agg.EMPTY.merge(closed).merge(closed).bursts()).isEqualTo(4);
+    }
+
+    @Test
+    void burstCountDoesNotDependOnArrivalOrder() {
+        Agg a = Agg.EMPTY.merge(Agg.trade(5, 1, 1)).merge(Agg.trade(6, 1, 1)).merge(Agg.trade(5, 1, 1));
+        Agg b = Agg.EMPTY.merge(Agg.trade(6, 1, 1)).merge(Agg.trade(5, 1, 1).merge(Agg.trade(5, 1, 1)));
+        assertThat(a.closePane().bursts()).isEqualTo(1).isEqualTo(b.closePane().bursts());
+    }
+
+    @Test
+    void storedWindowsWithoutBurstFieldsStillRead() {
+        String old = "{\"mentions\":0,\"authors\":[],\"newAccounts\":0,\"hashes\":[],\"trades\":3,\"volume\":9,"
+                + "\"dollarMicros\":0,\"secs\":{},\"ms\":5,\"cats\":[]}";
+        Agg a = dev.pumpwatch.common.Json.fromJson(old, Agg.class);
+        assertThat(a.bursts()).isZero();
+        assertThat(a.prints()).isEmpty();
+        assertThat(a.closePane().bursts()).isZero();
+    }
 }

@@ -238,6 +238,15 @@ support replacing rules-v1 with LightGBM; it points to a buy-burst input as the 
 says nothing about stock pumps that come with press releases. Details, the dataset survey and the negative results are
 in [public-datasets.md](public-datasets.md).
 
+## Buy bursts (follow-up)
+
+The pipeline now counts trade bursts (milliseconds with two or more prints) and compares each window with the hour
+before. An opt-in rule, `pipeline.buy-bursts`, adds up to 20 points while the price is up. It is off by default
+because it is untested on stocks: the synthetic replay cannot exercise it (one print per 15 second slot, so zero bursts
+in all 47,666 windows of a check replay, and identical results with it on and off), and stock trades need your Alpaca
+keys. `pumpml trades-fetch` and `trades-bench` run the test on your machine; how to run them and how to read the
+result is in [buy-bursts.md](buy-bursts.md).
+
 ## Limits
 
 - **Synthetic data.** The scenarios are scripted, so the numbers show how the scorers behave on those shapes, not how
@@ -269,6 +278,8 @@ in [public-datasets.md](public-datasets.md).
 3. Try the promo feature: `python -m pumpml promo-train --data <chat_data folder> --tfidf`, then set
    `BLUESKY_PROMO_MODEL` to the model.json it writes.
 4. Once the label set has 20 real episodes per class, compare LightGBM with rules-v1 on them before shipping it.
+5. Test the buy-burst input on real trades: `python -m pumpml trades-fetch` then
+   `python -m pumpml trades-bench --out data/trades/report.json` (see [buy-bursts.md](buy-bursts.md)).
 
 ## Reproduce
 

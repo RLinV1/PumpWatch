@@ -21,3 +21,5 @@ RULES = [
     ("catalystPrecededMove", 1, -15),
     ("organicCrowd", 5, -65),
 ]
+# Opt-in buy-burst rows (pipeline.buy-bursts, RuleScorer.BURST_TERMS): scored only while the 5 minute return is above 0.
+BURST_RULES = [("burstRatio", 5, 10), ("burstRatio", 20, 20)]

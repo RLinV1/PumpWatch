@@ -146,6 +146,21 @@ The catalyst rows are the same as above.
 Overlapping hopping windows are not independent samples, so the history understates the true spread and z-scores run
 high; that is why the z thresholds are 3 and 5 rather than the textbook values.
 
+## Buy bursts (opt-in, `pipeline.buy-bursts`)
+
+Off by default. When on, every table above (the window's own and the 30 and 60 minute ones) also scores these rows,
+but only while the 5 minute window's `return` is above 0. `bursts` counts the milliseconds in the window with at least
+two trade prints, which is what one marketable order looks like when it fills at several prices or venues at once.
+`burstRatio` compares that count with the mean per window over the hour before (at least one burst per window, and 1
+until half of that hour's windows exist; see `LongView`). On public crypto pumps the rush-order count did most of the
+detecting (docs/ml/public-datasets.md). On stocks, trading firms' sweeps look the same, so it is untested there; run
+`pumpml trades-bench` on your machine before turning it on.
+
+| Term | Group | Feature | At least | Points |
+| --- | --- | --- | --- | --- |
+| buy bursts | market | `burstRatio` | 5 | 10 |
+| buy bursts | market | `burstRatio` | 20 | 20 |
+
 ## Contributors (occlusion)
 
 Contributors on a flag come from feature-group occlusion, the same for either scorer and for any later model: the

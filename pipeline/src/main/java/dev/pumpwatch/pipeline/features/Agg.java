@@ -20,16 +20,21 @@ import java.util.TreeMap;
  * @param promoPosts       of those, the ones scored as promotional
  * @param campaignMentions mentions by an author who pushed at least {@link #CAMPAIGN_TICKERS} other tickers in the
  *                         24 hours before
+ * @param prints  trade prints per millisecond (key = epoch ms); only inside a pane, {@link #closePane()} empties it
+ * @param bursts  milliseconds with at least {@link #BURST_PRINTS} prints (one marketable order filling at several
+ *                prices or venues at once, the "rush orders" of crypto pump studies), counted when a pane closes
  */
 public record Agg(long mentions, Set<String> authors, long newAccounts, List<Long> hashes, long trades, long volume,
                   long dollarMicros, Map<Long, Pt> secs, long ms, List<Cat> cats, long scoredPosts, long promoPosts,
-                  long campaignMentions) {
+                  long campaignMentions, Map<Long, Integer> prints, long bursts) {
+    /** Prints in one millisecond that make it a burst. */
+    public static final int BURST_PRINTS = 2;
     /** An author who pushed this many other tickers in the last 24 hours counts as running a campaign. */
     public static final int CAMPAIGN_TICKERS = 2;
     /** shortcut: duplicate detection keeps the smallest 2000 hashes per window, to bound state and the O(n^2) pass. */
     public static final int MAX_HASHES = 2000;
     public static final Agg EMPTY =
-            new Agg(0, Set.of(), 0, List.of(), 0, 0, 0, Map.of(), Long.MIN_VALUE, List.of(), 0, 0, 0);
+            new Agg(0, Set.of(), 0, List.of(), 0, 0, 0, Map.of(), Long.MIN_VALUE, List.of(), 0, 0, 0, Map.of(), 0);
 
     /** Last trade seen inside one second. */
     public record Pt(long ms, double price) {}
@@ -39,6 +44,7 @@ public record Agg(long mentions, Set<String> authors, long newAccounts, List<Lon
         hashes = hashes == null ? List.of() : hashes;
         secs = secs == null ? Map.of() : secs;
         cats = cats == null ? List.of() : cats;
+        prints = prints == null ? Map.of() : prints;
     }
 
     public static Agg mention(long ms, String author, boolean newAccount, long hash) {
@@ -50,16 +56,16 @@ public record Agg(long mentions, Set<String> authors, long newAccounts, List<Lon
                               int otherTickers) {
         return new Agg(1, Set.of(author), newAccount ? 1 : 0, List.of(hash), 0, 0, 0, Map.of(), ms, List.of(),
                 promotional == null ? 0 : 1, Boolean.TRUE.equals(promotional) ? 1 : 0,
-                otherTickers >= CAMPAIGN_TICKERS ? 1 : 0);
+                otherTickers >= CAMPAIGN_TICKERS ? 1 : 0, Map.of(), 0);
     }
 
     public static Agg trade(long ms, double price, long size) {
         return new Agg(0, Set.of(), 0, List.of(), 1, size, Math.round(price * size * 1e6), Map.of(Math.floorDiv(ms, 1000), new Pt(ms, price)),
-                ms, List.of(), 0, 0, 0);
+                ms, List.of(), 0, 0, 0, Map.of(ms, 1), 0);
     }
 
     public static Agg catalyst(Cat c) {
-        return new Agg(0, Set.of(), 0, List.of(), 0, 0, 0, Map.of(), c.ms(), List.of(c), 0, 0, 0);
+        return new Agg(0, Set.of(), 0, List.of(), 0, 0, 0, Map.of(), c.ms(), List.of(c), 0, 0, 0, Map.of(), 0);
     }
 
     /** Folds a delta into a window total. Catalysts are ignored here; they live in {@link Ctx}. */
@@ -71,9 +77,23 @@ public record Agg(long mentions, Set<String> authors, long newAccounts, List<Lon
         h = h.stream().sorted().limit(MAX_HASHES).toList();
         Map<Long, Pt> s = new TreeMap<>(secs);
         o.secs.forEach((k, p) -> s.merge(k, p, (x, y) -> y.ms() > x.ms() || (y.ms() == x.ms() && y.price() > x.price()) ? y : x));
+        Map<Long, Integer> p = prints.isEmpty() && o.prints.isEmpty() ? Map.of() : new TreeMap<>(prints);
+        o.prints.forEach((k, n) -> p.merge(k, n, Integer::sum));
         return new Agg(mentions + o.mentions, a, newAccounts + o.newAccounts, h, trades + o.trades, volume + o.volume,
                 dollarMicros + o.dollarMicros, s, Math.max(ms, o.ms), List.of(), scoredPosts + o.scoredPosts,
-                promoPosts + o.promoPosts, campaignMentions + o.campaignMentions);
+                promoPosts + o.promoPosts, campaignMentions + o.campaignMentions, p, bursts + o.bursts);
+    }
+
+    /**
+     * Counts the pane's burst milliseconds into {@link #bursts} and drops the per-millisecond map, so windows carry a
+     * count, not every print. All prints of one millisecond fall in the same pane, so the count does not depend on
+     * how panes are cut.
+     */
+    public Agg closePane() {
+        if (prints.isEmpty()) return this;
+        long n = prints.values().stream().filter(c -> c >= BURST_PRINTS).count();
+        return new Agg(mentions, authors, newAccounts, hashes, trades, volume, dollarMicros, secs, ms, cats, scoredPosts,
+                promoPosts, campaignMentions, Map.of(), bursts + n);
     }
 
     private TreeMap<Long, Pt> sorted() {

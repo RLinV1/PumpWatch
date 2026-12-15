@@ -25,6 +25,9 @@ pipeline:
   # rules-v1 drops the news and filing deductions once the last hour ran up 20% and gave half back; catches pumps
   # that bring a press release, after the peak, but also flags news moves that fade (docs/ml/rule-scorer.md)
   dump-shape: false
+  # rules-v1 adds up to 20 points when a window has 5x or 20x the trade bursts (milliseconds with 2+ prints) of the
+  # hour before while the price is up; untested on stocks, so off until trades-bench says otherwise (docs/ml/buy-bursts.md)
+  buy-bursts: false
   # market signals beside the pump flags: hype, unusual volume, block trades, run-ups and unusual options
   # (docs/ml/market-signals.md). Thresholds default as in SignalConfig; override any of them here.
   signals:

@@ -122,6 +122,7 @@ public final class FeatureStage {
                                 .withKeySerde(Serdes.String()).withValueSerde(AGG))
                 .suppress(Suppressed.untilWindowCloses(Suppressed.BufferConfig.unbounded()).withName("final-pane"))
                 .toStream((w, agg) -> w.key())
+                .mapValues(Agg::closePane)
                 .repartition(Repartitioned.<String, Agg>with(Serdes.String(), AGG).withName("panes"));
         panes.process(BarBuilder::new, BARS_STORE);
         for (int minutes : windowMinutes) {
@@ -242,6 +243,7 @@ public final class FeatureStage {
         v.put("dollarVolume", a.dollarMicros() / 1e6);
         v.put("return", a.windowReturn());
         v.put("volatility", a.realisedVolatility());
+        v.put("bursts", (double) a.bursts());
         v.put("volumeRatio", volumeKnown ? a.volume() / Math.max(1.0, base.volumePerMinute() * minutes) : 1.0);
         v.putAll(ctx.catalystFeatures(start.toEpochMilli(), end.toEpochMilli()));
         return new Features(SchemaVersions.FEATURES, end, Instant.now(), w.key(), start, end, minutes, v, null);

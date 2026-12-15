@@ -26,7 +26,9 @@ public record PipelineProperties(
         /** rules-v1 also scores the 5 minute window's 30 minute view and keeps the higher score; false = 5 minutes only. */
         @DefaultValue("true") boolean longView,
         /** rules-v1 stops counting news and filings once the last hour ran up and gave most of it back; off by default. */
-        @DefaultValue("false") boolean dumpShape) {
+        @DefaultValue("false") boolean dumpShape,
+        /** rules-v1 adds points for bursts of multi-print milliseconds while the price is up; off by default, untested on stocks. */
+        @DefaultValue("false") boolean buyBursts) {
 
     public FlagConfig flagConfig() {
         return new FlagConfig(scoringWindowMinutes, flagLevel, cooldown, reflagMargin, catalystLookback);

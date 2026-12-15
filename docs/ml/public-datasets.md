@@ -124,10 +124,10 @@ The leak adds little at 25 seconds and about 4 F1 points at 5 seconds. The publi
 - **Time of day is a trap for stocks.** LightGBM with time of day did best because these pumps start on the hour by
   design. Stock pumps have no announced start, so that input would not carry over.
 - **Candidate input: buy bursts.** The rush-order count did most of the work. PumpWatch already reads Alpaca trades in
-  15 second panes, so a "many trades in the same second at rising prices" input is possible. On stocks, sweeps by
-  trading firms also look like that, so it needs checking on real stock trades before any rule uses it. It was not
-  added to the pipeline.
-- **No pipeline or scorer change in this PR.** It adds the benchmark, the download step, tests and this write-up.
+  15 second panes, so a "many prints in the same millisecond at rising prices" input is possible. On stocks, sweeps by
+  trading firms also look like that, so it needs checking on real stock trades before it is turned on. It is now in
+  the pipeline as an opt-in input, off by default, with a command to test it on your machine; see
+  [buy-bursts.md](buy-bursts.md).
 
 ## Negative results to keep
 
@@ -149,8 +149,8 @@ The leak adds little at 25 seconds and about 4 F1 points at 5 seconds. The publi
 ## Next steps (on your computer)
 
 1. Run `python -m pumpml bars-fetch` and `bars-bench` on the stock label set, as listed in pump-detection-findings.md.
-2. To test buy bursts on stocks, record a few days of Alpaca trades for labeled pump and news-mover tickers and count
-   same-second trade bursts before and during the move.
+2. To test buy bursts on stocks: `python -m pumpml trades-fetch` then `trades-bench`, as in
+   [buy-bursts.md](buy-bursts.md).
 3. With Binance reachable, the authors' `downloader.py` rebuilds the raw trades, which would let rules-v1's own market
    terms run on these pumps.
 
