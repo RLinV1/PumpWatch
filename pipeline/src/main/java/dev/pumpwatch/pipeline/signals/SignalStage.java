@@ -10,6 +10,7 @@ import dev.pumpwatch.common.Topics;
 import dev.pumpwatch.common.Validator;
 import dev.pumpwatch.pipeline.EventTime;
 import dev.pumpwatch.pipeline.features.LongView;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -33,6 +34,9 @@ import org.slf4j.LoggerFactory;
  * and a month; from option chain summaries, unusual options activity. All inputs are keyed by ticker, so one processor
  * per ticker sees them in event-time order.
  *
+ * <p>The state is small (at most 40 days and one hour per ticker), so it lives in an in-memory store backed by a
+ * changelog.
+ *
  * <p>Without the daily-bars source, past closes and day sizes are built from the trades this stage saw, so week and
  * month run-ups start working after 5 and 21 sessions of running.
  */
@@ -49,7 +53,7 @@ public final class SignalStage {
         if (!c.enabled()) return;
         Consumed<String, String> consumed =
                 Consumed.with(Serdes.String(), Serdes.String()).withTimestampExtractor(new EventTime());
-        b.addStateStore(Stores.keyValueStoreBuilder(Stores.persistentKeyValueStore(STORE), Serdes.String(), Serdes.String())
+        b.addStateStore(Stores.keyValueStoreBuilder(Stores.inMemoryKeyValueStore(STORE), Serdes.String(), Serdes.String())
                 .withLoggingEnabled(Map.of()));
         KStream<String, Event> features = read(b, consumed, Topics.FEATURES, Features.class, Validator::validate,
                 f -> f.windowMinutes() == LongView.WINDOW_MINUTES ? new Event(f, null, null, null) : null);
@@ -86,6 +90,8 @@ public final class SignalStage {
         private final SignalConfig c;
         private FixedKeyProcessorContext<String, List<Signal>> ctx;
         private KeyValueStore<String, String> store;
+        /** Parsed state per ticker, so a trade costs one write and no parse; the store stays the source on restart. */
+        private final Map<String, SignalRules.State> cache = new HashMap<>();
 
         Watch(SignalConfig c) {
             this.c = c;
@@ -99,15 +105,20 @@ public final class SignalStage {
 
         @Override
         public void process(FixedKeyRecord<String, Event> r) {
-            String saved = store.get(r.key());
-            var s = saved == null ? SignalRules.State.EMPTY : Json.fromJson(saved, SignalRules.State.class);
+            var s = cache.computeIfAbsent(r.key(), k -> {
+                String saved = store.get(k);
+                return saved == null ? SignalRules.State.EMPTY : Json.fromJson(saved, SignalRules.State.class);
+            });
             Event e = r.value();
             SignalRules.Step step;
             if (e.features() != null) step = SignalRules.onFeatures(c, s, e.features());
             else if (e.tick() != null) step = SignalRules.onTick(c, s, e.tick());
             else if (e.bar() != null) step = SignalRules.onBar(s, e.bar());
             else step = SignalRules.onOptions(c, s, e.options());
-            store.put(r.key(), Json.toJson(step.state()));
+            if (!step.state().equals(s)) {
+                cache.put(r.key(), step.state());
+                store.put(r.key(), Json.toJson(step.state()));
+            }
             if (!step.signals().isEmpty()) ctx.forward(r.withValue(step.signals()));
         }
     }
