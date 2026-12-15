@@ -47,6 +47,7 @@ RULES_BEFORE = [r for r in RULES_FIRST_CROWD if r[0] != "organicCrowd"]
 CROWD_PARTS, FIRST_CROWD_MAX_SUSPECT_SHARE = 12, 0.1  # LongView
 DUMP_RUN_UP, DUMP_GIVE_BACK = 0.2, 0.5  # RuleScorer
 NEWS_TERMS = {"newsOutlets6h", "filings24h", "catalystPrecededMove"}
+STALE_NEWS_MINUTES = 20  # RuleScorer: a view that began this long after the latest story drops the news rows
 
 
 def dumped(df: pd.DataFrame) -> np.ndarray:
@@ -56,12 +57,22 @@ def dumped(df: pd.DataFrame) -> np.ndarray:
     return ((df["runUp60"].fillna(0) >= DUMP_RUN_UP) & (df["giveBack60"].fillna(0) >= DUMP_GIVE_BACK)).to_numpy()
 
 
-def table_score(df: pd.DataFrame, rules, dump: bool = False) -> np.ndarray:
+def stale_news(df: pd.DataFrame, minutes: int) -> np.ndarray:
+    """RuleScorer.staleNews: the latest story landed at least 20 minutes before a span of this many minutes began."""
+    if "minutesSinceCatalyst" not in df:
+        return np.zeros(len(df), dtype=bool)
+    return (df["minutesSinceCatalyst"].fillna(0) >= minutes + STALE_NEWS_MINUTES).to_numpy()
+
+
+def table_score(df: pd.DataFrame, rules, dump: bool = False, stale: int | None = None) -> np.ndarray:
     """Threshold table: per feature the last matching row counts; the sum is kept between 0 and 100 (RuleScorer).
     With {@code dump} (pipeline.dump-shape, off by default), the news and filing rows do not count on windows with a
-    pump-and-dump shape."""
+    pump-and-dump shape. With {@code stale} set to the table's span in minutes (pipeline.stale-news, off by default),
+    they do not count once that span began 20 minutes or more after the latest story."""
     pts = {}
     off = dumped(df) if dump else np.zeros(len(df), dtype=bool)
+    if stale is not None:
+        off = off | stale_news(df, stale)
     for feat, at_least, p in rules:
         if feat in df:
             v = df[feat].fillna(-np.inf if feat.startswith("z.") else 0.0)
@@ -129,18 +140,18 @@ def price_path(ret: pd.Series, index: pd.DatetimeIndex, parts: int = 12) -> dict
     return {"runUp60": np.expm1(hi - lo), "giveBack60": give}
 
 
-def rules_view(df: pd.DataFrame, minutes: int, rules=RULES, dump: bool = False) -> np.ndarray:
+def rules_view(df: pd.DataFrame, minutes: int, rules=RULES, dump: bool = False, stale: bool = False) -> np.ndarray:
     """rules-v1 with the market terms read from the 30 or 60 minute view."""
     d = df.drop(columns=["return", "volumeRatio", "volume"]).rename(
         columns={f"return{minutes}": "return", f"volumeRatio{minutes}": "volumeRatio", f"volume{minutes}": "volume"})
-    return table_score(d, rules, dump)
+    return table_score(d, rules, dump, minutes if stale else None)
 
 
-def rules_shipped(df: pd.DataFrame, rules=RULES, dump: bool = False) -> np.ndarray:
+def rules_shipped(df: pd.DataFrame, rules=RULES, dump: bool = False, stale: bool = False) -> np.ndarray:
     """RuleScorer: the highest of the 5 minute score and each longer view's score."""
-    s = table_score(df, rules, dump)
+    s = table_score(df, rules, dump, 5 if stale else None)
     for minutes in VIEWS:
-        s = np.maximum(s, rules_view(df, minutes, rules, dump))
+        s = np.maximum(s, rules_view(df, minutes, rules, dump, stale))
     return s
 
 
@@ -238,14 +249,19 @@ def run(path, out: Path | None = None, learned: bool = True) -> dict:
     first_crowd = rules_first_crowd(df)
     shipped = rules_shipped(df)
     dump_shape = rules_shipped(df, dump=True)
+    stale = rules_shipped(df, stale=True)
     # replays made before the longer views scored the 5 minute window alone; the first long-view replays had 30 only,
     # replays before the organic crowd row had no organicCrowd column, and those before the dump rule no runUp60
-    replay_dump = None
+    replay_dump = replay_stale = None
     if "java_runUp60" in df:
-        # the replay ran with pipeline.dump-shape off (the default) or on (-Dbench.dumpShape=true); compare with the one it ran
+        # the replay ran with pipeline.dump-shape and pipeline.stale-news off (the default) or on
+        # (-Dbench.dumpShape=true, -Dbench.staleNews=true); compare with the one it ran
         okj = ~np.isnan(java)
-        replay_dump = bool(np.mean(np.abs(java[okj] - dump_shape[okj]) < 1e-6) > np.mean(np.abs(java[okj] - shipped[okj]) < 1e-6))
-        expected = dump_shape if replay_dump else shipped
+        options = {(False, False): shipped, (True, False): dump_shape, (False, True): stale,
+                   (True, True): rules_shipped(df, dump=True, stale=True)}
+        match = {k: np.mean(np.abs(java[okj] - v[okj]) < 1e-6) for k, v in options.items()}
+        replay_dump, replay_stale = max(match, key=lambda k: (match[k], not any(k)))
+        expected = options[(replay_dump, replay_stale)]
     elif "java_organicCrowd" in df:
         expected = first_crowd
     elif "java_return60" in df:
@@ -262,7 +278,8 @@ def run(path, out: Path | None = None, learned: bool = True) -> dict:
         "scorers": {},
     }
     if replay_dump is not None:
-        report["replay_dump_shape"] = replay_dump
+        report["replay_dump_shape"] = bool(replay_dump)
+        report["replay_stale_news"] = bool(replay_stale)
     if long_view:
         same = np.ones(len(df), dtype=bool)
         for c in [c for c in JAVA_VIEWS if f"java_{c}" in df]:
@@ -275,7 +292,8 @@ def run(path, out: Path | None = None, learned: bool = True) -> dict:
                "rules-v1, 5 + 30 + 60 min": s60,
                "rules-v1, 5 + 30 + 60 min + organic crowd, first try": first_crowd,
                "rules-v1, + crowd by count, stricter promo shares (shipped)": shipped,
-               "rules-v1 shipped + pump-and-dump shape (pipeline.dump-shape, opt-in)": dump_shape}
+               "rules-v1 shipped + pump-and-dump shape (pipeline.dump-shape, opt-in)": dump_shape,
+               "rules-v1 shipped + stale news (pipeline.stale-news, opt-in)": stale}
     if learned:
         for name, make in models().items():
             scorers[f"learned: {name} (5-fold, by episode)"] = _learned(df, make)

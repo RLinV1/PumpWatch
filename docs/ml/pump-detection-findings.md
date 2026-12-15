@@ -195,7 +195,8 @@ mvn -B -q -pl pipeline -am test -Dtest=DetectionBenchmarkTest -Dsurefire.failIfN
   -Dbench.out=$PWD/held-s2.csv -Dbench.stress=true -Dbench.perKind=20 -Dbench.seed=2 "-DargLine=-Xmx11g"
 # harder stress cases
   ... -Dbench.seed=4 -Dbench.memeMess=0.3,0.6 -Dbench.pressGiveBack=0.4,0.8 -Dbench.newsGiveBack=0.3,0.8
-# replay with the pump-and-dump shape on: add -Dbench.dumpShape=true
+# replay with the pump-and-dump shape on: add -Dbench.dumpShape=true; with stale news on: -Dbench.staleNews=true
+# longer news moves: -Dbench.newsRamp=2,60
 cd ml && python -m pumpml replay-bench --data ../held-s2.csv --out held-s2.json
 ```
 
@@ -227,6 +228,69 @@ fresh seeds 2 to 4, hype fired on 58 of 60 meme rallies and on none of the other
 run-ups fire on nearly every big move, pumps and news alike. Details, thresholds and limits are in
 [market-signals.md](market-signals.md).
 
+## Public data check (follow-up)
+
+The only public labeled pump data with real prices that the cloud machine could reach was a set of 317 Telegram crypto
+pumps on Binance (La Morgia et al. 2020, MIT). Trained on 2018 and 2019 and scored on 124 pumps from 2020 and 2021, a
+price + volume rule caught 113 within a minute of the start at about 0.4 false alarm episodes per coin-day, and a
+random forest or LightGBM caught 120 (+5.6 points, 95% interval 0.8 to 11.3). Adding rush orders (many buys in the same
+instant) to the rule caught 117, and no learned model beat that rule by more than noise. So the real-data check does not
+support replacing rules-v1 with LightGBM; it points to a buy-burst input as the thing to test on real stock trades. It
+says nothing about stock pumps that come with press releases. Details, the dataset survey and the negative results are
+in [public-datasets.md](public-datasets.md).
+
+## Buy bursts (follow-up)
+
+The pipeline now counts trade bursts (milliseconds with two or more prints) and compares each window with the hour
+before. An opt-in rule, `pipeline.buy-bursts`, adds up to 20 points while the price is up. It is off by default
+because it is untested on stocks: the synthetic replay cannot exercise it (one print per 15 second slot, so zero bursts
+in all 47,666 windows of a check replay, and identical results with it on and off), and stock trades need your Alpaca
+keys. `pumpml trades-fetch` and `trades-bench` run the test on your machine; how to run them and how to read the
+result is in [buy-bursts.md](buy-bursts.md).
+
+## Stale news and a faster feature stage (follow-up)
+
+Two changes, both measured on data reachable from the cloud machine.
+
+**Stale news (opt-in, `pipeline.stale-news`).** Pumps with their own press release were the weakest scenario: the news
+rows take 35 points off for the whole day, so a pump that climbs 20 minutes after its wire story stays under the
+level. With the setting on, a 5, 30 or 60 minute view that began 20 or more minutes after the latest story stops
+counting the news rows (docs/ml/rule-scorer.md). The 20 minutes was picked on seed 1 from 10, 15, 20, 30 and 45, then
+scored once on seeds 5 and 6 (default settings) and seed 7 (harder: messier meme rallies, smaller dumps, and news moves
+that take 2 to 60 minutes to peak instead of 2 to 20, from the new `bench.newsRamp` knob). 95% intervals in brackets.
+
+| Seeds 5 and 6 pooled | Shipped | Stale news | Dump shape |
+| --- | --- | --- | --- |
+| Press-release pumps caught | 11/40 (16-43%) | 32/40 (65-90%) | 23/40 (42-71%) |
+| ... of those, before the peak | 11 | 28 | 11 |
+| All pumps caught | 126/160 | 147/160 | 138/160 |
+| News moves flagged | 0/40 | 3/40 | 0/40 |
+| Fading news moves flagged | 0/40 | 1/40 | 20/40 |
+| Normal days flagged, feeds on | 16/320 (3-8%) | 20/320 (4-9%) | 36/320 |
+
+| Seed 7, harder | Shipped | Stale news | Dump shape |
+| --- | --- | --- | --- |
+| Press-release pumps caught | 4/20 | 15/20 | 11/20 |
+| News moves flagged | 0/20 | 12/20 | 0/20 |
+| Fading news moves flagged | 0/20 | 7/20 | 11/20 |
+| Normal days flagged, feeds on | 12/160 | 31/160 | 23/160 |
+
+So it catches most press-release pumps before the top, at little cost while news moves finish within 20 minutes. When
+news moves keep climbing for up to an hour, it flags more than half of them. How long real stocks keep rising after
+real news is the open question, which is why it stays off. Watch the flag outcomes on real data, or count how often
+news-driven moves on your watchlist are still rising 20 minutes after the story, before turning it on.
+
+Ideas that did not make it: counting organic posters by overlap instead of by multiplying shares (messy meme false
+flags 4 to 3 of 20 on seed 1) and letting promotional chatter cancel the news rows (press pumps 4 to 6 of 20). Both
+moved too little to be worth a rule fitted to the generator.
+
+**Faster feature stage.** The feature stage reads its 15 second pane and writes it back on every trade, and merges each
+closed pane into 144 windows, all stored as JSON. It now stores them in a binary format (`AggSerde`) that still reads
+the old JSON. Timing just that state work on one ticker (`FeatureStagePerfTest`): 6,300 to 17,300 trades per second at
+400 trades per pane, and 930 to 2,800 at 50 per pane, about 3 times faster. Replays with the old and new format gave
+byte-identical output. The replay's own run time did not change (6 minutes either way), because the test harness spends
+its time flushing RocksDB after every record, so the gain shows up in a live pipeline's CPU, not in the benchmark.
+
 ## Limits
 
 - **Synthetic data.** The scenarios are scripted, so the numbers show how the scorers behave on those shapes, not how
@@ -243,8 +307,9 @@ run-ups fire on nearly every big move, pumps and news alike. Details, thresholds
   lasts. The replay's pumps have no ordinary posters at all, which is why the rule separates them perfectly there;
   that split is a property of the generator, not evidence about real pumps. Watch the flag outcomes topic for missed
   dumps once it runs on real data.
-- **Press-release pumps are mostly missed by default** (6 of 60 on fresh seeds). The opt-in pump-and-dump shape
-  catches more of them, but only after the top, and it flags news moves that fade.
+- **Press-release pumps are mostly missed by default** (6 of 60 on fresh seeds, 11 of 40 on later ones). The opt-in
+  stale-news setting catches most of them before the top, but flags news moves that keep rising for more than 20
+  minutes; the opt-in pump-and-dump shape catches fewer, after the top, and flags news moves that fade.
 - **Small samples.** 20 episodes per scenario per seed means a rate like 17 of 20 is somewhere between 64% and 95%.
   The fresh-seed tables pool three seeds and give 95% intervals.
 - **The promo and campaign rules** add points that were not measured on the replay, because the synthetic posts have
@@ -258,6 +323,10 @@ run-ups fire on nearly every big move, pumps and news alike. Details, thresholds
 3. Try the promo feature: `python -m pumpml promo-train --data <chat_data folder> --tfidf`, then set
    `BLUESKY_PROMO_MODEL` to the model.json it writes.
 4. Once the label set has 20 real episodes per class, compare LightGBM with rules-v1 on them before shipping it.
+5. Test the buy-burst input on real trades: `python -m pumpml trades-fetch` then
+   `python -m pumpml trades-bench --out data/trades/report.json` (see [buy-bursts.md](buy-bursts.md)).
+6. Before turning on `pipeline.stale-news`, check how often news-driven moves on your watchlist are still rising 20
+   minutes after the story.
 
 ## Reproduce
 

@@ -2,7 +2,7 @@
 import re
 from pathlib import Path
 
-from pumpml.features import RULES
+from pumpml.features import BURST_RULES, RULES
 
 JAVA = Path(__file__).resolve().parents[2] / "pipeline/src/main/java/dev/pumpwatch/pipeline/scorer/RuleScorer.java"
 TERM = re.compile(r'new Term\("[^"]+", "[^"]+", "([^"]+)", ([\d_.]+), (-?\d+)\)')
@@ -17,7 +17,7 @@ def _java_rows():
 def test_rules_equal_rule_scorer_table():
     # rows on a longer market view (return30, volume60, ...) are checked below, not part of the window's own table
     rows = {r for r in _java_rows() if not re.search(r"\d+$", r[0])}
-    assert rows == {(f, float(t), float(p)) for f, t, p in RULES}
+    assert rows == {(f, float(t), float(p)) for f, t, p in RULES + BURST_RULES}
 
 
 def test_long_view_rows_repeat_the_market_rows():

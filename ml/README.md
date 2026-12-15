@@ -35,6 +35,9 @@ gitignored `ml/data/`):
 set -a; . ../.env; set +a
 python -m pumpml bars-fetch                 # writes data/bars/bars.csv and data/bars/coverage.json
 python -m pumpml bars-bench --out data/bars/report.json
+# trade prints for a few days of each episode, then the market score with and without the opt-in buy-burst rows
+python -m pumpml trades-fetch --days 5        # writes data/trades/minutes.csv and data/trades/coverage.json
+python -m pumpml trades-bench --out data/trades/report.json
 # SEC trading suspensions not yet in data/labels/episodes.csv, for review (needs SEC_USER_AGENT)
 python -m pumpml suspensions
 # promo model for the Bluesky connector (set BLUESKY_PROMO_MODEL to the model.json it writes)
@@ -48,6 +51,14 @@ bars; `coverage.json` lists them. Bars carry no posts, so `bars-bench` measures 
 The model card is written only when the promotion gate passes, and `report.json` is written last. The gate fails when no
 flag level reaches the target precision, and it scores the current model (`model.json` in the current directory) on the
 same test split as the candidate instead of trusting its old report.
+
+Public crypto pump benchmark (real trades, held out by time; see `docs/ml/public-datasets.md`). The data is MIT licensed
+and downloaded into the gitignored `ml/data/sapienza`, not committed:
+
+```
+python -m pumpml crypto-fetch                                  # 317 labeled Binance pumps, 2018 to 2021 (17 MB)
+python -m pumpml crypto-bench --chunk 25S --out data/crypto-bench-25S.json   # 5S and 15S also work
+```
 
 Promotional-language classifier (offline only, nothing serves it yet):
 
