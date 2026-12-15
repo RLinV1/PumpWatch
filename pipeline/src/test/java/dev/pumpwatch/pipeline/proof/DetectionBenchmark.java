@@ -84,7 +84,7 @@ final class DetectionBenchmark {
     private static List<Result> runBatch(List<Episode> eps, Scorer scorer) {
         List<String> tickers = eps.stream().map(Episode::ticker).toList();
         PipelineProperties props = new PipelineProperties(tickers, 5, 0.1, FLAG_LEVEL, Duration.ofMinutes(30), 10,
-                Duration.ofHours(1), "rules", Duration.ofMinutes(5), "", "", List.of(5), true, false, false);
+                Duration.ofHours(1), "rules", Duration.ofMinutes(5), "", "", List.of(5), true, false, false, false);
         StreamsBuilder b = new StreamsBuilder();
         PipelineApplication.build(b, props, scorer, List.of(5));
         Properties cfg = new Properties();

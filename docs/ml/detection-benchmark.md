@@ -48,13 +48,14 @@ cannot show. They replay after the original kinds, so a seed's original tapes st
 | MEME_MESSY | normal | a meme rally where a share of the posts come from new accounts with copied hype |
 | NEWS_FADE | normal | a news move that gives back part of its gain later in the day |
 
-Three knobs set how hard they are, each as `lo,hi` for a uniform draw:
+Four knobs set how hard they are, each as `lo,hi` for a uniform draw:
 
 | Property | Default | Meaning |
 | --- | --- | --- |
 | `bench.pressGiveBack` | `0.5,0.95` | share of the run-up a press-release pump gives back |
 | `bench.memeMess` | `0.1,0.5` | share of a messy meme rally's posts from new accounts with copied text |
 | `bench.newsGiveBack` | `0.2,0.7` | share of its gain a fading news move gives back |
+| `bench.newsRamp` | `2,20` | minutes a news move (with or without feeds, fading or not) takes to reach its peak |
 
 A stress replay of 260 episodes needs about 11 GB of heap:
 

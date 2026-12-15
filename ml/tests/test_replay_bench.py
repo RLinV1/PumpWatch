@@ -103,3 +103,13 @@ def test_a_dump_after_a_run_up_turns_the_news_rows_off_when_the_setting_is_on():
     assert R.rules_shipped(row, dump=True)[0] == 40
     assert R.rules_shipped(row.assign(giveBack60=0.6), dump=True)[0] == 75
     assert R.rules_shipped(row.assign(giveBack60=0.6))[0] == 40  # off by default
+
+
+def test_stale_news_drops_the_news_rows_per_view_like_the_java_scorer():
+    row = pd.DataFrame({"return30": [0.3], "volume30": [1e6], "volumeRatio30": [20.0], "return": [0.0], "volume": [0.0],
+                        "volumeRatio": [1.0], "return60": [0.0], "volume60": [0.0], "volumeRatio60": [1.0],
+                        "newsOutlets6h": [1.0], "catalystPrecededMove": [1.0], "minutesSinceCatalyst": [49.0]})
+    assert R.rules_shipped(row, stale=True)[0] == 40  # the 30 minute view still counts the story
+    assert R.rules_shipped(row.assign(minutesSinceCatalyst=50.0), stale=True)[0] == 75
+    assert R.rules_shipped(row.assign(minutesSinceCatalyst=50.0))[0] == 40  # off by default
+    assert R.rules_shipped(row.drop(columns="minutesSinceCatalyst"), stale=True)[0] == 40

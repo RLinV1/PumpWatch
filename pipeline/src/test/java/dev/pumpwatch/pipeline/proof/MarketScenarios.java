@@ -67,7 +67,7 @@ final class MarketScenarios {
         }
     }
 
-    /** Ranges for the stress kinds, each a "lo,hi" system property; the defaults are the tuning setting. */
+    /** Ranges for the stress kinds and the news moves, each a "lo,hi" system property; the defaults are the tuning setting. */
     static final class Knobs {
         static double[] range(String name, double lo, double hi) {
             String v = System.getProperty("bench." + name);
@@ -89,6 +89,11 @@ final class MarketScenarios {
         /** Share of the gain a news move gives back later in the day. */
         static double[] newsGiveBack() {
             return range("newsGiveBack", 0.2, 0.7);
+        }
+
+        /** Minutes a news move (NEWS_MOVER, NEWS_MOVER_NO_FEED, NEWS_FADE) takes to reach its peak, whole numbers. */
+        static double[] newsRamp() {
+            return range("newsRamp", 2, 20);
         }
     }
 
@@ -129,6 +134,10 @@ final class MarketScenarios {
             return lo + (hi - lo) * r.nextDouble();
         }
 
+        int ui(double[] range) {
+            return ui((int) range[0], (int) range[1]);
+        }
+
         int ui(int lo, int hi) {
             return lo + r.nextInt(hi - lo + 1);
         }
@@ -156,7 +165,7 @@ final class MarketScenarios {
                 }
                 case NEWS_MOVER, NEWS_MOVER_NO_FEED -> {
                     gain = u(0.1, 0.8);
-                    ramp = ui(2, 20);
+                    ramp = ui(Knobs.newsRamp());
                     decay = 0; // repriced: it stays up
                     volMult = u(10, 50);
                     if (kind == Kind.NEWS_MOVER) catalyst(s.minusSeconds(60L * ui(1, 5)));
@@ -176,7 +185,7 @@ final class MarketScenarios {
                 }
                 case NEWS_FADE -> {
                     gain = u(0.1, 0.8);
-                    ramp = ui(2, 20);
+                    ramp = ui(Knobs.newsRamp());
                     decay = ui(20, 90);
                     volMult = u(10, 50);
                     giveBack = u(Knobs.newsGiveBack());

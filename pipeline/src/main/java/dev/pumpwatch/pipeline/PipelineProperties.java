@@ -28,7 +28,9 @@ public record PipelineProperties(
         /** rules-v1 stops counting news and filings once the last hour ran up and gave most of it back; off by default. */
         @DefaultValue("false") boolean dumpShape,
         /** rules-v1 adds points for bursts of multi-print milliseconds while the price is up; off by default, untested on stocks. */
-        @DefaultValue("false") boolean buyBursts) {
+        @DefaultValue("false") boolean buyBursts,
+        /** rules-v1 stops counting news and filings in a view that began 20+ minutes after the latest story; off by default. */
+        @DefaultValue("false") boolean staleNews) {
 
     public FlagConfig flagConfig() {
         return new FlagConfig(scoringWindowMinutes, flagLevel, cooldown, reflagMargin, catalystLookback);

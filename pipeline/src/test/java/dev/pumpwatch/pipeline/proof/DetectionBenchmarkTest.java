@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
  * (optional {@code -Dbench.perKind=20 -Dbench.seed=1 -Dbench.threads=4 -Dbench.kinds=PUMP_SOCIAL,MEME_HYPE},
  * {@code -Dbench.stress=true} to add the stress kinds, whose ranges {@code MarketScenarios.Knobs} reads, and
  * {@code -Dbench.dumpShape=true} to replay with the pump-and-dump shape on, {@code -Dbench.buyBursts=true} with the
- * buy-burst rows on).
+ * buy-burst rows on, {@code -Dbench.staleNews=true} with stale news on).
  */
 class DetectionBenchmarkTest {
     @Test
@@ -38,10 +38,12 @@ class DetectionBenchmarkTest {
                         .collect(java.util.stream.Collectors.toCollection(() -> java.util.EnumSet.noneOf(MarketScenarios.Kind.class)))
                 : java.util.Arrays.stream(only.split(",")).map(String::trim).map(MarketScenarios.Kind::valueOf)
                         .collect(java.util.stream.Collectors.toCollection(() -> java.util.EnumSet.noneOf(MarketScenarios.Kind.class)));
-        boolean dump = Boolean.getBoolean("bench.dumpShape"), bursts = Boolean.getBoolean("bench.buyBursts");
+        boolean dump = Boolean.getBoolean("bench.dumpShape"), bursts = Boolean.getBoolean("bench.buyBursts"),
+                stale = Boolean.getBoolean("bench.staleNews");
         List<Result> rs = DetectionBenchmark.run(DetectionBenchmark.episodes(perKind, seed, kinds), () -> {
             RuleScorer s = new RuleScorer();
             if (dump) s = s.withDumpShape();
+            if (stale) s = s.withStaleNews();
             return bursts ? s.withBuyBursts() : s;
         }, 5, threads);
         write(rs, Path.of(out));

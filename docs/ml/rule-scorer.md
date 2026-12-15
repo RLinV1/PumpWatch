@@ -40,7 +40,7 @@ move, so it lowers the score. They can never raise it, and the score never goes 
 | organic crowd | catalyst | `organicCrowd` | 5 | -65 |
 
 The positive maximum is 85 (social) + 75 (market) = 160, so many signals together saturate at 100. The largest catalyst reduction
-is 30 + 20 + 15 + 65 = 130 (65 once the opt-in pump-and-dump shape turns the news rows off). Not scored: `mentions`, `trades`, `volatility`, `dollarVolume`, `minutesSinceCatalyst` and the
+is 30 + 20 + 15 + 65 = 130 (65 once the opt-in pump-and-dump shape or stale news turns the news rows off). Not scored: `mentions`, `trades`, `volatility`, `dollarVolume`, `minutesSinceCatalyst` and the
 `item.<code>` counts. The flag's catalyst check (`found`, and the item codes shown) comes from `minutesSinceCatalyst`
 and the `item.<code>` features.
 
@@ -66,6 +66,15 @@ organic crowd row still counts. It is off by default because on fresh replay see
 pumps (6 without it) but also flagged 37 of 60 news moves that faded, and it catches those pumps after the peak (a
 median 17 to 32 minutes after). A real news move that gives back half its gain within the hour is scored as if it had
 no news. See docs/ml/pump-detection-findings.md.
+
+**Stale news (opt-in, `pipeline.stale-news: true`).** A story moves a stock soon after it lands. With the setting on,
+each table checks how old the latest catalyst was when its span began: once `minutesSinceCatalyst` is at least the
+span plus 20 minutes (25 for the window's own table, 50 for the 30 minute table, 80 for the 60 minute one), that
+table's news coverage, 8-K filing and catalyst-before-the-move rows stop counting, and the flag lists "move started
+after the news" (0 points). A new story resets the clock. The organic crowd row still counts. On fresh replay seeds it
+caught 32 of 40 press-release pumps (11 without it), 28 of them before the peak, and flagged 3 of 40 news moves and 1
+of 40 fading ones. On a seed where news moves take up to an hour to peak, it flagged 12 of 20 of them. So it is off
+by default: a real stock that keeps climbing for an hour after good news is scored as if it had none. See docs/ml/pump-detection-findings.md.
 
 Each flag from `rules-v1` or `anomaly-v1` lists its fired rules in `evidence.rules`: one entry per term, from the row that counted, with the feature, the measured value, the threshold and the points. The points add up to the score before it is kept between 0 and 100. Other models leave the list empty.
 

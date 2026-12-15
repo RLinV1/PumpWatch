@@ -187,6 +187,34 @@ class RuleScorerTest {
         assertThat(new RuleScorer().withDumpShape().withBuyBursts().score(with(up)).score()).isEqualTo(50);
     }
 
+    @Test
+    void staleNewsDropsTheNewsDeductionsOnlyInAViewThatBeganWellAfterTheStory() {
+        RuleScorer stale = new RuleScorer().withStaleNews();
+        Map<String, Double> slow = Map.of("return30", 0.3, "volume30", 1_000_000.0, "volumeRatio30", 20.0, // 75
+                "newsOutlets6h", 1.0, "catalystPrecededMove", 1.0); // -35
+        // the 30 minute view counts the story until 30 + 20 minutes after it
+        assertThat(stale.score(with(merge(slow, "minutesSinceCatalyst", 49.0))).score()).isEqualTo(40);
+        Map<String, Double> late = merge(slow, "minutesSinceCatalyst", 50.0);
+        assertThat(stale.score(with(late)).score()).isEqualTo(75);
+        assertThat(stale.rules(with(late))).extracting(Flag.Rule::name).contains("move started after the news")
+                .doesNotContain("news coverage", "catalyst before the move");
+        assertThat(stale.rules(with(late))).filteredOn(r -> r.name().equals("move started after the news"))
+                .extracting(Flag.Rule::threshold).containsExactly(50.0);
+        // the 5 minute table lets go sooner: 5 + 20
+        Map<String, Double> spike = Map.of("mentionRatio", 3.0, "return", 0.15, "volume", 100_000.0, // 65
+                "newsOutlets6h", 1.0); // -20
+        assertThat(stale.score(with(merge(spike, "minutesSinceCatalyst", 24.0))).score()).isEqualTo(45);
+        assertThat(stale.score(with(merge(spike, "minutesSinceCatalyst", 25.0))).score()).isEqualTo(65);
+        // the organic crowd still counts, a window without the field keeps its news, and it is off by default
+        assertThat(stale.score(with(merge(late, "organicCrowd", 30.0))).score()).isEqualTo(10);
+        assertThat(stale.score(with(slow)).score()).isEqualTo(40);
+        assertThat(scorer.score(with(late)).score()).isEqualTo(40);
+        assertThat(scorer.rules(with(late))).extracting(Flag.Rule::name).doesNotContain("move started after the news");
+        // with no news at all nothing is listed
+        assertThat(stale.rules(with(Map.of("return", 0.15, "minutesSinceCatalyst", 1440.0))))
+                .extracting(Flag.Rule::name).doesNotContain("move started after the news");
+    }
+
     private static Map<String, Double> merge(Map<String, Double> base, String k, double v) {
         var m = new java.util.HashMap<>(base);
         m.put(k, v);
