@@ -71,7 +71,7 @@ public final class FeatureStage {
     static final String BARS_STORE = "vol-bars";
     static final String LONG_VIEW_STORE = "long-view";
     private static final Logger log = LoggerFactory.getLogger(FeatureStage.class);
-    private static final Serde<Agg> AGG = jsonSerde(Agg.class);
+    private static final Serde<Agg> AGG = new AggSerde();
     private static final Serde<Ctx> CTX = jsonSerde(Ctx.class);
 
     private FeatureStage() {}
