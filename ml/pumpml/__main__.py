@@ -1,4 +1,4 @@
-"""python -m pumpml train|evaluate|vol-baseline|vol-train|vol-evaluate|replay-bench|bars-fetch|bars-bench|suspensions   (add --synthetic to use the fixture data)"""
+"""python -m pumpml train|evaluate|vol-baseline|vol-train|vol-evaluate|replay-bench|bars-fetch|bars-bench|suspensions|crypto-fetch|crypto-bench   (add --synthetic to use the fixture data)"""
 import argparse
 import json
 from pathlib import Path
@@ -61,7 +61,22 @@ def main(argv=None):
     su.add_argument("--file", help="read a saved copy of the feed instead of downloading it")
     su.add_argument("--labels", help="episodes CSV (default data/labels/episodes.csv)")
     su.add_argument("--out", default="data/suspensions-to-review.csv", help="review CSV (default under ml/data, gitignored)")
+    cf = sub.add_parser("crypto-fetch", help="download the public labeled crypto pump features (MIT) into ml/data/sapienza")
+    cf.add_argument("--out", help="output folder (default ml/data/sapienza, gitignored)")
+    cb = sub.add_parser("crypto-bench", help="held-out real-event benchmark on the crypto pump features")
+    cb.add_argument("--data", help="folder from crypto-fetch (default ml/data/sapienza)")
+    cb.add_argument("--chunk", default="25S", choices=["5S", "15S", "25S"])
+    cb.add_argument("--seeds", type=int, default=3, help="seeds for the learned models")
+    cb.add_argument("--out", default="data/crypto-bench.json")
     a = p.parse_args(argv)
+
+    if a.cmd in ("crypto-fetch", "crypto-bench"):
+        from . import crypto_bench as C
+        if a.cmd == "crypto-fetch":
+            print(f"saved to {C.fetch(Path(a.out) if a.out else C.DEFAULT_DIR)}")
+            return
+        C.run(Path(a.data) if a.data else C.DEFAULT_DIR, a.chunk, a.out, seeds=tuple(range(a.seeds)))
+        return
 
     if a.cmd == "suspensions":
         from . import suspensions as S

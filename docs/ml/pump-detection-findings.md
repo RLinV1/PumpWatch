@@ -227,6 +227,17 @@ fresh seeds 2 to 4, hype fired on 58 of 60 meme rallies and on none of the other
 run-ups fire on nearly every big move, pumps and news alike. Details, thresholds and limits are in
 [market-signals.md](market-signals.md).
 
+## Public data check (follow-up)
+
+The only public labeled pump data with real prices that the cloud machine could reach was a set of 317 Telegram crypto
+pumps on Binance (La Morgia et al. 2020, MIT). Trained on 2018 and 2019 and scored on 124 pumps from 2020 and 2021, a
+price + volume rule caught 113 within a minute of the start at about 0.4 false alarm episodes per coin-day, and a
+random forest or LightGBM caught 120 (+5.6 points, 95% interval 0.8 to 11.3). Adding rush orders (many buys in the same
+instant) to the rule caught 117, and no learned model beat that rule by more than noise. So the real-data check does not
+support replacing rules-v1 with LightGBM; it points to a buy-burst input as the thing to test on real stock trades. It
+says nothing about stock pumps that come with press releases. Details, the dataset survey and the negative results are
+in [public-datasets.md](public-datasets.md).
+
 ## Limits
 
 - **Synthetic data.** The scenarios are scripted, so the numbers show how the scorers behave on those shapes, not how

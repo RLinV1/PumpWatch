@@ -49,6 +49,14 @@ The model card is written only when the promotion gate passes, and `report.json`
 flag level reaches the target precision, and it scores the current model (`model.json` in the current directory) on the
 same test split as the candidate instead of trusting its old report.
 
+Public crypto pump benchmark (real trades, held out by time; see `docs/ml/public-datasets.md`). The data is MIT licensed
+and downloaded into the gitignored `ml/data/sapienza`, not committed:
+
+```
+python -m pumpml crypto-fetch                                  # 317 labeled Binance pumps, 2018 to 2021 (17 MB)
+python -m pumpml crypto-bench --chunk 25S --out data/crypto-bench-25S.json   # 5S and 15S also work
+```
+
 Promotional-language classifier (offline only, nothing serves it yet):
 
 ```
