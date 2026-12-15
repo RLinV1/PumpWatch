@@ -15,9 +15,15 @@ public final class Topics {
     public static final String SOURCE_HEALTH = "source-health";
     /** What flagged tickers' prices did after each flag ({@link FlagOutcome}). */
     public static final String FLAG_OUTCOMES = "flag-outcomes";
+    /** Finished trading days per ticker ({@link DailyBar}). */
+    public static final String DAILY_BARS = "daily-bars";
+    /** Option chain summaries per underlying ticker ({@link OptionsActivity}). */
+    public static final String OPTIONS_ACTIVITY = "options-activity";
+    /** Hype, unusual flow, run-up and unusual options alerts ({@link Signal}); separate from pump flags. */
+    public static final String SIGNALS = "signals";
     public static final List<String> ALL =
             List.of(RAW_POSTS, TICKS, RAW_NEWS, RAW_FILINGS, INGEST_DLQ, MENTIONS, FEATURES, SCORES, FLAGS,
-            SOURCE_HEALTH, FLAG_OUTCOMES);
+            SOURCE_HEALTH, FLAG_OUTCOMES, DAILY_BARS, OPTIONS_ACTIVITY, SIGNALS);
 
     private Topics() {}
 

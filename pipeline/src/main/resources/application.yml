@@ -25,6 +25,10 @@ pipeline:
   # rules-v1 drops the news and filing deductions once the last hour ran up 20% and gave half back; catches pumps
   # that bring a press release, after the peak, but also flags news moves that fade (docs/ml/rule-scorer.md)
   dump-shape: false
+  # market signals beside the pump flags: hype, unusual volume, block trades, run-ups and unusual options
+  # (docs/ml/market-signals.md). Thresholds default as in SignalConfig; override any of them here.
+  signals:
+    enabled: ${PIPELINE_SIGNALS_ENABLED:true}
   baseline-mentions-per-minute: 1.0
   flag-level: 60
   cooldown: PT30M

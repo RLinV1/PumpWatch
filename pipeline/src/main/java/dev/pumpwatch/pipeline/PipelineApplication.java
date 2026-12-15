@@ -10,6 +10,8 @@ import dev.pumpwatch.pipeline.scorer.Scorer;
 import dev.pumpwatch.pipeline.scorer.ScorerHealth;
 import dev.pumpwatch.pipeline.scorer.ScorerStage;
 import dev.pumpwatch.pipeline.scorer.VolatilityScorer;
+import dev.pumpwatch.pipeline.signals.SignalConfig;
+import dev.pumpwatch.pipeline.signals.SignalStage;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
@@ -26,12 +28,13 @@ import org.springframework.kafka.config.StreamsBuilderFactoryBeanConfigurer;
 import org.springframework.kafka.streams.KafkaStreamsMicrometerListener;
 
 /**
- * Four stages (extractor, features, scorer, flagger) in one Kafka Streams app. They share no objects at runtime: each
- * reads and writes Kafka topics, so a stage can later move into its own service unchanged.
+ * Four stages (extractor, features, scorer, flagger), plus flag outcomes and market signals, in one Kafka Streams
+ * app. They share no objects at runtime: each reads and writes Kafka topics, so a stage can later move into its own
+ * service unchanged.
  */
 @SpringBootApplication
 @EnableKafkaStreams
-@EnableConfigurationProperties(PipelineProperties.class)
+@EnableConfigurationProperties({PipelineProperties.class, SignalConfig.class})
 public class PipelineApplication {
     public static void main(String[] args) {
         SpringApplication.run(PipelineApplication.class, args);
@@ -51,9 +54,9 @@ public class PipelineApplication {
     }
 
     @Bean
-    Topology topology(StreamsBuilder builder, PipelineProperties p, Scorer scorer, ScorerHealth health,
-                      MeterRegistry registry) {
-        build(builder, p, scorer, p.windowMinutes(), registry, health);
+    Topology topology(StreamsBuilder builder, PipelineProperties p, SignalConfig signals, Scorer scorer,
+                      ScorerHealth health, MeterRegistry registry) {
+        build(builder, p, scorer, p.windowMinutes(), registry, health, signals);
         return builder.build();
     }
 
@@ -74,11 +77,17 @@ public class PipelineApplication {
 
     public static void build(StreamsBuilder b, PipelineProperties p, Scorer scorer, List<Integer> windowMinutes,
                              MeterRegistry registry, ScorerHealth health) {
+        build(b, p, scorer, windowMinutes, registry, health, SignalConfig.defaults());
+    }
+
+    public static void build(StreamsBuilder b, PipelineProperties p, Scorer scorer, List<Integer> windowMinutes,
+                             MeterRegistry registry, ScorerHealth health, SignalConfig signals) {
         Set<String> watchlist = p.watchlist().stream().map(Keys::tickerKey).collect(Collectors.toSet());
         MentionExtractor.build(b, watchlist);
         FeatureStage.build(b, p.baselineMentionsPerMinute(), windowMinutes, watchlist, registry);
         ScorerStage.build(b, scorer, p.scoringWindowMinutes(), p.staleAfter(), health);
         FlagStage.build(b, scorer, p.flagConfig(), registry);
         dev.pumpwatch.pipeline.outcome.OutcomeStage.build(b);
+        SignalStage.build(b, signals);
     }
 }

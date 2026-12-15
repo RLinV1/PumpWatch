@@ -35,7 +35,7 @@ class SharedSchemaMigrationTest {
         try (var connection = DriverManager.getConnection(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword());
              var query = connection.prepareStatement("SELECT to_regclass(?)")) {
             for (String table : List.of("seen_items", "connector_positions", "outbox", "recorded_events",
-                    "api_scores", "api_flags", "alert_flags", "alert_outbox")) {
+                    "api_scores", "api_flags", "api_signals", "alert_flags", "alert_outbox")) {
                 query.setString(1, schema + "." + table);
                 try (var result = query.executeQuery()) {
                     assertThat(result.next()).isTrue();

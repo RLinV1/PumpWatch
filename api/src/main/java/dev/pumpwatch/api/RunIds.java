@@ -6,7 +6,7 @@ import java.util.regex.Pattern;
 public final class RunIds {
     public static final String LIVE = "live";
     public static final Pattern VALID = Pattern.compile("[A-Za-z0-9-]{1,64}");
-    private static final Pattern REPLAY_TOPIC = Pattern.compile("^replay\\.([A-Za-z0-9-]+)\\.(?:scores|flags)$");
+    private static final Pattern REPLAY_TOPIC = Pattern.compile("^replay\\.([A-Za-z0-9-]+)\\.(?:scores|flags|signals)$");
 
     private RunIds() {}
 

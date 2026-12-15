@@ -1,0 +1,19 @@
+pumpwatch:
+  sources:
+    alpaca-signals:
+      enabled: ${ALPACA_SIGNALS_ENABLED:false}
+      # shares Alpaca's 200 requests/min with the alpaca and alpaca-news sources; keep the three under it together
+      requests-per-minute: 40
+      # same credentials as market data; they stay on the owner's machine
+      key-id: ${ALPACA_KEY_ID:}
+      secret-key: ${ALPACA_SECRET_KEY:}
+      # daily bars once a day, in the same feed as the trades
+      bars: true
+      bars-feed: ${ALPACA_FEED:iex}
+      bars-days: 45
+      # option chains during market hours; indicative is free and 15 minutes delayed, opra needs a paid subscription
+      options: ${ALPACA_OPTIONS_ENABLED:true}
+      options-feed: ${ALPACA_OPTIONS_FEED:indicative}
+      options-days: 60
+      interval: PT15M
+      symbol-limit: ${ALPACA_SYMBOL_LIMIT:30}

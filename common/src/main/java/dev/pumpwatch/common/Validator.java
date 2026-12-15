@@ -129,6 +129,53 @@ public final class Validator {
         return p;
     }
 
+    public static List<String> validate(Signal r) {
+        var p = new ArrayList<String>();
+        version(p, r.schemaVersion(), SchemaVersions.SIGNAL);
+        times(p, r.eventTime(), r.ingestTime());
+        ticker(p, r.ticker());
+        if (r.kind() == null || !Signal.KINDS.contains(r.kind())) p.add("kind must be one of " + Signal.KINDS);
+        text(p, "summary", r.summary());
+        r.measures().forEach((k, v) -> finite(p, "measures." + k, v));
+        return p;
+    }
+
+    public static List<String> validate(DailyBar r) {
+        var p = new ArrayList<String>();
+        version(p, r.schemaVersion(), SchemaVersions.DAILY_BAR);
+        times(p, r.eventTime(), r.ingestTime());
+        ticker(p, r.ticker());
+        if (r.day() == null || !r.day().matches("\\d{4}-\\d{2}-\\d{2}")) p.add("day must be yyyy-MM-dd");
+        for (var e : java.util.Map.of("open", r.open(), "high", r.high(), "low", r.low(), "close", r.close()).entrySet()) {
+            finite(p, e.getKey(), e.getValue());
+            if (Double.isFinite(e.getValue()) && e.getValue() <= 0) p.add(e.getKey() + " must be > 0");
+        }
+        if (r.high() < r.low()) p.add("high must be >= low");
+        if (r.volume() < 0) p.add("volume must be >= 0");
+        return p;
+    }
+
+    public static List<String> validate(OptionsActivity r) {
+        var p = new ArrayList<String>();
+        version(p, r.schemaVersion(), SchemaVersions.OPTIONS_ACTIVITY);
+        times(p, r.eventTime(), r.ingestTime());
+        ticker(p, r.ticker());
+        text(p, "feed", r.feed());
+        if (r.callVolume() < 0 || r.putVolume() < 0 || r.prevCallVolume() < 0 || r.prevPutVolume() < 0)
+            p.add("volumes must be >= 0");
+        if (r.callOpenInterest() < 0 || r.putOpenInterest() < 0) p.add("open interest must be >= 0");
+        finite(p, "callPremium", r.callPremium());
+        finite(p, "putPremium", r.putPremium());
+        if (r.contracts() < 0) p.add("contracts must be >= 0");
+        for (var c : r.top()) {
+            text(p, "top.symbol", c.symbol());
+            if (!"call".equals(c.type()) && !"put".equals(c.type())) p.add("top.type must be call or put");
+            if (c.volume() < 0 || c.openInterest() < 0) p.add("top volume and open interest must be >= 0");
+            finite(p, "top.premium", c.premium());
+        }
+        return p;
+    }
+
     public static List<String> validate(DeadLetter r) {
         var p = new ArrayList<String>();
         version(p, r.schemaVersion(), SchemaVersions.DEAD_LETTER);

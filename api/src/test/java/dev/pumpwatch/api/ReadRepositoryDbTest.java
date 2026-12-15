@@ -122,4 +122,20 @@ class ReadRepositoryDbTest {
         assertThat(flags.stream().filter(f -> f.ticker().equals("SWG")).findFirst().get().swing()).isEqualTo(sw);
         assertThat(flags.stream().filter(f -> f.ticker().equals("NOSW")).findFirst().get().swing()).isNull();
     }
+
+    @Test
+    void signalsRoundTripOncePerKindAndFilterByTickerAndKind() {
+        var hype = new dev.pumpwatch.common.Signal(SchemaVersions.SIGNAL, T, T, "GME", "hype", "crowd and a rise",
+                java.util.Map.of("organicCrowd", 9.0, "return60", 0.12));
+        repo.saveSignal("live", "signals", 0, 1, hype);
+        repo.saveSignal("live", "signals", 0, 2, hype); // same data at a new offset
+        repo.saveSignal("live", "signals", 0, 3, new dev.pumpwatch.common.Signal(SchemaVersions.SIGNAL, T, T, "AMC",
+                "run-up-day", "up 20%", java.util.Map.of("return", 0.2)));
+        repo.saveSignal("run-1", "replay.run-1.signals", 0, 1, hype);
+        assertThat(repo.recentSignals("live", null, null, 10)).hasSize(2);
+        assertThat(repo.recentSignals("live", "GME", null, 10)).singleElement()
+                .satisfies(v -> assertThat(v.measures()).containsEntry("organicCrowd", 9.0));
+        assertThat(repo.recentSignals("live", null, "run-up-day", 10)).extracting(Views.SignalView::ticker).containsExactly("AMC");
+        assertThat(repo.recentSignals("run-1", null, null, 10)).hasSize(1);
+    }
 }

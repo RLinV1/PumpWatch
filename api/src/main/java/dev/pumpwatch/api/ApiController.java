@@ -5,7 +5,9 @@ import dev.pumpwatch.api.Views.FlagMarker;
 import dev.pumpwatch.api.Views.FlagView;
 import dev.pumpwatch.api.Views.ScorePoint;
 import dev.pumpwatch.api.Views.ScoreView;
+import dev.pumpwatch.api.Views.SignalView;
 import dev.pumpwatch.api.Views.Timeline;
+import dev.pumpwatch.common.Signal;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Duration;
 import java.time.Instant;
@@ -65,6 +67,19 @@ public class ApiController {
                                    @RequestParam(required = false) String runId) {
         if (limit < 1 || limit > MAX_FLAGS) throw new BadRequest("limit must be between 1 and " + MAX_FLAGS);
         return Envelope.of(repo.recentFlags(run(runId), limit));
+    }
+
+    /** Market signals, newest first; filter by ticker and kind (hype, unusual-volume, block-trade, run-up-day, ...). */
+    @GetMapping("/api/v1/signals")
+    Envelope<List<SignalView>> signals(@RequestParam(defaultValue = "20") int limit,
+                                       @RequestParam(required = false) String ticker,
+                                       @RequestParam(required = false) String kind,
+                                       @RequestParam(required = false) String runId) {
+        if (limit < 1 || limit > MAX_FLAGS) throw new BadRequest("limit must be between 1 and " + MAX_FLAGS);
+        if (kind != null && !Signal.KINDS.contains(kind)) throw new BadRequest("kind must be one of " + Signal.KINDS);
+        String t = ticker == null ? null : ticker.trim().toUpperCase(java.util.Locale.ROOT);
+        if (t != null && !t.matches("[A-Z.]{1,10}")) throw new BadRequest("invalid ticker");
+        return Envelope.of(repo.recentSignals(run(runId), t, kind, limit));
     }
 
     @GetMapping("/api/v1/flags/stream")

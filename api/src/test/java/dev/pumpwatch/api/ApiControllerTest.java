@@ -14,9 +14,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import dev.pumpwatch.api.Views.FlagView;
 import dev.pumpwatch.api.Views.ScoreView;
+import dev.pumpwatch.api.Views.SignalView;
 import dev.pumpwatch.common.Flag;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,7 +31,8 @@ import org.springframework.test.web.servlet.MockMvc;
 @WebMvcTest(ApiController.class)
 @Import({RateLimitFilter.class, WebConfig.class})
 @org.springframework.boot.context.properties.EnableConfigurationProperties(ApiProperties.class)
-@TestPropertySource(properties = "api.allowed-origins=https://pumpwatch.example")
+// burst above the request count of this class, so tests do not depend on their order (RateLimitTest covers the limit)
+@TestPropertySource(properties = {"api.allowed-origins=https://pumpwatch.example", "api.burst=100"})
 class ApiControllerTest {
     @Autowired MockMvc mvc;
     @MockitoBean ReadRepository repo;
@@ -169,5 +172,21 @@ class ApiControllerTest {
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/flags"))
                 .andExpect(status().isMethodNotAllowed());
         mvc.perform(get("/api/v1/watchlist")).andExpect(content().contentTypeCompatibleWith("application/json"));
+    }
+
+    @Test
+    void signalsAreLiveByDefaultFilteredAndValidated() throws Exception {
+        when(repo.recentSignals("live", null, null, 20)).thenReturn(List.of(
+                new SignalView(3, "GME", "hype", T, "12 ordinary accounts are talking about it", Map.of("organicCrowd", 12.0))));
+        mvc.perform(get("/api/v1/signals"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.notice").value(Views.NOTICE))
+                .andExpect(jsonPath("$.data[0].kind").value("hype"))
+                .andExpect(jsonPath("$.data[0].measures.organicCrowd").value(12.0));
+        mvc.perform(get("/api/v1/signals?ticker=gme&kind=run-up-week&limit=5&runId=run-1")).andExpect(status().isOk());
+        verify(repo).recentSignals("run-1", "GME", "run-up-week", 5);
+        mvc.perform(get("/api/v1/signals?kind=moon")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/signals?ticker=G1ME")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/signals?limit=0")).andExpect(status().isBadRequest());
     }
 }
