@@ -3,9 +3,15 @@ package dev.pumpwatch.connectors.core;
 import java.time.Clock;
 import java.util.HashMap;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
-/** Rate limiters and client identification per source. Fails at construction (startup) on missing identification. */
+/**
+ * Rate limiters and client identification per source. An enabled source that needs a User-Agent but has none is left
+ * off with a warning at startup, so a source can be on by default and start as soon as the operator names a contact.
+ */
 public final class SourceRegistry {
+    private static final Logger log = LoggerFactory.getLogger(SourceRegistry.class);
     private final Map<String, SourcesProperties.Source> sources;
     private final Map<String, RateLimiter> limiters = new HashMap<>();
 
@@ -13,8 +19,8 @@ public final class SourceRegistry {
         this.sources = Map.copyOf(props.sources());
         sources.forEach((name, s) -> {
             if (s.enabled() && s.requiresUserAgent() && blank(s.userAgent()))
-                throw new IllegalStateException("pumpwatch.sources." + name
-                        + ".user-agent is required (set it in the environment, see .env.example)");
+                log.warn("pumpwatch.sources.{}.user-agent is not set, so the {} source stays off (set it in the "
+                        + "environment, see .env.example)", name, name);
             limiters.put(name, new RateLimiter(s.requestsPerMinute(), clock));
         });
     }
@@ -24,6 +30,12 @@ public final class SourceRegistry {
         var ua = source(source).userAgent();
         if (blank(ua)) throw new IllegalStateException("pumpwatch.sources." + source + ".user-agent is not configured");
         return ua;
+    }
+
+    /** True when the source is enabled and has the identification it needs, so its connector may start. */
+    public boolean ready(String source) {
+        var s = source(source);
+        return s.enabled() && !(s.requiresUserAgent() && blank(s.userAgent()));
     }
 
     public RateLimiter rateLimiter(String source) {

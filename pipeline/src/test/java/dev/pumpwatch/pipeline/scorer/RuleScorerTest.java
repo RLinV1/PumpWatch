@@ -171,12 +171,39 @@ class RuleScorerTest {
         assertThat(a.score(with(Map.of("mentionRatio", 99.0, "return", 0.5))).score()).isZero();
     }
 
+    @Test
+    void aSlowClimbScoresOnTheThirtyMinuteView() {
+        Map<String, Double> slow = Map.of("return", 0.02, "volumeRatio", 6.0, "volume", 200_000.0,
+                "return30", 0.2, "volumeRatio30", 6.0, "volume30", 1_200_000.0);
+        assertThat(new RuleScorer().score(with(slow)).score()).isEqualTo(65);
+        assertThat(RuleScorer.shortOnly().score(with(slow)).score()).isEqualTo(20);
+        assertThat(new RuleScorer().rules(with(slow))).extracting(r -> r.name())
+                .containsExactly("price jump over 30 min", "traded volume over 30 min", "volume surge over 30 min");
+    }
+
+    @Test
+    void theWindowsOwnMarketTermsWinWhenTheyScoreHigher() {
+        Map<String, Double> fast = Map.of("return", 0.2, "volumeRatio", 25.0, "volume", 2_000_000.0,
+                "return30", 0.2, "volumeRatio30", 5.0, "volume30", 2_000_000.0, "mentionRatio", 3.0);
+        assertThat(new RuleScorer().score(with(fast)).score()).isEqualTo(95);
+        assertThat(new RuleScorer().rules(with(fast))).extracting(r -> r.name()).contains("price jump")
+                .doesNotContain("price jump over 30 min");
+    }
+
+    @Test
+    void catalystsLowerTheThirtyMinuteViewToo() {
+        Map<String, Double> news = Map.of("return30", 0.2, "volumeRatio30", 25.0, "volume30", 2_000_000.0,
+                "newsOutlets6h", 3.0, "filings24h", 1.0, "catalystPrecededMove", 1.0);
+        assertThat(new RuleScorer().score(with(news)).score()).isEqualTo(10);
+    }
+
     /** The doc tables are the contract: every row must equal a term, in order. */
     @Test
     void documentedTablesMatchTheCode() throws IOException {
-        List<String> rules = new ArrayList<>(), anomaly = new ArrayList<>();
+        List<String> rules = new ArrayList<>(), longView = new ArrayList<>(), anomaly = new ArrayList<>();
         List<String> into = rules;
         for (String line : Files.readAllLines(Path.of("..", "docs", "ml", "rule-scorer.md"))) {
+            if (line.startsWith("## 30 minute view")) into = longView;
             if (line.startsWith("## Anomaly table")) into = anomaly;
             String[] c = line.split("\\|");
             if (c.length == 6 && c[3].trim().startsWith("`")) {
@@ -184,6 +211,7 @@ class RuleScorerTest {
             }
         }
         assertThat(rules).isNotEmpty().isEqualTo(rows(RuleScorer.TERMS));
+        assertThat(longView).isNotEmpty().isEqualTo(rows(RuleScorer.LONG_MARKET_TERMS));
         assertThat(anomaly).isNotEmpty().isEqualTo(rows(RuleScorer.ANOMALY_TERMS));
     }
 

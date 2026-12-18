@@ -42,8 +42,33 @@ and the `item.<code>` features.
 
 Each flag from `rules-v1` or `anomaly-v1` lists its fired rules in `evidence.rules`: one entry per term, from the row that counted, with the feature, the measured value, the threshold and the points. The points add up to the score before it is kept between 0 and 100. Other models leave the list empty.
 
-`mentionRatio` is mentions divided by a rolling per-ticker baseline once an hour of history exists, otherwise by a
-fixed one (`pipeline.baseline-mentions-per-minute` times the window minutes). `volumeRatio` is 1 until there is history.
+`mentionRatio` is mentions divided by a rolling per-ticker baseline once an hour of history with mentions exists,
+otherwise by a fixed one (`pipeline.baseline-mentions-per-minute` times the window minutes). `volumeRatio` is 1 until
+there is an hour of history with trades. A ticker that traded all week with no posts therefore compares its first post
+with the fixed baseline, not with a rate of zero.
+
+## 30 minute view
+
+A pump that climbs slowly can stay under the flag level in every 5 minute window, because the market terms alone add
+at most 40 without the price jump. So `rules-v1` also scores each 5 minute window against a 30 minute view of the
+market: the six back-to-back 5 minute windows ending 0, 5, ..., 25 minutes earlier, with their returns compounded
+(`return30`), volume ratios averaged (`volumeRatio30`) and volume summed (`volume30`). A missing window counts as no
+move, a ratio of 1 and no volume. The window is scored twice, once with the market rows above and once with the rows
+below in their place, and the higher score counts. The social and catalyst rows are the same in both. The flag lists
+the fired rules of the score that counted. `pipeline.long-view: false` scores the 5 minute window only.
+`anomaly-v1` does not use the 30 minute view.
+
+| Term | Group | Feature | At least | Points |
+| --- | --- | --- | --- | --- |
+| price jump over 30 min | market | `return30` | 0.05 | 20 |
+| price jump over 30 min | market | `return30` | 0.15 | 35 |
+| traded volume over 30 min | market | `volume30` | 100000 | 10 |
+| traded volume over 30 min | market | `volume30` | 1000000 | 20 |
+| volume surge over 30 min | market | `volumeRatio30` | 5 | 10 |
+| volume surge over 30 min | market | `volumeRatio30` | 20 | 20 |
+
+On the synthetic replay in [detection-benchmark.md](detection-benchmark.md) this catches slow pumps the 5 minute
+window misses. It also scores news-driven moves higher, so it depends on the news and filing feeds being on.
 
 ## Anomaly table (`anomaly-v1`)
 

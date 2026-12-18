@@ -12,6 +12,11 @@ import java.util.Map;
 /**
  * Threshold-and-weight scorer. The tables are documented in docs/ml/rule-scorer.md; RuleScorerTest keeps them equal.
  * {@link #anomaly()} is the same machinery over the z-score features, for use before labels exist.
+ *
+ * <p>The rule scorer also reads the 30 minute view of a 5 minute window ({@code return30}, {@code volume30},
+ * {@code volumeRatio30}, see {@code LongView}): it scores the window once with the 5 minute market terms and once with
+ * the 30 minute ones, and keeps the higher score, so a pump that climbs slowly over half an hour still adds up.
+ * {@link #shortOnly()} turns that off.
  */
 public class RuleScorer implements Scorer {
     public static final String VERSION = "rules-v1";
@@ -45,6 +50,18 @@ public class RuleScorer implements Scorer {
             new Term("volume surge", "market", "volumeRatio", 5, 10),
             new Term("volume surge", "market", "volumeRatio", 20, 20)), CATALYST_TERMS);
 
+    /** The market terms read from the 30 minute view; the social and catalyst terms stay those of the window. */
+    public static final List<Term> LONG_MARKET_TERMS = List.of(
+            new Term("price jump over 30 min", "market", "return30", 0.05, 20),
+            new Term("price jump over 30 min", "market", "return30", 0.15, 35),
+            new Term("traded volume over 30 min", "market", "volume30", 100_000, 10),
+            new Term("traded volume over 30 min", "market", "volume30", 1_000_000, 20),
+            new Term("volume surge over 30 min", "market", "volumeRatio30", 5, 10),
+            new Term("volume surge over 30 min", "market", "volumeRatio30", 20, 20));
+
+    public static final List<Term> LONG_TERMS = concat(concat(
+            TERMS.stream().filter(t -> t.group().equals("social")).toList(), LONG_MARKET_TERMS), CATALYST_TERMS);
+
     /** Same shape over z-scores (see {@link AnomalyBaseline}); a z-score below the history minimum is absent. */
     public static final List<Term> ANOMALY_TERMS = concat(List.of(
             new Term("mention surge", "social", "z.mentionRatio", 3, 20),
@@ -64,18 +81,25 @@ public class RuleScorer implements Scorer {
 
     private final String version;
     private final List<Term> terms;
+    private final List<Term> longTerms;
 
     public RuleScorer() {
-        this(VERSION, TERMS);
+        this(VERSION, TERMS, LONG_TERMS);
     }
 
-    private RuleScorer(String version, List<Term> terms) {
+    private RuleScorer(String version, List<Term> terms, List<Term> longTerms) {
         this.version = version;
         this.terms = terms;
+        this.longTerms = longTerms;
     }
 
     public static RuleScorer anomaly() {
-        return new RuleScorer(ANOMALY_VERSION, ANOMALY_TERMS);
+        return new RuleScorer(ANOMALY_VERSION, ANOMALY_TERMS, null);
+    }
+
+    /** The rule tables without the 30 minute view: market terms from the scored window only. */
+    public static RuleScorer shortOnly() {
+        return new RuleScorer(VERSION, TERMS, null);
     }
 
     @Override
@@ -90,16 +114,28 @@ public class RuleScorer implements Scorer {
                 f.staleSources(), null);
     }
 
+    /** The fired terms of whichever table scores higher; the window's own table wins a tie. */
     private Map<String, Term> fired(Features f) {
+        Map<String, Term> own = fired(f, terms);
+        if (longTerms == null) return own;
+        Map<String, Term> longView = fired(f, longTerms);
+        return sum(longView) > sum(own) ? longView : own;
+    }
+
+    private static Map<String, Term> fired(Features f, List<Term> table) {
         Map<String, Term> perTerm = new LinkedHashMap<>();
-        for (Term t : terms) {
+        for (Term t : table) {
             if (f.values().getOrDefault(t.feature(), 0.0) >= t.atLeast()) perTerm.put(t.name(), t);
         }
         return perTerm;
     }
 
+    private static double sum(Map<String, Term> fired) {
+        return fired.values().stream().mapToDouble(Term::points).sum();
+    }
+
     private double points(Features f) {
-        return fired(f).values().stream().mapToDouble(Term::points).sum();
+        return sum(fired(f));
     }
 
     @Override

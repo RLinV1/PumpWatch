@@ -13,11 +13,19 @@ class SourceRegistryTest {
     }
 
     @Test
-    void failsFastWhenRequiredUserAgentMissing() {
-        assertThatThrownBy(() -> registry(new SourcesProperties.Source(300, " ", true, true)))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("sec")
+    void enabledSourceWithoutRequiredUserAgentStaysOffInsteadOfFailingStartup() {
+        var r = registry(new SourcesProperties.Source(300, " ", true, true));
+        assertThat(r.ready("sec")).isFalse();
+        assertThatThrownBy(() -> r.userAgent("sec")).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("user-agent");
+    }
+
+    @Test
+    void enabledSourceWithUserAgentIsReady() {
+        assertThat(registry(new SourcesProperties.Source(300, "pumpwatch me@example.com", true, true)).ready("sec"))
+                .isTrue();
+        assertThat(registry(new SourcesProperties.Source(300, "pumpwatch me@example.com", true, false)).ready("sec"))
+                .isFalse();
     }
 
     @Test

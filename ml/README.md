@@ -15,6 +15,14 @@ python -m pumpml vol-train --synthetic                            # quantile mod
 Volatility models trained before `model.json` got `"format": 2` (and the `har_band_shift` fix) are refused by the JVM,
 which serves the default baseline instead. Retrain them with `vol-train`.
 
+Replay benchmark (scores the real Java topology's output on generated market episodes; see `docs/ml/detection-benchmark.md`):
+
+```
+# from the repo root, after mvn install: replays 10 scenario kinds x 20 episodes, a few minutes per batch
+mvn -pl pipeline test -Dtest=DetectionBenchmarkTest -Dbench.out=$PWD/replay.csv -Dbench.perKind=20 -Dsurefire.failIfNoSpecifiedTests=false
+python -m pumpml replay-bench --data ../replay.csv --out replay-report.json   # rules, anomaly, 30 min view, learned models
+```
+
 Use `--data labels.csv` (columns: `episode_id, ticker, kind, label, window_end, peak_time`, then the feature names in
 `pumpml/features.py`) once the labeled dataset exists (issue #34), and `--bars bars.csv --watchlist A B` for volatility
 (one-minute bars: `ticker, timestamp, open, high, low, close, volume`).

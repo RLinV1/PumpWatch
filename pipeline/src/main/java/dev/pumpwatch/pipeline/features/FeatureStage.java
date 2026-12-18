@@ -69,6 +69,7 @@ public final class FeatureStage {
     static final String CTX_STORE = "ctx";
     static final String ANOMALY_STORE = "anomaly-history";
     static final String BARS_STORE = "vol-bars";
+    static final String LONG_VIEW_STORE = "long-view";
     private static final Logger log = LoggerFactory.getLogger(FeatureStage.class);
     private static final Serde<Agg> AGG = jsonSerde(Agg.class);
     private static final Serde<Ctx> CTX = jsonSerde(Ctx.class);
@@ -93,6 +94,8 @@ public final class FeatureStage {
         b.addStateStore(Stores.keyValueStoreBuilder(Stores.persistentKeyValueStore(ANOMALY_STORE), Serdes.String(),
                 Serdes.String()).withLoggingEnabled(Map.of()));
         b.addStateStore(Stores.keyValueStoreBuilder(Stores.persistentKeyValueStore(BARS_STORE), Serdes.String(),
+                Serdes.String()).withLoggingEnabled(Map.of()));
+        b.addStateStore(Stores.keyValueStoreBuilder(Stores.persistentKeyValueStore(LONG_VIEW_STORE), Serdes.String(),
                 Serdes.String()).withLoggingEnabled(Map.of()));
         KStream<String, Agg> m = input(b, Topics.MENTIONS, consumed, meters).flatMapValues(FeatureStage::mentionDelta);
         KStream<String, Agg> t = input(b, Topics.TICKS, consumed, meters).flatMapValues(FeatureStage::tickDelta);
@@ -131,7 +134,8 @@ public final class FeatureStage {
                     .suppress(Suppressed.untilWindowCloses(Suppressed.BufferConfig.unbounded())
                             .withName("final-" + minutes + "m"))
                     .toStream()
-                    .processValues(() -> new WithContext(minutes, baselineMentionsPerMinute), CTX_STORE, ANOMALY_STORE, BARS_STORE)
+                    .processValues(() -> new WithContext(minutes, baselineMentionsPerMinute), CTX_STORE, ANOMALY_STORE, BARS_STORE,
+                            LONG_VIEW_STORE)
                     .map((w, f) -> KeyValue.pair(w.key(), Json.toJson(f)))
                     .to(Topics.FEATURES, Produced.with(Serdes.String(), Serdes.String()));
         }
@@ -149,7 +153,7 @@ public final class FeatureStage {
         private final double baselinePerMinute;
         private FixedKeyProcessorContext<Windowed<String>, Features> context;
         private TimestampedKeyValueStore<String, Ctx> store;
-        private KeyValueStore<String, String> anomaly, barStore;
+        private KeyValueStore<String, String> anomaly, barStore, longView;
 
         WithContext(int minutes, double baselinePerMinute) {
             this.minutes = minutes;
@@ -162,6 +166,7 @@ public final class FeatureStage {
             this.store = context.getStateStore(CTX_STORE);
             this.anomaly = context.getStateStore(ANOMALY_STORE);
             this.barStore = context.getStateStore(BARS_STORE);
+            this.longView = context.getStateStore(LONG_VIEW_STORE);
         }
 
         @Override
@@ -179,6 +184,15 @@ public final class FeatureStage {
             anomaly.put(key, Json.toJson(h.observe(f.values())));
             String bars = barStore.get(r.key().key());
             if (bars != null) values.putAll(Json.fromJson(bars, Bars.class).features(r.key().window().endTime()));
+            if (minutes == LongView.WINDOW_MINUTES) {
+                // 5 minute windows close in event-time order per ticker, so the chained 30 minute view is the same in replay
+                String tk = r.key().key();
+                long endSecond = r.key().window().endTime().getEpochSecond();
+                String lv = longView.get(tk);
+                LongView view = (lv == null ? LongView.EMPTY : Json.fromJson(lv, LongView.class)).add(endSecond, f.values());
+                longView.put(tk, Json.toJson(view));
+                values.putAll(view.features(endSecond));
+            }
             context.forward(r.withValue(new Features(f.schemaVersion(), f.eventTime(), f.ingestTime(), f.ticker(),
                     f.windowStart(), f.windowEnd(), f.windowMinutes(), values, f.staleSources())));
         }
@@ -205,8 +219,12 @@ public final class FeatureStage {
     static Features toFeatures(Windowed<String> w, int minutes, Agg a, Ctx ctx, double fallbackMentionsPerMinute) {
         Instant start = w.window().startTime(), end = w.window().endTime();
         Ctx.Baseline base = ctx.baseline(start.toEpochMilli());
-        // without a full hour of history the configured mention baseline stands in and the volume ratio is neutral
-        double mentionBase = base.known() ? base.mentionsPerMinute() : fallbackMentionsPerMinute;
+        // without a full hour of history the configured mention baseline stands in and the volume ratio is neutral.
+        // The same holds per input when the history has none of it (trades but no posts, or posts but no trades):
+        // a zero trailing rate is no baseline, and dividing by it turned the first post or trade into a huge ratio.
+        boolean mentionsKnown = base.known() && base.mentionsPerMinute() > 0;
+        boolean volumeKnown = base.known() && base.volumePerMinute() > 0;
+        double mentionBase = mentionsKnown ? base.mentionsPerMinute() : fallbackMentionsPerMinute;
         Map<String, Double> v = new HashMap<>();
         v.put("mentions", (double) a.mentions());
         v.put("distinctAuthors", (double) a.authors().size());
@@ -218,7 +236,7 @@ public final class FeatureStage {
         v.put("dollarVolume", a.dollarMicros() / 1e6);
         v.put("return", a.windowReturn());
         v.put("volatility", a.realisedVolatility());
-        v.put("volumeRatio", base.known() ? a.volume() / Math.max(1.0, base.volumePerMinute() * minutes) : 1.0);
+        v.put("volumeRatio", volumeKnown ? a.volume() / Math.max(1.0, base.volumePerMinute() * minutes) : 1.0);
         v.putAll(ctx.catalystFeatures(start.toEpochMilli(), end.toEpochMilli()));
         return new Features(SchemaVersions.FEATURES, end, Instant.now(), w.key(), start, end, minutes, v, null);
     }

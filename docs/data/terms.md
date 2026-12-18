@@ -2,7 +2,7 @@
 
 Findings from reading the providers' own pages. Companion to the register in [sources.md](sources.md) and the evidence in [free-use-audit.md](free-use-audit.md).
 
-All news and filing sources are off by default. Rate limits are the values configured in
+All news and filing sources are off by default except SEC EDGAR 8-K filings, which start once `SEC_USER_AGENT` names a contact (owner's decision, 2026-12-13). Rate limits are the values configured in
 `connectors/src/main/resources`; terms status is copied from [sources.md](sources.md).
 The findings below were checked on 2026-11-11 against the providers' own pages. They are drafts
 and none of the OpenSpec tasks are ticked until the owner confirms them. This is not legal advice.
