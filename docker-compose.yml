@@ -225,6 +225,8 @@ services:
   proxy:
     profiles: ["apps"]
     image: caddy:2-alpine
+    environment:
+      DATA_MODE: ${DATA_MODE:-mock}
     ports:
       - "${PROXY_BIND:-127.0.0.1}:${PROXY_PORT:-80}:80"
     volumes:
