@@ -22,7 +22,7 @@ class AlpacaSignalsConfig {
                                                   @Value("${pumpwatch.watchlist}") List<String> watchlist,
                                                   ConnectorPublishers publishers, SourceRegistry registry, Clock clock) {
         AlpacaSignalsConnector.validate(props, watchlist); // fail before creating the publisher
-        var data = new HttpMarketData(HttpTradeHistory.jdk(HttpClient.newHttpClient()), props,
+        var data = new HttpMarketData(HttpTradeHistory.jdk(HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(10)).build()), props,
                 registry.rateLimiter(AlpacaSignalsConnector.NAME), clock);
         return new AlpacaSignalsConnector(props, watchlist, data, publishers.create(AlpacaSignalsConnector.NAME), clock);
     }

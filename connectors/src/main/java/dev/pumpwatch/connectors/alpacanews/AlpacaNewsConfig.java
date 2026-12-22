@@ -20,7 +20,7 @@ class AlpacaNewsConfig {
     @Bean
     AlpacaNewsSource alpacaNewsSource(AlpacaNewsProperties props, @Value("${pumpwatch.watchlist}") List<String> watchlist,
                                       SourceRegistry registry, Clock clock) {
-        var client = HttpClient.newHttpClient();
+        var client = HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(10)).build();
         var history = new HttpNewsHistory(HttpTradeHistory.jdk(client), "https://data.alpaca.markets", props.keyId(),
                 props.secretKey(), registry.rateLimiter(AlpacaNewsSource.NAME), clock);
         return new AlpacaNewsSource(props, watchlist, new JdkTradeStream(client), history, clock);

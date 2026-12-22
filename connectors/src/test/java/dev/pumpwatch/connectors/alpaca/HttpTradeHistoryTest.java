@@ -49,4 +49,14 @@ class HttpTradeHistoryTest {
         assertThat(all.get(0).time()).isEqualTo(Instant.parse("2026-01-02T15:00:01.5Z"));
         assertThat(all.get(0).price()).isEqualByComparingTo("21.5");
     }
+
+    @Test
+    void aMalformedTradeIsSkippedAndTheRestOfThePageKept() throws Exception {
+        var page = HttpTradeHistory.parse("""
+                {"trades":{"GME":[{"t":"2026-01-02T15:00:01Z","x":"V","p":21.5,"s":10,"i":1},
+                 {"t":"not a time","x":"V","p":21.5,"s":10,"i":2},{"x":"V","s":10,"i":3},
+                 {"t":"2026-01-02T15:00:04Z","x":"V","p":21.7,"s":10,"i":4}]},"next_page_token":"tok"}""");
+        assertThat(page.trades()).extracting(Trade::dedupeKey).containsExactly("GME:1", "GME:4");
+        assertThat(page.nextPageToken()).isEqualTo("tok");
+    }
 }

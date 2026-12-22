@@ -34,9 +34,10 @@ public class SeenItems {
 
     @Scheduled(cron = "0 23 3 * * *")
     public int purgeOld() {
-        return jdbc.update("""
-                DELETE FROM seen_items WHERE first_seen < now()
-                    - make_interval(days => CASE WHEN source = 'bluesky' THEN ? ELSE ? END)""",
-                BLUESKY_RETENTION_DAYS, RETENTION_DAYS);
+        // two range deletes, so both can use the first_seen index (a CASE on source cannot)
+        return jdbc.update("DELETE FROM seen_items WHERE source = 'bluesky' AND first_seen < now() - make_interval(days => ?)",
+                BLUESKY_RETENTION_DAYS)
+                + jdbc.update("DELETE FROM seen_items WHERE source <> 'bluesky' AND first_seen < now() - make_interval(days => ?)",
+                RETENTION_DAYS);
     }
 }

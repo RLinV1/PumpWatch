@@ -25,6 +25,7 @@ class JdkTradeStreamTest {
         var client = mock(HttpClient.class);
         var jdkListener = new AtomicReference<WebSocket.Listener>();
         when(client.newWebSocketBuilder()).thenReturn(builder);
+        when(builder.connectTimeout(any())).thenReturn(builder);
         when(builder.buildAsync(any(), any())).thenAnswer(inv -> {
             jdkListener.set(inv.getArgument(1));
             return CompletableFuture.completedFuture(ws);

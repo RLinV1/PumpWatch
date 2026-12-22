@@ -199,9 +199,12 @@ class BlueskyConnectorTest {
     void postIsNotMarkedSeenWhenConnectorStoppedBeforeItWasAccepted() throws Exception {
         run(List.of()); // started, then stopped below: the offer loop never runs
         connector.stop();
+        var savedAtStop = positions.saved.get("bluesky");
         connector.onMessage(lines("jetstream-sample.jsonl").get(0));
+        connector.stop();
         assertThat(seen.marked).isEmpty();
         assertThat(sent).isEmpty();
+        assertThat(positions.saved.get("bluesky")).isEqualTo(savedAtStop); // the cursor did not move past the post
     }
 
     @Test

@@ -35,7 +35,7 @@ class SecConfig {
     @Bean(initMethod = "start", destroyMethod = "stop")
     SecConnector secConnector(SecProperties props, ConnectorPublishers publishers, SourceRegistry registry,
                               SeenItems seen, JdbcTemplate jdbc, Clock clock) {
-        var http = new SecHttp(SecHttp.jdk(HttpClient.newHttpClient()), registry.rateLimiter(SecConnector.NAME),
+        var http = new SecHttp(SecHttp.jdk(HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(10)).build()), registry.rateLimiter(SecConnector.NAME),
                 registry.userAgent(SecConnector.NAME), d -> Thread.sleep(d));
         var publisher = publishers.create(SecConnector.NAME);
         var sink = new SecConnector.Sink() {

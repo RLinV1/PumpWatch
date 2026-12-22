@@ -94,6 +94,8 @@ public final class RssSource implements NewsSource {
             if (a == null) log.warn("RSS {} item skipped (no id or no usable pubDate): {}", source, item.title());
             else sink.publish(a);
         }
+        // a stop mid-feed refused some items: keep the old validators so the next poll fetches them, not a 304
+        if (sink.stopping()) return;
         store.save(feed, new FeedState(r.etag(), r.lastModified())); // after publishing: a crash refetches, never skips
         sink.fetched();
     }

@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.pumpwatch.common.Json;
 import dev.pumpwatch.connectors.core.RateLimiter;
 import java.io.IOException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -18,6 +20,7 @@ import java.util.List;
 
 /** Pages through {@code GET /v2/stocks/trades}; every request waits on the rate limiter. */
 public final class HttpTradeHistory implements TradeHistory {
+    private static final Logger log = LoggerFactory.getLogger(HttpTradeHistory.class);
     public record Response(int status, String body, String retryAfterSeconds) {}
 
     /** Seam over the HTTP call so tests can fake it. Headers carry the credentials: implementations must not log them. */
@@ -80,9 +83,17 @@ public final class HttpTradeHistory implements TradeHistory {
     static Page parse(String body) throws IOException {
         var root = MAPPER.readTree(body);
         var out = new ArrayList<Trade>();
+        int[] skipped = {0};
         root.path("trades").fields().forEachRemaining(e -> {
-            for (var n : e.getValue()) out.add(Trade.parse(n, e.getKey()));
+            for (var n : e.getValue()) {
+                try {
+                    out.add(Trade.parse(n, e.getKey()));
+                } catch (RuntimeException bad) { // one malformed trade must not fail the page and stall the gap fill
+                    skipped[0]++;
+                }
+            }
         });
+        if (skipped[0] > 0) log.warn("skipped {} malformed trades in a history page", skipped[0]);
         var next = root.path("next_page_token");
         return new Page(out, next.isNull() || next.isMissingNode() ? null : next.asText());
     }

@@ -31,7 +31,7 @@ public final class JdkTradeStream implements TradeStream {
     public Connection open(URI uri, Listener listener) {
         var closedOnce = new AtomicBoolean();
         var text = new StringBuilder();
-        return new Conn(client.newWebSocketBuilder().buildAsync(uri, new WebSocket.Listener() {
+        return new Conn(client.newWebSocketBuilder().connectTimeout(java.time.Duration.ofSeconds(30)).buildAsync(uri, new WebSocket.Listener() {
             @Override
             public CompletionStage<?> onText(WebSocket w, CharSequence data, boolean last) {
                 text.append(data);

@@ -19,7 +19,7 @@ import java.util.stream.Collectors;
 /** {@code app.bsky.actor.getProfiles} on the public AppView (no auth, 25 actors per call). */
 public class JdkProfileClient implements ProfileClient {
     private static final ObjectMapper MAPPER = Json.newMapper();
-    private final HttpClient http = HttpClient.newHttpClient();
+    private final HttpClient http = HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(10)).build();
 
     @Override
     public Map<String, Instant> createdAt(List<String> dids) throws Exception {

@@ -35,6 +35,11 @@ public final class NewsSink {
         return true;
     }
 
+    /** True once the scheduler is stopping (or this thread was interrupted): later publishes are refused. */
+    public boolean stopping() {
+        return stopped.getAsBoolean() || Thread.currentThread().isInterrupted();
+    }
+
     public void fetched() {
         publisher.markFetched();
     }
