@@ -23,10 +23,10 @@ from .base import AgentResult
 from .prompts import SYSTEM_PROMPT
 
 
-def _mock_worker(connection, question: str, run) -> None:
+def _mock_worker(connection, question: str, context: str, run) -> None:
     """Keep blocking providers in a process whose entire lifetime the request owns."""
     try:
-        connection.send((True, run(question)))
+        connection.send((True, run(question, context)))
     except Exception:  # noqa: BLE001 (provider messages may contain secrets)
         connection.send((False, None))
     finally:
@@ -40,14 +40,14 @@ def _remaining(deadline: float) -> float:
     return remaining
 
 
-def _run_mock(question: str, deadline: float) -> AgentResult:
+def _run_mock(question: str, context: str, deadline: float) -> AgentResult:
     from . import mock_agent
 
     _remaining(deadline)
     # Spawn works on Windows and avoids forking a multithreaded web server on Linux.
-    context = multiprocessing.get_context("spawn")
-    receive, send = context.Pipe(duplex=False)
-    worker = context.Process(target=_mock_worker, args=(send, question, mock_agent.run), daemon=True)
+    spawn = multiprocessing.get_context("spawn")
+    receive, send = spawn.Pipe(duplex=False)
+    worker = spawn.Process(target=_mock_worker, args=(send, question, context, mock_agent.run), daemon=True)
     try:
         worker.start()
         send.close()
@@ -78,12 +78,12 @@ def run_agent(question: str, context: str = "") -> AgentResult:
     """One deadline covers Gemini, mock tools, and fallback, including process startup."""
     deadline = time.monotonic() + config.ASSISTANT_TIMEOUT_SEC
     if config.use_mock_llm():
-        return _run_mock(question, deadline)
+        return _run_mock(question, context, deadline)
     try:
         return asyncio.run(asyncio.wait_for(_run_gemini(question, context), max(_remaining(deadline) - config.MOCK_RESERVE_SEC, 1)))
     except Exception as exc:  # noqa: BLE001 (only the failure type is logged)
         print(f"gemini agent failed: {type(exc).__name__}", file=sys.stderr)
-        result = _run_mock(question, deadline)
+        result = _run_mock(question, context, deadline)
         result.note = "Gemini was unavailable, so the rule-based mock agent answered."
         return result
 

@@ -81,6 +81,30 @@ test("mock SSE sends labeled aggregate flags and supports event-id resume", asyn
   } finally { await reader.cancel(); }
 });
 
+test("mock SSE caps open streams per client like the API", async () => {
+  const readers = [];
+  try {
+    for (let i = 0; i < 5; i++) {
+      const response = await fetch(`${base}/api/v1/flags/stream`);
+      assert.equal(response.status, 200);
+      readers.push(response.body.getReader());
+      await readers.at(-1).read();
+    }
+    const refused = await fetch(`${base}/api/v1/flags/stream`);
+    assert.equal(refused.status, 503);
+    assert.equal((await refused.json()).error, "too many open streams");
+    await readers.pop().cancel();
+    let reopened;
+    for (let i = 0; i < 50 && reopened?.status !== 200; i++) {
+      await reopened?.body?.cancel();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      reopened = await fetch(`${base}/api/v1/flags/stream`);
+    }
+    assert.equal(reopened.status, 200);
+    readers.push(reopened.body.getReader());
+  } finally { await Promise.all(readers.map((reader) => reader.cancel())); }
+});
+
 test("mock scores and flags carry a valid mock swing", async () => {
   const { validSwing } = await import("../lib/api.ts");
   const scores = (await (await fetch(`${base}/api/v1/watchlist`)).json()).data;

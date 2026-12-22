@@ -22,7 +22,8 @@ class OutcomeStageTest {
 
     private static String flag(Instant at, String ticker) {
         return Json.toJson(new Flag(1, at, at, ticker, at,
-                new Flag.Evidence(72, "rules-v1", List.of(), 10, 100, null)));
+                new Flag.Evidence(72, "rules-v1", List.of(), 10, 100,
+                        new Flag.CatalystCheck(false, at.minus(Duration.ofHours(1)), at, List.of()))));
     }
 
     private List<FlagOutcome> run(Object[][] events) {
@@ -88,6 +89,35 @@ class OutcomeStageTest {
         assertThat(out).singleElement().satisfies(o -> {
             assertThat(o.priceAtFlag()).isEqualTo(4.0);
             assertThat(o.returnAtHorizon()).isCloseTo(0.25, within(1e-9));
+        });
+    }
+
+    @Test
+    void aDelayedFlagUsesTheLastTradeAtTheFlagAndKeepsThePeakAlreadySeen() {
+        var out = run(new Object[][] {
+                {"tick", "PUMP", T.minusSeconds(15), "2.00"},
+                {"tick", "PUMP", T.plusSeconds(10), "4.00"},
+                {"tick", "PUMP", T.plusSeconds(30), "3.00"},
+                {"flag", "PUMP", T},
+                {"tick", "PUMP", after(Duration.ofHours(1)), "2.50"}});
+        assertThat(out).singleElement().satisfies(o -> {
+            assertThat(o.priceAtFlag()).isEqualTo(2.0);
+            assertThat(o.peakReturn()).isEqualTo(1.0);
+            assertThat(o.drawdownFromPeak()).isEqualTo(-0.375);
+            assertThat(o.dumped()).isTrue();
+        });
+    }
+
+    @Test
+    void aDelayedFlagWithoutAnEarlierTradeUsesTheFirstTradeAfterIt() {
+        var out = run(new Object[][] {
+                {"tick", "NEW", T.plusSeconds(10), "2.00"},
+                {"tick", "NEW", T.plusSeconds(30), "4.00"},
+                {"flag", "NEW", T},
+                {"tick", "NEW", after(Duration.ofHours(1)), "3.00"}});
+        assertThat(out).singleElement().satisfies(o -> {
+            assertThat(o.priceAtFlag()).isEqualTo(2.0);
+            assertThat(o.peakReturn()).isEqualTo(1.0);
         });
     }
 

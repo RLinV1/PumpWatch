@@ -14,10 +14,10 @@ from portfolio_risk.agent import client, mock_agent
 from portfolio_risk.agent.base import AgentResult
 
 
-def slow_mock(question):
+def slow_mock(question, context=""):
     path = Path(question)
     path.with_suffix(".started").write_text("started")
-    time.sleep(20)
+    time.sleep(60)
     path.write_text("completed")
     return AgentResult(answer="too late")
 
@@ -26,7 +26,7 @@ def slow_mock(question):
 def test_slow_mock_and_fallback_stop_within_shared_deadline(monkeypatch, tmp_path, fallback):
     monkeypatch.setenv("USE_MOCK_LLM", "0" if fallback else "1")
     # Spawned workers re-import pandas and yfinance: about 1 s on CI, over 5 s on a Windows laptop.
-    monkeypatch.setattr(config, "ASSISTANT_TIMEOUT_SEC", 12.0)
+    monkeypatch.setattr(config, "ASSISTANT_TIMEOUT_SEC", 20.0)
     monkeypatch.setattr(mock_agent, "run", slow_mock)
 
     async def unavailable(question, context):
@@ -40,7 +40,7 @@ def test_slow_mock_and_fallback_stop_within_shared_deadline(monkeypatch, tmp_pat
     started = time.monotonic()
     with pytest.raises(TimeoutError):
         client.run_agent(str(completed))
-    assert time.monotonic() - started < 12.8
+    assert time.monotonic() - started < config.ASSISTANT_TIMEOUT_SEC + 0.8
     assert completed.with_suffix(".started").exists(), "slow tool must actually have started"
     assert not completed.exists()
     assert {p.pid for p in multiprocessing.active_children()} == before
@@ -75,7 +75,7 @@ def test_normal_mock_response_survives_process_boundary(monkeypatch):
 
 
 
-def failed_mock(question):
+def failed_mock(question, context=""):
     raise RuntimeError("private provider credentials")
 
 
