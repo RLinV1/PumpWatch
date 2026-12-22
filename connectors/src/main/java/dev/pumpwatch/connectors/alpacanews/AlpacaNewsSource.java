@@ -45,6 +45,8 @@ public final class AlpacaNewsSource implements NewsSource {
     private volatile boolean stopped;
     private volatile TradeStream.Connection current;
     private volatile Instant lastSeen; // newest created_at seen; in memory only, a restart falls back to backfill-minutes
+    /** Start of a backfill that has not finished (a page failed or the source stopped), or null. */
+    private volatile Instant unfinishedGapFrom;
 
     AlpacaNewsSource(AlpacaNewsProperties props, List<String> watchlist, TradeStream stream, NewsHistory history,
                      Clock clock) {
@@ -98,7 +100,8 @@ public final class AlpacaNewsSource implements NewsSource {
         var subscribed = new CompletableFuture<Void>();
         var closed = new CompletableFuture<Void>();
         // taken before connecting: live articles that arrive during the handshake must not shorten the backfill
-        Instant from = lastSeen != null ? lastSeen : clock.instant().minus(Duration.ofMinutes(props.backfillMinutes()));
+        Instant from = unfinishedGapFrom != null ? unfinishedGapFrom
+                : lastSeen != null ? lastSeen : clock.instant().minus(Duration.ofMinutes(props.backfillMinutes()));
         try {
             current = stream.open(URI.create(STREAM_URL), new TradeStream.Listener() {
                 @Override
@@ -125,7 +128,8 @@ public final class AlpacaNewsSource implements NewsSource {
                         + SUBSCRIBE_TIMEOUT_SECONDS + "s");
             }
             if (!subscribed.isDone()) throw new IllegalStateException("Alpaca News closed before subscribing (auth failed?)");
-            gapFill(sink, from);
+            unfinishedGapFrom = from; // live articles move lastSeen during the backfill; resume from here if it fails
+            if (gapFill(sink, from)) unfinishedGapFrom = null;
             while (!closed.isDone() && !stopped) {
                 try {
                     closed.get(10, TimeUnit.SECONDS);
@@ -175,7 +179,8 @@ public final class AlpacaNewsSource implements NewsSource {
         }
     }
 
-    private void gapFill(NewsSink sink, Instant from) throws Exception {
+    /** True when every page was read. */
+    private boolean gapFill(NewsSink sink, Instant from) throws Exception {
         Instant end = clock.instant();
         log.info("Alpaca News backfill from {} to {}", from, end);
         String token = null;
@@ -185,6 +190,7 @@ public final class AlpacaNewsSource implements NewsSource {
             token = page.nextPageToken();
             sink.fetched();
         } while (token != null && !stopped);
+        return token == null;
     }
 
     private void publish(NewsSink sink, JsonNode n) {

@@ -189,6 +189,25 @@ class AlpacaNewsSourceTest {
     }
 
     @Test
+    void aBackfillThatFailsResumesFromItsOwnStartNotFromALiveArticle() throws Exception {
+        var s = new FakeStream();
+        s.connections.add(List.of("[" + news(9, "Live", "2026-01-02T15:59:00Z", "GME") + "]"));
+        s.connections.add(List.of());
+        var asked = new ArrayList<Instant>();
+        NewsHistory history = (sy, start, end, tok) -> {
+            asked.add(start);
+            if (asked.size() == 1) throw new java.io.IOException("HTTP 500");
+            return new NewsHistory.Page(List.of(item(2, "2026-01-02T15:20:00Z")), null);
+        };
+        var src = source(s, history, true, List.of());
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> src.run(sink)).isInstanceOf(java.io.IOException.class);
+        src.run(sink);
+
+        assertThat(asked).containsExactly(NOW.minusSeconds(3600), NOW.minusSeconds(3600)); // not 15:59, the live one
+        assertThat(articles()).extracting(ArticleRecord::itemId).containsExactlyInAnyOrder("9", "2");
+    }
+
+    @Test
     void malformedArticleIsSkippedWithoutClosingTheConnection() throws Exception {
         var s = new FakeStream();
         s.stopOnClose = true;

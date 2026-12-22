@@ -237,6 +237,21 @@ class AlpacaConnectorTest {
     }
 
     @Test
+    void aFailingGapFillKeepsTheSavedPositionAtItsStartDespiteLiveTrades() throws Exception {
+        var s = new FakeStream();
+        for (int i = 0; i < 5; i++)
+            s.connections.add(List.of("[" + trade("GME", "2", 1, "2026-01-02T15:59:0" + i + "Z", 100 + i) + "]"));
+        TradeHistory failing = (sy, start, end, tok) -> { throw new java.io.IOException("HTTP 500"); };
+        positions.saved.put("alpaca", "2026-01-02T15:30:00Z");
+        var c = connector(s, failing, List.of("GME"));
+        c.start();
+        Thread.sleep(300);
+        c.stop();
+        assertThat(ticks()).isNotEmpty(); // the live trade was published
+        assertThat(positions.saved.get("alpaca")).isEqualTo("2026-01-02T15:30:00Z"); // but the gap is still owed
+    }
+
+    @Test
     void savedPositionStartsAGapFillAndItIsBoundedTo24Hours() throws Exception {
         var s = new FakeStream();
         s.connections.add(List.of());
