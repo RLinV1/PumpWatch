@@ -1,4 +1,4 @@
-"""python -m pumpml train|evaluate|vol-baseline|vol-train|vol-evaluate|replay-bench|bars-fetch|bars-bench|trades-fetch|trades-bench|news-fetch|news-bench|suspensions|crypto-fetch|crypto-bench   (add --synthetic to use the fixture data)"""
+"""python -m pumpml train|evaluate|vol-baseline|vol-train|vol-evaluate|replay-bench|bars-fetch|bars-bench|trades-fetch|trades-bench|news-fetch|news-bench|real-fetch|real-bench|suspensions|crypto-fetch|crypto-bench   (add --synthetic to use the fixture data)"""
 import argparse
 import json
 from pathlib import Path
@@ -73,6 +73,12 @@ def main(argv=None):
     nb = sub.add_parser("news-bench", help="score real news moves with and without the opt-in stale-news setting")
     nb.add_argument("--data", help="folder from news-fetch (default ml/data/news)")
     nb.add_argument("--out", help="write the full report here as JSON")
+    rf = sub.add_parser("real-fetch", help="bars-fetch, trades-fetch and news-fetch in one step (your keys, your machine)")
+    rf.add_argument("--trade-days", type=int, default=5, help="trade days per episode")
+    rf.add_argument("--news-days", type=int, default=30, help="days of news to read, ending yesterday")
+    rf.add_argument("--symbols", help="comma-separated news symbols (default WATCHLIST from the environment)")
+    rx = sub.add_parser("real-bench", help="bars-, trades- and news-bench on what real-fetch saved, with one verdict each")
+    rx.add_argument("--out", help="report folder (default ml/data/real-bench, gitignored)")
     su = sub.add_parser("suspensions", help="SEC trading suspensions not yet in the label set, for review")
     su.add_argument("--feed", help="RSS feed URL (default: the SEC trading suspensions feed)")
     su.add_argument("--file", help="read a saved copy of the feed instead of downloading it")
@@ -93,6 +99,17 @@ def main(argv=None):
             print(f"saved to {C.fetch(Path(a.out) if a.out else C.DEFAULT_DIR)}")
             return
         C.run(Path(a.data) if a.data else C.DEFAULT_DIR, a.chunk, a.out, seeds=tuple(range(a.seeds)))
+        return
+
+    if a.cmd in ("real-fetch", "real-bench"):
+        from . import real
+        if a.cmd == "real-fetch":
+            real.fetch(trade_days=a.trade_days, news_days=a.news_days, symbols=a.symbols)
+            print("next: python -m pumpml real-bench")
+            return
+        r = real.bench(out_dir=Path(a.out) if a.out else real.DEFAULT_REPORT)
+        print(r["markdown"])
+        print(f"\nreport: {r['written_to']}")
         return
 
     if a.cmd == "suspensions":

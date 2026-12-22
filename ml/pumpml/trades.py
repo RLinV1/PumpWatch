@@ -286,8 +286,33 @@ def bench(minutes_csv, episodes, level=FLAG_LEVEL) -> dict:
             "median_bursts_per_window": round(float(np.median([r["bursts_per_window"] for r in rs])), 2),
             "median_max_burst_ratio": round(float(np.median([r["max_burst_ratio"] for r in rs])), 2),
         }
-    return {"minutes": str(minutes_csv), "level": level, "episodes_total": len(episodes),
-            "episodes_with_trades": len(rows), "by_class": by_class, "episodes": rows}
+    r = {"minutes": str(minutes_csv), "level": level, "episodes_total": len(episodes),
+         "episodes_with_trades": len(rows), "by_class": by_class, "episodes": rows}
+    r["decision"] = decision(r)
+    return r
+
+
+# The rule in docs/ml/buy-bursts.md, written before any stock data was seen.
+FALSE_ALARM_CLASSES = ("control", "hype_no_manipulation")
+MAX_CONTROL_RISE = 0.1
+
+
+def decision(r: dict) -> str:
+    """Turn pipeline.buy-bursts on only if new pump flags are at least twice the new control and hype flags combined
+    (and at least one), and control flag windows a day rise by less than 0.1."""
+    bc = r["by_class"]
+    if not bc.get("pump"):
+        return "undecided: no pump episode had trades; fetch more before deciding"
+    if not bc.get("control"):
+        return "undecided: no control episode had trades, so false alarms cannot be measured"
+    new_pump = bc["pump"]["newly_flagged"]
+    new_bad = sum(bc[c]["newly_flagged"] for c in FALSE_ALARM_CLASSES if c in bc)
+    # both inputs are rounded to 3 places; round the difference too so 0.30 - 0.20 reads as 0.1, not 0.0999...
+    rise = round(bc["control"]["flag_windows_per_day_bursts"] - bc["control"]["flag_windows_per_day"], 3)
+    facts = f"{new_pump} new pump flags, {new_bad} new control and hype flags, control flag windows a day up {rise:.2f}"
+    if new_pump >= 1 and new_pump >= 2 * new_bad and rise < MAX_CONTROL_RISE:
+        return f"turn on: {facts}"
+    return f"keep off: {facts}"
 
 
 def markdown(r: dict) -> str:
@@ -300,6 +325,7 @@ def markdown(r: dict) -> str:
         lines.append(f"| {c} | {v['episodes']} | {v['days']} | {v['flagged']} | {v['flagged_bursts']} | "
                      f"{v['newly_flagged']} | {v['flag_windows_per_day']:.2f} | {v['flag_windows_per_day_bursts']:.2f} | "
                      f"{v['burst_windows_per_day']:.2f} | {v['median_bursts_per_window']:.1f} |")
+    lines += ["", f"Decision: {r.get('decision') or decision(r)}."]
     return "\n".join(lines)
 
 

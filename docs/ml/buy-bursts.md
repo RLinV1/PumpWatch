@@ -69,7 +69,7 @@ python -m pumpml trades-bench --out data/trades/report.json
 
 A rule written before any stock data was seen, so the run stays a test: turn `pipeline.buy-bursts` on only if the
 new pump episodes are at least twice the new control and hype episodes combined, and control flag windows a day rise
-by less than 0.1. News movers that newly flag are not wrong in themselves (the news rules hold them down live), but
+by less than 0.1 (and at least one pump newly flags). `trades-bench` and `real-bench` print this verdict. News movers that newly flag are not wrong in themselves (the news rules hold them down live), but
 note how many. Do not move the 5 and 20 thresholds to fit this run; if they look wrong, change them, then test on
 episodes that were not in this run.
 
