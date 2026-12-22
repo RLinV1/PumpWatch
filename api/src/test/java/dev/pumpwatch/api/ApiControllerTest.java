@@ -129,12 +129,26 @@ class ApiControllerTest {
 
     @Test
     void tickerPathIsValidated() throws Exception {
-        for (String bad : List.of("gme", "TOOLONG", "G1", "G.M")) {
+        for (String bad : List.of("gme", "ELEVENCHARS", "G1", "G-M")) {
             mvc.perform(get("/api/v1/tickers/" + bad + "/timeline")).andExpect(status().isBadRequest())
                     .andExpect(header().string(Views.NOTICE_HEADER, Views.NOTICE));
         }
         mvc.perform(get("/api/v1/tickers/GME/timeline")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.ticker").value("GME"));
+    }
+
+    @Test
+    void dottedTickersThatIngestStoresHaveATimeline() throws Exception {
+        mvc.perform(get("/api/v1/tickers/BRK.B/timeline")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.ticker").value("BRK.B"));
+    }
+
+    @Test
+    void timelineDatesOutsideWhatPostgresStoresAreA400NotA500() throws Exception {
+        mvc.perform(get("/api/v1/tickers/GME/timeline?from=%2B300000-01-01T00:00:00Z&to=%2B300000-01-01T01:00:00Z"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/tickers/GME/timeline?from=1960-01-01T00:00:00Z&to=1960-01-01T01:00:00Z"))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

@@ -27,6 +27,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 @Component
 public class SseHub implements AutoCloseable {
     static final int BATCH = 100;
+    /** Consecutive failed polls a client sits through before its stream is closed, so a short database blip drops no one. */
+    static final int MAX_POLL_FAILURES = 5;
     private record Poll(String runId, long cursor) {}
 
     private static final class Client {
@@ -35,6 +37,7 @@ public class SseHub implements AutoCloseable {
         final String owner;
         final AtomicBoolean writing = new AtomicBoolean();
         volatile boolean active = true;
+        int pollFailures;
         long cursor;
         Instant lastSent;
 
@@ -80,7 +83,10 @@ public class SseHub implements AutoCloseable {
         }
         Runnable drop = () -> drop(client);
         emitter.onCompletion(drop);
-        emitter.onTimeout(drop);
+        emitter.onTimeout(() -> { // complete, or Spring logs an unhandled AsyncRequestTimeoutException
+            drop(client);
+            complete(client);
+        });
         emitter.onError(e -> drop.run());
         return emitter;
     }
@@ -106,12 +112,15 @@ public class SseHub implements AutoCloseable {
                 flags = repo.flagsAfter(poll.runId(), poll.cursor(), BATCH);
             } catch (RuntimeException e) {
                 for (Client client : group.getValue()) {
-                    fail(client, e);
+                    if (++client.pollFailures >= MAX_POLL_FAILURES) fail(client, e);
                     finish(client);
                 }
                 continue;
             }
-            for (Client client : group.getValue()) submit(client, flags);
+            for (Client client : group.getValue()) {
+                client.pollFailures = 0;
+                submit(client, flags);
+            }
         }
     }
 

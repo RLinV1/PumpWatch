@@ -13,6 +13,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.header.Header;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
@@ -48,8 +49,13 @@ public class Ingest {
                 Flag f = Json.fromJson(r.value(), Flag.class);
                 if (ok(Validator.validate(f), r)) repo.saveFlag(runId, r.topic(), r.partition(), r.offset(), f);
             }
-        } catch (IllegalArgumentException e) { // unparseable payload; database errors propagate and are retried
+        } catch (IllegalArgumentException e) { // unparseable payload; transient database errors propagate and are retried
             log.warn("skipping unparseable record {}-{}@{}: {}", r.topic(), r.partition(), r.offset(), e.getMessage());
+        } catch (DataIntegrityViolationException e) {
+            // The database refuses this record's content (for example a NUL character). Retrying would block the
+            // partition for good, so skip it. The cause class is logged, not the message, which can echo the payload.
+            log.warn("skipping record the database rejected {}-{}@{}: {}", r.topic(), r.partition(), r.offset(),
+                    e.getMostSpecificCause().getClass().getSimpleName());
         }
     }
 

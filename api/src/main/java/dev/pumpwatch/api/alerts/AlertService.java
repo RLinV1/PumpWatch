@@ -83,6 +83,9 @@ public class AlertService {
             try {
                 int status = sender.post(url, d.payload());
                 error = status / 100 == 2 ? null : "HTTP " + status;
+            } catch (InterruptedException e) { // shutting down: leave this and the rest due for the next run
+                Thread.currentThread().interrupt();
+                return;
             } catch (Exception e) {
                 error = e.getClass().getSimpleName(); // messages of URI/IO errors can contain the URL
             }

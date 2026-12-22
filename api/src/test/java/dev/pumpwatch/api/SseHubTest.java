@@ -70,6 +70,24 @@ class SseHubTest {
     }
 
     @Test
+    void aShortDatabaseBlipKeepsStreamsOpenAndALongOutageClosesThem() {
+        when(repo.flagsAfter("live", 41, SseHub.BATCH)).thenThrow(new IllegalStateException("pool timeout"))
+                .thenReturn(List.of());
+        hub.subscribe("live", 41L, "c");
+        hub.tick();
+        assertThat(hub.clientCount()).isEqualTo(1);
+        hub.tick();
+        assertThat(hub.clientCount()).isEqualTo(1);
+
+        when(repo.flagsAfter("live", 7, SseHub.BATCH)).thenThrow(new IllegalStateException("database down"));
+        hub.subscribe("live", 7L, "d");
+        for (int i = 0; i < SseHub.MAX_POLL_FAILURES - 1; i++) hub.tick();
+        assertThat(hub.clientCount()).isEqualTo(2);
+        hub.tick();
+        assertThat(hub.clientCount()).isEqualTo(1);
+    }
+
+    @Test
     void withoutLastEventIdStartsFromNow() {
         when(repo.maxFlagId("live")).thenReturn(10L);
         hub.subscribe("live", null, "c");

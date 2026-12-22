@@ -27,6 +27,14 @@ test("loads a real flag and its ticker history through the same-origin API", asy
   assert.deepEqual(data.timeline, timeline);
 });
 
+test("a dotted ticker such as BRK.B gets its live timeline", async () => {
+  const brk = { ...timeline, ticker: "BRK.B" };
+  serve([{ ...score, ticker: "BRK.B" }], [{ ...flag, ticker: "BRK.B" }], brk);
+  const data = await api.loadLandingData();
+  assert.equal(data.ticker, "BRK.B");
+  assert.deepEqual(data.timeline, brk);
+});
+
 test("a quiet watchlist remains live with no invented flags", async () => {
   serve([score], []);
   const data = await api.loadLandingData();

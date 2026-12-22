@@ -83,7 +83,8 @@ export const STREAM_URL = `${API_URL}/api/v1/flags/stream`;
 
 export type LandingData = { mode: DataMode; ticker: string; score: Score | null; flags: Flag[]; timeline: Timeline };
 
-const validTicker = (t: string) => typeof t === "string" && /^[A-Z]{1,5}$/.test(t);
+// Same rule as the backend Validator, so dotted share classes such as BRK.B are accepted.
+const validTicker = (t: string) => typeof t === "string" && /^[A-Z.]{1,10}$/.test(t);
 const validDate = (s: string) => typeof s === "string" && Number.isFinite(Date.parse(s));
 const validScore = (n: number) => Number.isFinite(n) && n >= 0 && n <= 100;
 const validCount = (n: number) => Number.isSafeInteger(n) && n >= 0;
@@ -218,7 +219,7 @@ function validPublicData(path: string, data: unknown): boolean {
   }
   if (endpoint === "/api/v1/watchlist") return Array.isArray(data) && (data as Score[]).every(validScoreView);
   if (endpoint === "/api/v1/flags") return Array.isArray(data) && (data as Flag[]).every(validFlag);
-  const ticker = /^\/api\/v1\/tickers\/([A-Z]{1,5})\/timeline$/.exec(endpoint)?.[1];
+  const ticker = /^\/api\/v1\/tickers\/([A-Z.]{1,10})\/timeline$/.exec(endpoint)?.[1];
   return !!ticker && validTimeline(data as Timeline) && (data as Timeline).ticker === ticker;
 }
 
