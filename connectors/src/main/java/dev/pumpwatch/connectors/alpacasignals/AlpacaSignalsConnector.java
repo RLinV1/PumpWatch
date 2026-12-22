@@ -1,0 +1,156 @@
+package dev.pumpwatch.connectors.alpacasignals;
+
+import dev.pumpwatch.common.Keys;
+import dev.pumpwatch.common.Topics;
+import dev.pumpwatch.connectors.core.Connector;
+import dev.pumpwatch.connectors.core.ConnectorPublisher;
+import java.io.IOException;
+import java.time.Clock;
+import java.time.DayOfWeek;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZonedDateTime;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Feeds the market signals. Once per New York day it publishes the last {@code barsDays} finished daily bars of every
+ * watchlist ticker (week and month run-ups, and how big a normal day is) and reads open interest; every
+ * {@code interval} during market hours it reads each ticker's option chain and publishes one summary.
+ *
+ * <p>Limit: market hours are weekdays 09:35 to 16:15 New York; exchange holidays are not known, so on a holiday the
+ * chain shows no trading today and nothing is published.
+ */
+public final class AlpacaSignalsConnector implements Connector {
+    static final String NAME = "alpaca-signals";
+    private static final Logger log = LoggerFactory.getLogger(AlpacaSignalsConnector.class);
+    private static final LocalTime OPEN = LocalTime.of(9, 35), CLOSE = LocalTime.of(16, 15);
+
+    /** Where records go; the connector waits while it returns false. */
+    @FunctionalInterface
+    interface Sink {
+        boolean offer(String topic, String key, Object record);
+    }
+
+    private final AlpacaSignalsProperties props;
+    private final List<String> symbols;
+    private final HttpMarketData data;
+    private final ConnectorPublisher publisher;
+    private final Clock clock;
+    private final Map<String, Long> openInterest = new HashMap<>();
+    private LocalDate barsDay;
+    private LocalDate openInterestDay;
+    private volatile boolean stopped;
+    private volatile Thread thread;
+
+    AlpacaSignalsConnector(AlpacaSignalsProperties props, List<String> watchlist, HttpMarketData data,
+                           ConnectorPublisher publisher, Clock clock) {
+        this.symbols = validate(props, watchlist);
+        this.props = props;
+        this.data = data;
+        this.publisher = publisher;
+        this.clock = clock;
+    }
+
+    static List<String> validate(AlpacaSignalsProperties p, List<String> watchlist) {
+        var syms = List.copyOf(new LinkedHashSet<>(watchlist.stream().map(String::trim).filter(s -> !s.isEmpty())
+                .map(Keys::tickerKey).toList()));
+        if (syms.isEmpty()) throw new IllegalStateException("pumpwatch.watchlist is empty; alpaca-signals has nothing to read");
+        if (syms.size() > p.symbolLimit())
+            throw new IllegalStateException("watchlist has " + syms.size() + " symbols but alpaca-signals reads at most "
+                    + p.symbolLimit() + " (pumpwatch.sources.alpaca-signals.symbol-limit)");
+        if (p.keyId() == null || p.keyId().isBlank() || p.secretKey() == null || p.secretKey().isBlank())
+            throw new IllegalStateException("alpaca-signals is enabled but ALPACA_KEY_ID / ALPACA_SECRET_KEY are not set");
+        if (!p.optionsFeed().equals("indicative") && !p.optionsFeed().equals("opra"))
+            throw new IllegalStateException("pumpwatch.sources.alpaca-signals.options-feed must be indicative or opra");
+        return syms;
+    }
+
+    @Override
+    public String name() {
+        return NAME;
+    }
+
+    @Override
+    public void start() {
+        if (thread != null) return;
+        log.info("alpaca-signals starting: {} symbols, {}", symbols.size(), props);
+        thread = Thread.ofPlatform().daemon().name("alpaca-signals").start(this::loop);
+    }
+
+    @Override
+    public void stop() {
+        stopped = true;
+        var t = thread;
+        if (t != null) t.interrupt();
+    }
+
+    private void loop() {
+        int failures = 0;
+        while (!stopped) {
+            Duration wait = props.interval();
+            try {
+                poll(clock.instant(), this::offerWaiting);
+                publisher.markFetched();
+                failures = 0;
+            } catch (InterruptedException e) {
+                return;
+            } catch (Exception e) {
+                failures++;
+                wait = Duration.ofSeconds(Math.min(props.interval().toSeconds(), 30L << Math.min(failures, 4)));
+                log.warn("alpaca-signals failed: {}", e.toString());
+            }
+            try {
+                Thread.sleep(wait);
+            } catch (InterruptedException e) {
+                return;
+            }
+        }
+    }
+
+    private boolean offerWaiting(String topic, String key, Object record) {
+        try {
+            while (!stopped && !publisher.offer(topic, key, record)) Thread.sleep(50);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+        return !stopped;
+    }
+
+    static boolean marketHours(Instant now) {
+        ZonedDateTime ny = now.atZone(HttpMarketData.NEW_YORK);
+        if (ny.getDayOfWeek() == DayOfWeek.SATURDAY || ny.getDayOfWeek() == DayOfWeek.SUNDAY) return false;
+        LocalTime t = ny.toLocalTime();
+        return !t.isBefore(OPEN) && !t.isAfter(CLOSE);
+    }
+
+    /** One cycle; package-private so tests can drive it with a fake clock and sink. */
+    void poll(Instant now, Sink sink) throws IOException, InterruptedException {
+        LocalDate today = LocalDate.ofInstant(now, HttpMarketData.NEW_YORK);
+        if (props.bars() && !today.equals(barsDay)) {
+            var bars = data.dailyBars(symbols, today.minusDays(props.barsDays()), today.minusDays(1));
+            for (var b : bars) if (!sink.offer(Topics.DAILY_BARS, b.ticker(), b)) return;
+            barsDay = today;
+            log.info("alpaca-signals published {} daily bars", bars.size());
+        }
+        if (!props.options() || !marketHours(now)) return;
+        LocalDate until = today.plusDays(props.optionsDays());
+        if (!today.equals(openInterestDay)) {
+            openInterest.clear();
+            for (String s : symbols) openInterest.putAll(data.openInterest(s, today, until));
+            openInterestDay = today;
+        }
+        for (String s : symbols) {
+            var chain = data.snapshots(s, today, until);
+            var activity = OptionsAggregator.aggregate(s, props.optionsFeed(), chain, openInterest, now);
+            if (activity != null && !sink.offer(Topics.OPTIONS_ACTIVITY, activity.ticker(), activity)) return;
+        }
+    }
+}

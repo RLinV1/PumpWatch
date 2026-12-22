@@ -218,6 +218,15 @@ cd ml && python -m pumpml replay-bench --data ../held-s2.csv --out held-s2.json
 | Minute-bar recorder | follow-up | `pumpml bars-fetch` and `bars-bench` for the labeled episodes, run on your machine | `test_bars.py` (fake Alpaca, synthetic bars) |
 | SEC suspensions | follow-up | `pumpml suspensions` lists new suspension orders for label review | `test_suspensions.py` (fixture feed) |
 
+## Market signals (follow-up)
+
+Separate from pump flags, the pipeline now raises market signals: `hype` for meme rallies (a crowd of ordinary
+accounts plus a 10% hour), `unusual-volume`, `block-trade`, run-ups over a day, a week and a month, and
+`unusual-options` from Alpaca option data (free feed, 15 minutes delayed). Signals never change a score or a flag. On
+fresh seeds 2 to 4, hype fired on 58 of 60 meme rallies and on none of the other 330 episodes. Unusual volume and day
+run-ups fire on nearly every big move, pumps and news alike. Details, thresholds and limits are in
+[market-signals.md](market-signals.md).
+
 ## Limits
 
 - **Synthetic data.** The scenarios are scripted, so the numbers show how the scorers behave on those shapes, not how

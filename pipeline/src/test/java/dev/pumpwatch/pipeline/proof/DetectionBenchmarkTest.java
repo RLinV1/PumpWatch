@@ -46,6 +46,7 @@ class DetectionBenchmarkTest {
                     r.leadMinutes(60), r.episode().params());
         }
         System.out.println("BENCH episodes=" + rs.size() + " ms=" + (System.currentTimeMillis() - t0));
+        printSignals(rs);
     }
 
     static void write(List<Result> rs, Path out) throws IOException {
@@ -79,6 +80,21 @@ class DetectionBenchmarkTest {
                 }
                 id++;
             }
+        }
+    }
+
+    /** Per scenario kind: how many episodes raised each market signal on day 1 (they never change scores or flags). */
+    static void printSignals(List<Result> rs) {
+        var kinds = dev.pumpwatch.common.Signal.KINDS;
+        System.out.printf(Locale.ROOT, "SIGNALS %-20s %4s", "scenario", "n");
+        kinds.forEach(k -> System.out.printf(Locale.ROOT, " %15s", k));
+        System.out.println();
+        for (MarketScenarios.Kind kind : MarketScenarios.Kind.values()) {
+            var group = rs.stream().filter(r -> r.episode().kind() == kind).toList();
+            if (group.isEmpty()) continue;
+            System.out.printf(Locale.ROOT, "SIGNALS %-20s %4d", kind, group.size());
+            for (String k : kinds) System.out.printf(Locale.ROOT, " %15d", group.stream().filter(r -> r.signalled(k)).count());
+            System.out.println();
         }
     }
 }

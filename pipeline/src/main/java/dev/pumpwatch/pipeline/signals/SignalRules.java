@@ -1,0 +1,239 @@
+package dev.pumpwatch.pipeline.signals;
+
+import dev.pumpwatch.common.DailyBar;
+import dev.pumpwatch.common.Features;
+import dev.pumpwatch.common.OptionsActivity;
+import dev.pumpwatch.common.SchemaVersions;
+import dev.pumpwatch.common.Signal;
+import dev.pumpwatch.common.TickRecord;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * The signal rules as plain functions over one ticker's {@link State}, so they can be tested without Kafka. Each call
+ * returns the new state and the signals that fired.
+ */
+public final class SignalRules {
+    /** Past days kept per ticker: enough for a 21 session month plus gaps. */
+    static final int KEEP_DAYS = 40;
+    /** Past days needed before a normal day's dollar volume is trusted. */
+    static final int MIN_HISTORY_DAYS = 5;
+    static final long HOUR_SECONDS = 3600;
+
+    private SignalRules() {}
+
+    /** One ticker's memory: past days (oldest first), the last hour's 5 minute dollar volumes, and when each kind fired. */
+    public record State(List<Day> days, List<Win> hour, Map<String, Fired> fired) {
+        public static final State EMPTY = new State(List.of(), List.of(), Map.of());
+
+        public State {
+            days = days == null ? List.of() : days;
+            hour = hour == null ? List.of() : hour;
+            fired = fired == null ? Map.of() : fired;
+        }
+    }
+
+    /** A trading day. {@code bar} is true once a provider bar set it; then trades no longer change it. */
+    public record Day(String day, double close, double dollars, boolean bar) {}
+
+    public record Win(long endSecond, double dollars) {}
+
+    public record Fired(long atMs, String day) {}
+
+    public record Step(State state, List<Signal> signals) {}
+
+    static String day(Instant at, SignalConfig c) {
+        return LocalDate.ofInstant(at, ZoneId.of(c.marketZone())).toString();
+    }
+
+    public static Step onFeatures(SignalConfig c, State s, Features f) {
+        Map<String, Double> v = f.values();
+        long end = f.windowEnd().getEpochSecond();
+        List<Win> hour = new ArrayList<>();
+        for (Win w : s.hour()) if (w.endSecond() > end - HOUR_SECONDS && w.endSecond() < end) hour.add(w);
+        hour.add(new Win(end, val(v, "dollarVolume", 0)));
+        double hourDollars = hour.stream().mapToDouble(Win::dollars).sum();
+        State next = new State(s.days(), hour, s.fired());
+        List<Signal> out = new ArrayList<>();
+        Instant at = f.windowEnd();
+
+        double crowd = val(v, "organicCrowd", 0), ret60 = val(v, "return60", 0);
+        if (crowd >= c.hypeCrowd() && ret60 >= c.hypeReturn() && allowed(c, next, Signal.HYPE, at, false)) {
+            next = fire(c, next, Signal.HYPE, at);
+            out.add(signal(f.ticker(), at, Signal.HYPE, String.format(Locale.ROOT,
+                    "%.0f ordinary accounts are talking about it and it is up %.0f%% in the last hour", crowd, 100 * ret60),
+                    measures("organicCrowd", crowd, "return60", ret60, "mentions60", val(v, "mentions60", 0),
+                            "newAccountShare", val(v, "newAccountShare", 0), "duplicateShare", val(v, "duplicateShare", 0))));
+        }
+
+        double ratio = val(v, "volumeRatio60", 1);
+        if (ratio >= c.volumeRatio() && hourDollars >= c.volumeDollars()
+                && allowed(c, next, Signal.UNUSUAL_VOLUME, at, false)) {
+            next = fire(c, next, Signal.UNUSUAL_VOLUME, at);
+            out.add(signal(f.ticker(), at, Signal.UNUSUAL_VOLUME, String.format(Locale.ROOT,
+                    "Trading at %.1fx its usual pace over the last hour (%s traded), price %s%.0f%%", ratio,
+                    dollars(hourDollars), ret60 >= 0 ? "+" : "", 100 * ret60),
+                    measures("volumeRatio60", ratio, "dollarVolume60", hourDollars, "return60", ret60)));
+        }
+        return new Step(next, out);
+    }
+
+    public static Step onTick(SignalConfig c, State s, TickRecord t) {
+        String today = day(t.eventTime(), c);
+        double price = t.price().doubleValue(), notional = price * t.size();
+        List<Day> prior = new ArrayList<>(); // newest first, before today
+        for (int i = s.days().size() - 1; i >= 0; i--) if (s.days().get(i).day().compareTo(today) < 0) prior.add(s.days().get(i));
+        State next = new State(addTrade(s.days(), today, price, notional), s.hour(), s.fired());
+        List<Signal> out = new ArrayList<>();
+        Instant at = t.eventTime();
+
+        if (notional >= c.runUpMinTradeDollars()) {
+            Object[][] horizons = {{Signal.RUN_UP_DAY, 0, c.runUpDay(), "since the last close"},
+                    {Signal.RUN_UP_WEEK, 4, c.runUpWeek(), "in a week"}, {Signal.RUN_UP_MONTH, 20, c.runUpMonth(), "in a month"}};
+            for (Object[] h : horizons) {
+                String kind = (String) h[0];
+                int back = (int) h[1];
+                if (prior.size() <= back) continue;
+                Day ref = prior.get(back);
+                double ret = price / ref.close() - 1;
+                if (ret < (double) h[2] || !allowed(c, next, kind, at, true)) continue;
+                next = fire(c, next, kind, at);
+                out.add(signal(t.ticker(), at, kind, String.format(Locale.ROOT, "Up %.0f%% %s (%s close %s, now %s)",
+                        100 * ret, h[3], ref.day(), price(ref.close()), price(price)),
+                        measures("return", ret, "price", price, "referenceClose", ref.close(), "sessionsBack", back + 1.0)));
+            }
+        }
+
+        if (notional >= c.blockDollars()) {
+            double normalDay = normalDay(prior);
+            boolean big = normalDay > 0 ? notional >= c.blockShareOfDay() * normalDay : notional >= c.blockDollarsNoHistory();
+            if (big && allowed(c, next, Signal.BLOCK_TRADE, at, false)) {
+                next = fire(c, next, Signal.BLOCK_TRADE, at);
+                String share = normalDay > 0
+                        ? String.format(Locale.ROOT, ", %.1f%% of a normal day", 100 * notional / normalDay) : "";
+                out.add(signal(t.ticker(), at, Signal.BLOCK_TRADE, String.format(Locale.ROOT,
+                        "One trade of %,d shares at %s (%s)%s", t.size(), price(price), dollars(notional), share),
+                        normalDay > 0
+                                ? measures("dollars", notional, "shares", (double) t.size(), "price", price,
+                                        "normalDayDollars", normalDay, "shareOfDay", notional / normalDay)
+                                : measures("dollars", notional, "shares", (double) t.size(), "price", price)));
+            }
+        }
+        return new Step(next, out);
+    }
+
+    public static Step onBar(State s, DailyBar b) {
+        List<Day> days = new ArrayList<>();
+        for (Day d : s.days()) if (!d.day().equals(b.day())) days.add(d);
+        days.add(new Day(b.day(), b.close(), b.close() * b.volume(), true));
+        return new Step(new State(trim(days), s.hour(), s.fired()), List.of());
+    }
+
+    public static Step onOptions(SignalConfig c, State s, OptionsActivity o) {
+        List<String> why = new ArrayList<>();
+        Map<String, Double> m = new LinkedHashMap<>();
+        m.put("callVolume", (double) o.callVolume());
+        m.put("putVolume", (double) o.putVolume());
+        m.put("prevCallVolume", (double) o.prevCallVolume());
+        m.put("callPremium", o.callPremium());
+        m.put("putPremium", o.putPremium());
+        if (o.callVolume() >= c.minCallVolume() && o.prevCallVolume() > 0
+                && o.callVolume() >= c.callVolumeJump() * o.prevCallVolume()) {
+            double jump = (double) o.callVolume() / o.prevCallVolume();
+            m.put("callVolumeJump", jump);
+            why.add(String.format(Locale.ROOT, "%,d calls traded, %.1fx the last session", o.callVolume(), jump));
+        }
+        OptionsActivity.Contract hot = o.top().stream()
+                .filter(k -> k.volume() >= c.minContractVolume() && k.openInterest() > 0
+                        && k.volume() >= c.contractVolumeOverOi() * k.openInterest())
+                .max(Comparator.comparingDouble(k -> (double) k.volume() / k.openInterest())).orElse(null);
+        if (hot != null) {
+            m.put("contractVolume", (double) hot.volume());
+            m.put("contractOpenInterest", (double) hot.openInterest());
+            m.put("contractVolumeOverOi", (double) hot.volume() / hot.openInterest());
+            why.add(String.format(Locale.ROOT, "%s %s %s traded %,d against open interest of %,d", hot.expiration(),
+                    price(hot.strike()), hot.type(), hot.volume(), hot.openInterest()));
+        }
+        if (o.callVolume() >= c.minCallsForRatio() && o.callVolume() >= c.callPutRatio() * Math.max(1, o.putVolume())) {
+            double ratio = (double) o.callVolume() / Math.max(1, o.putVolume());
+            m.put("callPutRatio", ratio);
+            why.add(String.format(Locale.ROOT, "calls outnumber puts %.1f to 1", ratio));
+        }
+        if (why.isEmpty() || !allowed(c, s, Signal.UNUSUAL_OPTIONS, o.eventTime(), true)) return new Step(s, List.of());
+        String delayed = "indicative".equals(o.feed()) ? " (free feed, 15 minutes delayed)" : "";
+        String summary = "Unusual options: " + String.join("; ", why) + delayed;
+        return new Step(fire(c, s, Signal.UNUSUAL_OPTIONS, o.eventTime()),
+                List.of(signal(o.ticker(), o.eventTime(), Signal.UNUSUAL_OPTIONS, summary, m)));
+    }
+
+    /** Average dollar volume of the last 20 known days, or 0 when fewer than {@link #MIN_HISTORY_DAYS} are known. */
+    static double normalDay(List<Day> priorNewestFirst) {
+        var known = priorNewestFirst.stream().filter(d -> d.dollars() > 0).limit(20).toList();
+        return known.size() < MIN_HISTORY_DAYS ? 0 : known.stream().mapToDouble(Day::dollars).average().orElse(0);
+    }
+
+    private static List<Day> addTrade(List<Day> days, String today, double price, double notional) {
+        List<Day> out = new ArrayList<>(days);
+        for (int i = 0; i < out.size(); i++) {
+            Day d = out.get(i);
+            if (!d.day().equals(today)) continue;
+            if (!d.bar()) out.set(i, new Day(today, price, d.dollars() + notional, false));
+            return out;
+        }
+        out.add(new Day(today, price, notional, false));
+        return trim(out);
+    }
+
+    private static List<Day> trim(List<Day> days) {
+        List<Day> sorted = new ArrayList<>(days);
+        sorted.sort(Comparator.comparing(Day::day));
+        return sorted.size() <= KEEP_DAYS ? sorted : List.copyOf(sorted.subList(sorted.size() - KEEP_DAYS, sorted.size()));
+    }
+
+    /** Run-ups and options: once per trading day. The rest: once per cooldown. */
+    static boolean allowed(SignalConfig c, State s, String kind, Instant at, boolean oncePerDay) {
+        Fired f = s.fired().get(kind);
+        if (f == null) return true;
+        return oncePerDay ? !f.day().equals(day(at, c)) : at.toEpochMilli() - f.atMs() >= c.cooldown().toMillis();
+    }
+
+    private static State fire(SignalConfig c, State s, String kind, Instant at) {
+        Map<String, Fired> fired = new HashMap<>(s.fired());
+        fired.put(kind, new Fired(at.toEpochMilli(), day(at, c)));
+        return new State(s.days(), s.hour(), fired);
+    }
+
+    private static Signal signal(String ticker, Instant at, String kind, String summary, Map<String, Double> measures) {
+        return new Signal(SchemaVersions.SIGNAL, at, Instant.now(), ticker, kind, summary, measures);
+    }
+
+    private static Map<String, Double> measures(Object... kv) {
+        Map<String, Double> m = new LinkedHashMap<>();
+        for (int i = 0; i < kv.length; i += 2) m.put((String) kv[i], ((Number) kv[i + 1]).doubleValue());
+        return m;
+    }
+
+    private static double val(Map<String, Double> v, String k, double fallback) {
+        Double d = v.get(k);
+        return d == null || !Double.isFinite(d) ? fallback : d;
+    }
+
+    static String dollars(double d) {
+        if (d >= 1e9) return String.format(Locale.ROOT, "$%.1fB", d / 1e9);
+        if (d >= 1e6) return String.format(Locale.ROOT, "$%.1fM", d / 1e6);
+        if (d >= 1e3) return String.format(Locale.ROOT, "$%.0fK", d / 1e3);
+        return String.format(Locale.ROOT, "$%.0f", d);
+    }
+
+    static String price(double p) {
+        return String.format(Locale.ROOT, p < 1 ? "$%.4f" : "$%.2f", p);
+    }
+}

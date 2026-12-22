@@ -83,6 +83,9 @@ consumers need the relevant key/offset deduplication.
 | `scores` | Versioned (v2) risk scores, stale-source markers and an optional `swing` forecast (median and upper band in percent, regime calm/elevated/extreme) | Flagger, API, recorder |
 | `flags` | Threshold crossings and evidence | API, recorder; alerts read the API tables |
 | `flag-outcomes` | Price 1 hour, 1 day and 5 days after each flag, and whether it dumped | Not read yet; for checking flags |
+| `daily-bars` | Finished trading days per ticker from the opt-in `alpaca-signals` source | Signal stage, recorder |
+| `options-activity` | Option chain summaries per ticker (volumes, premium, open interest, top contracts) from `alpaca-signals` | Signal stage, recorder |
+| `signals` | Market signals beside the flags: hype, unusual volume, block trades, run-ups over a day, week and month, unusual options ([market-signals.md](../ml/market-signals.md)) | API, recorder |
 
 ### Extract, aggregate, score and flag
 

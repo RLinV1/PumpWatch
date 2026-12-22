@@ -1,0 +1,97 @@
+# Market signals: hype, unusual flow, run-ups and options
+
+December 2026. Signals are alerts that sit beside the pump flags. They never change a score or a flag. A flag says
+"this looks like a pump"; a signal says "something unusual is happening in this stock" and leaves the judgement to the
+reader. They are written to the `signals` topic, stored by the API in `api_signals`, and read with
+`GET /api/v1/signals?ticker=&kind=&limit=`.
+
+## The signals
+
+| Kind | Fires when | Source |
+| --- | --- | --- |
+| `hype` | At least 5 ordinary accounts are driving the chatter (the 60 minute `organicCrowd` value) and the price is up at least 10% over the hour. This is the meme rally that the organic crowd rule keeps from being flagged as a pump. | 5 minute features |
+| `unusual-volume` | The last hour traded at least 5 times the stock's own usual hourly pace (`volumeRatio60`) and at least $100K changed hands in that hour. | 5 minute features |
+| `block-trade` | One trade worth at least $500K that is also at least 1% of a normal day for that stock (the average of up to 20 known days, needing 5). With no history, $1M or more. | Trades |
+| `run-up-day` | The price is at least 15% above the previous close. | Trades, daily bars |
+| `run-up-week` | At least 30% above the close 5 sessions ago. | Trades, daily bars |
+| `run-up-month` | At least 50% above the close 21 sessions ago. | Trades, daily bars |
+| `unusual-options` | Any of: calls traded at least 3 times the last session (and at least 1,000); one contract traded at least 2 times its open interest (and at least 500); calls outnumber puts 4 to 1 (with at least 2,000 calls). | Option chain summaries |
+
+Each signal carries a plain summary ("Up 32% in a week (2026-03-02 close $2.10, now $2.77)") and the numbers behind it.
+`hype` and `unusual-volume` wait an hour before firing again for the same stock. Run-ups, blocks and options fire at
+most once per kind per New York trading day. Run-ups only count a trade worth at least $2,000, so one odd lot can't
+raise them.
+
+All thresholds are in `pipeline.signals.*` (`SignalConfig`), and `PIPELINE_SIGNALS_ENABLED=false` turns the stage off.
+They were set by judgement, not fitted to the benchmark below.
+
+## Data sources
+
+- **Trades** come from the existing tick sources. Without daily bars, the stage builds each day's close and dollar
+  volume from the trades it saw, so week and month run-ups start working after 5 and 21 sessions of running.
+- **Daily bars** (optional) come from the new `alpaca-signals` connector, which backfills 45 days once a day, so
+  run-ups work from the first day. The default `iex` feed only covers IEX trades, so day sizes are partial; the paid
+  `sip` feed is complete.
+- **Options** come from the same connector: open interest once a day from the option contracts endpoint, and each
+  contract's day volume and price every 15 minutes during market hours from the option snapshots endpoint. The default
+  `indicative` feed is free and delayed 15 minutes, and its summaries say so. The live `opra` feed needs a paid
+  Alpaca subscription.
+- The connector is off by default (`ALPACA_SIGNALS_ENABLED=false`) and needs your Alpaca keys, which stay on your
+  machine. It watches at most `ALPACA_SYMBOL_LIMIT` (30) tickers and stays under 40 requests a minute.
+
+## Benchmark
+
+The replay benchmark (`DetectionBenchmarkTest`) now counts which signals fired on day 1 of each episode. Options data is
+not simulated, so `unusual-options` is only covered by unit tests with sample Alpaca responses. Run-ups over a week or
+a month cannot fire in a two-day replay either.
+
+Fresh seeds 2 to 4, 10 episodes per scenario each, so 30 per row. Counts are episodes where the signal fired at least
+once on day 1.
+
+| Scenario | n | hype | unusual-volume | block-trade | run-up-day |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fast pump | 30 | 0 | 30 | 27 | 30 |
+| Slow pump | 30 | 0 | 30 | 7 | 30 |
+| Social pump | 30 | 0 | 30 | 27 | 28 |
+| Press-release pump | 30 | 0 | 30 | 18 | 29 |
+| Meme rally | 30 | 29 | 30 | 8 | 26 |
+| Messy meme rally | 30 | 29 | 30 | 9 | 23 |
+| News move | 30 | 0 | 30 | 20 | 28 |
+| News move, feeds off | 30 | 0 | 30 | 22 | 30 |
+| News move that fades | 30 | 0 | 30 | 17 | 30 |
+| Earnings gap | 30 | 0 | 18 | 20 | 18 |
+| Volatile day | 30 | 0 | 0 | 30 | 1 |
+| Thin prints | 30 | 0 | 1 | 0 | 2 |
+| Quiet day | 30 | 0 | 0 | 0 | 2 |
+
+What this shows:
+
+- **Hype does what it was built for.** It fired on 58 of 60 meme rallies (clean and messy) and on none of the other
+  330 episodes, pumps included. Pumps in the replay are pushed by new or coordinated accounts, so they never build an
+  organic crowd. On real data the line between the two will be blurrier.
+- **Unusual volume and day run-ups fire on almost every big move**, pumps and real news alike, and rarely on quiet or
+  thin days (0 to 2 of 30). They say that money is moving, and the pump flag and the news feed say why.
+- **Block trades are not selective in the replay.** Each replay stock has only one earlier day, so the no-history rule
+  ($1M in one trade) is the one that applies, and the scripted volatile and earnings days use large prints. With real
+  daily bars, a block is compared with the stock's own normal day instead. Treat this row as untested.
+- Week and month run-ups and options never fire here, as expected for a two-day replay with no options data.
+- The signal stage only reads the existing topics and writes its own, so scores and flags come out the same as before.
+
+## Limits
+
+- Not tested on real market data yet. The thresholds may need tuning once a few weeks of real signals are recorded.
+- The options summaries on the free feed are 15 minutes late, and contract volume there is not the full market.
+- No holiday calendar: the options poller runs on weekdays 09:35 to 16:15 New York time, holidays included (it just
+  finds nothing new).
+- `unusual-volume` fires on most big moves, pumps and real news alike. It tells you that money is moving, not why.
+
+## Reproduce
+
+```bash
+mvn -B -o -pl pipeline -am test -Dtest=DetectionBenchmarkTest -Dsurefire.failIfNoSpecifiedTests=false \
+  -Dbench.out=/tmp/bench.csv -Dbench.stress=true -Dbench.perKind=10 -Dbench.seed=2 \
+  "-DargLine=-Xmx11g -Djava.io.tmpdir=/dev/shm"
+```
+
+The `SIGNALS` table is printed at the end. Keeping the state directory on a memory-backed disk (`/dev/shm`) matters on
+machines with slow disk sync: the test driver commits after every record.
