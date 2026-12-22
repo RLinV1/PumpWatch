@@ -54,6 +54,8 @@ public final class AlpacaConnector implements Connector {
     private Instant lastSeen; // guarded by this
     private long lastSavedMs; // guarded by this
     private Instant gapFrom;  // set when a session ends, cleared once a backfill from it succeeded; session thread only
+    /** Start of a gap fill that has not finished, or null. The saved position never moves past it. */
+    private volatile Instant fillingFrom;
 
     AlpacaConnector(AlpacaProperties props, List<String> watchlist, ConnectorPublisher publisher,
                     TradeStream stream, TradeHistory history, SeenItems seen, ConnectorPositions positions, Clock clock) {
@@ -108,7 +110,8 @@ public final class AlpacaConnector implements Connector {
     public void stop() {
         stopped = true;
         synchronized (this) {
-            if (lastSeen != null) positions.save(NAME, lastSeen.toString());
+            Instant at = position();
+            if (at != null) positions.save(NAME, at.toString());
         }
         var c = current;
         if (c != null) c.close();
@@ -144,6 +147,7 @@ public final class AlpacaConnector implements Connector {
         var subscribed = new CompletableFuture<Void>();
         var closed = new CompletableFuture<Void>();
         Instant started = clock.instant();
+        if (gapFrom != null) fillingFrom = gapFrom; // live trades may arrive before and during the fill
         try {
             current = stream.open(URI.create(streamUrl), new TradeStream.Listener() {
                 @Override
@@ -170,9 +174,9 @@ public final class AlpacaConnector implements Connector {
                 return false;
             }
             if (!subscribed.isDone()) return false;
-            if (gapFrom != null) {
-                gapFill(gapFrom);
+            if (gapFrom != null && gapFill(gapFrom)) {
                 gapFrom = null;
+                fillingFrom = null;
             }
             while (!closed.isDone()) {
                 try {
@@ -234,7 +238,8 @@ public final class AlpacaConnector implements Connector {
         }
     }
 
-    private void gapFill(Instant requested) throws Exception {
+    /** True when every page was read. */
+    private boolean gapFill(Instant requested) throws Exception {
         Instant end = clock.instant();
         Instant from = requested.isBefore(end.minus(MAX_GAP_FILL)) ? end.minus(MAX_GAP_FILL) : requested;
         log.info("Alpaca gap fill from {} to {}", from, end);
@@ -245,6 +250,13 @@ public final class AlpacaConnector implements Connector {
             token = page.nextPageToken();
             publisher.markFetched();
         } while (token != null && !stopped);
+        return token == null;
+    }
+
+    /** lastSeen, or the start of an unfinished gap fill when that is earlier, so a restart fills the rest. */
+    private Instant position() {
+        Instant floor = fillingFrom;
+        return floor != null && (lastSeen == null || floor.isBefore(lastSeen)) ? floor : lastSeen;
     }
 
     /** Waits for buffer space, drops already-seen trades, publishes the rest keyed by ticker. */
@@ -263,7 +275,7 @@ public final class AlpacaConnector implements Connector {
         if (lastSeen == null || t.time().isAfter(lastSeen)) lastSeen = t.time();
         long now = clock.millis();
         if (now - lastSavedMs >= 1000) { // at most about once a second; stop() saves the rest
-            positions.save(NAME, lastSeen.toString());
+            positions.save(NAME, position().toString());
             lastSavedMs = now;
         }
     }

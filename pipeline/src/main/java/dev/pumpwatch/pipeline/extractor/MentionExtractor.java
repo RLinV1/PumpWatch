@@ -17,6 +17,7 @@ import org.apache.kafka.streams.StreamsBuilder;
 import org.apache.kafka.streams.kstream.Consumed;
 import org.apache.kafka.streams.kstream.Produced;
 import org.apache.kafka.streams.kstream.Repartitioned;
+import org.apache.kafka.streams.processor.PunctuationType;
 import org.apache.kafka.streams.processor.api.FixedKeyProcessor;
 import org.apache.kafka.streams.processor.api.FixedKeyProcessorContext;
 import org.apache.kafka.streams.processor.api.FixedKeyRecord;
@@ -44,6 +45,10 @@ public final class MentionExtractor {
     static final Duration CAMPAIGN_WINDOW = Duration.ofHours(24);
     /** Bound on tickers remembered per author, to keep state small for bots that post about everything. */
     static final int MAX_AUTHOR_TICKERS = 200;
+    /** How often the author store drops authors who have been quiet for {@link #PURGE_AFTER}, by stream time. */
+    static final Duration PURGE_EVERY = Duration.ofHours(1);
+    /** Twice the campaign window, so a late post still finds the history it would have counted. */
+    static final Duration PURGE_AFTER = CAMPAIGN_WINDOW.multipliedBy(2);
 
     /**
      * Posts are re-keyed by author so one task sees all of an author's posts, which lets each mention carry how many
@@ -78,6 +83,8 @@ public final class MentionExtractor {
         public void init(FixedKeyProcessorContext<String, List<KeyValue<String, String>>> context) {
             ctx = context;
             store = context.getStateStore(AUTHOR_STORE);
+            // without this an author who posted once stays in the store and its changelog for good
+            context.schedule(PURGE_EVERY, PunctuationType.STREAM_TIME, now -> purgeQuietAuthors(store, now));
         }
 
         @Override
@@ -94,6 +101,21 @@ public final class MentionExtractor {
             store.put(r.key(), Json.toJson(remember(history, ms)));
             ctx.forward(r.withValue(out));
         }
+    }
+
+    /** Deletes authors whose newest remembered post is older than {@link #PURGE_AFTER} before {@code now}. */
+    static int purgeQuietAuthors(KeyValueStore<String, String> store, long now) {
+        long before = now - PURGE_AFTER.toMillis();
+        List<String> quiet = new ArrayList<>();
+        try (var it = store.all()) {
+            while (it.hasNext()) {
+                var kv = it.next();
+                long newest = history(kv.value).values().stream().mapToLong(Long::longValue).max().orElse(Long.MIN_VALUE);
+                if (newest < before) quiet.add(kv.key);
+            }
+        }
+        quiet.forEach(store::delete);
+        return quiet.size();
     }
 
     private static final com.fasterxml.jackson.core.type.TypeReference<Map<String, Long>> HISTORY =
