@@ -44,4 +44,41 @@ class RateLimiterTest {
         rl.acquire();
         assertThat(Duration.ofNanos(System.nanoTime() - t0)).isBetween(Duration.ofMillis(50), Duration.ofSeconds(2));
     }
+
+    @Test
+    void sourcesSharingAKeyAlsoShareItsLimit() {
+        var account = new RateLimiter(120, clock); // 2/s for the key
+        var trades = new RateLimiter(120, clock, account);
+        var news = new RateLimiter(120, clock, account);
+        assertThat(trades.tryAcquire()).isTrue();
+        assertThat(news.tryAcquire()).isTrue();
+        assertThat(trades.tryAcquire()).isFalse(); // own bucket has a token, the key's does not
+        assertThat(news.tryAcquire()).isFalse();
+        clock.advance(Duration.ofMillis(500));
+        assertThat(news.tryAcquire()).isTrue();
+        assertThat(trades.tryAcquire()).isFalse();
+    }
+
+    @Test
+    void aRefusedSharedTokenLeavesTheOwnTokenInPlace() {
+        var account = new RateLimiter(60, clock); // 1/s
+        var a = new RateLimiter(60, clock, account);
+        var b = new RateLimiter(60, clock, account);
+        assertThat(a.tryAcquire()).isTrue();
+        assertThat(b.tryAcquire()).isFalse(); // the key is spent
+        clock.advance(Duration.ofSeconds(1));
+        assertThat(b.tryAcquire()).isTrue(); // b's own token was not used up by the refusal
+    }
+
+    @Test
+    void retryAfterOnOneSourcePausesEverySourceOnTheKey() {
+        var account = new RateLimiter(600, clock);
+        var trades = new RateLimiter(600, clock, account);
+        var signals = new RateLimiter(600, clock, account);
+        trades.pauseUntil(clock.instant().plusSeconds(30));
+        clock.advance(Duration.ofSeconds(5));
+        assertThat(signals.tryAcquire()).isFalse();
+        clock.advance(Duration.ofSeconds(30));
+        assertThat(signals.tryAcquire()).isTrue();
+    }
 }

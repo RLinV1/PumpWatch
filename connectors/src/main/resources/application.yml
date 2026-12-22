@@ -31,6 +31,10 @@ pumpwatch:
     max-backoff: 10s
     broker-down-after: 60s      # health DOWN once sends fail continuously this long
     max-fetch-age: 2m           # health DOWN when the last successful fetch is older
+  # One limit per API key used by several sources. Alpaca's free plan allows 200 requests a minute per account, shared
+  # by the alpaca, alpaca-news and alpaca-signals sources (each also keeps its own limit).
+  rate-limit-groups:
+    alpaca: ${ALPACA_REQUESTS_PER_MINUTE:180}
   sources:
     # requests-per-minute: set BELOW the source's published limit, never at it.
     sec:

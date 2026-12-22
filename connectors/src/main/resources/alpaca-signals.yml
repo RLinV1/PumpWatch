@@ -3,6 +3,7 @@ pumpwatch:
     alpaca-signals:
       enabled: ${ALPACA_SIGNALS_ENABLED:false}
       # shares Alpaca's 200 requests/min with the alpaca and alpaca-news sources; keep the three under it together
+      rate-limit-group: alpaca
       requests-per-minute: 40
       # same credentials as market data; they stay on the owner's machine
       key-id: ${ALPACA_KEY_ID:}

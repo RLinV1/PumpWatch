@@ -38,4 +38,13 @@ class CoreWiringTest {
         assertThat(sources.userAgent("sec")).startsWith("pumpwatch");
         assertThat(sources.rateLimiter("sec").tryAcquire()).isTrue();
     }
+
+    @Test
+    void theThreeAlpacaSourcesShareOneAccountLimitFromTheShippedSettings() {
+        // the account limit (180 a minute) holds 3 tokens; alpaca and alpaca-news hold 2 each on their own
+        assertThat(sources.rateLimiter("alpaca").tryAcquire()).isTrue();
+        assertThat(sources.rateLimiter("alpaca").tryAcquire()).isTrue();
+        assertThat(sources.rateLimiter("alpaca-news").tryAcquire()).isTrue();
+        assertThat(sources.rateLimiter("alpaca-news").tryAcquire()).isFalse(); // its own token is left, the key's is not
+    }
 }
