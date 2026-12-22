@@ -189,6 +189,10 @@ public final class ConnectorPublisher implements AutoCloseable {
         long backoff = props.initialBackoff().toMillis();
         try {
             while (!Thread.currentThread().isInterrupted()) {
+                if (size.get() == 0) { // nothing buffered: skip the outbox query rather than run it 100 times a second
+                    Thread.sleep(10);
+                    continue;
+                }
                 if (drainOnceSafely()) {
                     backoff = props.initialBackoff().toMillis();
                     if (size.get() == 0) Thread.sleep(10);

@@ -180,6 +180,7 @@ public class BlueskyConnector implements Connector {
     }
 
     void onMessage(String json) {
+        if (!running) return; // stopped: publish nothing and leave the saved cursor where it was
         connectedOk = true;
         publisher.markFetched();
         JsonNode e;

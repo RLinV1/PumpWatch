@@ -3,18 +3,27 @@ package dev.pumpwatch.connectors.bluesky;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
+import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 
 /** JDK java.net.http WebSocket. Not unit tested: it needs a live Jetstream. */
 public final class JdkJetstreamClient implements JetstreamClient {
+    static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(30);
+    /** The firehose sends many events a second; this long without a frame means the connection died silently. */
+    static final Duration MAX_SILENCE = Duration.ofMinutes(2);
+
     @Override
     public void connect(URI uri, Consumer<String> onMessage) throws Exception {
         var closed = new CompletableFuture<Void>();
         var buf = new StringBuilder();
+        var lastFrameNanos = new java.util.concurrent.atomic.AtomicLong(System.nanoTime());
         var listener = new WebSocket.Listener() {
             @Override public CompletionStage<?> onText(WebSocket ws, CharSequence data, boolean last) {
+                lastFrameNanos.set(System.nanoTime());
                 buf.append(data);
                 if (last) {
                     var msg = buf.toString();
@@ -40,7 +49,30 @@ public final class JdkJetstreamClient implements JetstreamClient {
                 closed.completeExceptionally(error);
             }
         };
-        HttpClient.newHttpClient().newWebSocketBuilder().buildAsync(uri, listener).get();
-        closed.get();
+        var http = HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build();
+        try {
+            run(http, uri, listener, closed, lastFrameNanos);
+        } finally {
+            http.shutdownNow();
+        }
+    }
+
+    private static void run(HttpClient http, URI uri, WebSocket.Listener listener, CompletableFuture<Void> closed,
+                            java.util.concurrent.atomic.AtomicLong lastFrameNanos) throws Exception {
+        WebSocket ws = http.newWebSocketBuilder().connectTimeout(CONNECT_TIMEOUT).buildAsync(uri, listener)
+                .get(CONNECT_TIMEOUT.toSeconds() + 5, TimeUnit.SECONDS);
+        try {
+            while (true) {
+                try {
+                    closed.get(10, TimeUnit.SECONDS);
+                    return;
+                } catch (TimeoutException stillOpen) {
+                    if (System.nanoTime() - lastFrameNanos.get() > MAX_SILENCE.toNanos())
+                        throw new java.io.IOException("no Jetstream frame for " + MAX_SILENCE.toMinutes() + " minutes");
+                }
+            }
+        } finally {
+            ws.abort(); // also on interrupt (stop), so no frame is handled after the connector stopped
+        }
     }
 }

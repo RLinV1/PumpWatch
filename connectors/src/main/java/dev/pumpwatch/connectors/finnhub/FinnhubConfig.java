@@ -24,7 +24,7 @@ class FinnhubConfig {
                                       JdbcTemplate jdbc, Clock clock) {
         var tickers = FinnhubConnector.validate(props, watchlist); // fail before creating the publisher
         var limiter = registry.rateLimiter(FinnhubConnector.NAME);
-        var api = new FinnhubApi(FinnhubApi.jdk(HttpClient.newHttpClient()), FinnhubApi.BASE_URL, props.token(),
+        var api = new FinnhubApi(FinnhubApi.jdk(HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(10)).build()), FinnhubApi.BASE_URL, props.token(),
                 limiter, limiter::acquire, clock);
         return new FinnhubConnector(props, tickers, publishers.create(FinnhubConnector.NAME), api, seen,
                 new JdbcFinnhubState(jdbc), clock);

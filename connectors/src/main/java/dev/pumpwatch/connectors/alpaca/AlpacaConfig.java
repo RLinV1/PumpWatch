@@ -23,7 +23,7 @@ class AlpacaConfig {
                                     ConnectorPublishers publishers, SourceRegistry registry,
                                     SeenItems seen, ConnectorPositions positions, Clock clock) {
         AlpacaConnector.validate(props, watchlist); // fail before creating the publisher
-        var client = HttpClient.newHttpClient();
+        var client = HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(10)).build();
         var history = new HttpTradeHistory(HttpTradeHistory.jdk(client), "https://data.alpaca.markets", props.feed(),
                 props.keyId(), props.secretKey(), registry.rateLimiter(AlpacaConnector.NAME), clock);
         return new AlpacaConnector(props, watchlist, publishers.create(AlpacaConnector.NAME), new JdkTradeStream(client),

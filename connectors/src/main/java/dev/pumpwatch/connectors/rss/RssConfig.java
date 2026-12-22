@@ -19,7 +19,8 @@ class RssConfig {
     RssSource rssSource(@Value("${pumpwatch.sources.rss.feeds:}") List<String> feeds,
                         @Value("${pumpwatch.sources.rss.poll-interval:60s}") Duration pollInterval,
                         SourceRegistry registry, JdbcTemplate jdbc, Clock clock) {
-        var client = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build();
+        var client = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL)
+                .connectTimeout(java.time.Duration.ofSeconds(10)).build();
         return new RssSource(feeds.stream().map(String::trim).filter(f -> !f.isEmpty()).toList(), pollInterval,
                 FeedHttp.jdk(client), new JdbcFeedStateStore(jdbc), registry.rateLimiter(RssSource.NAME), clock);
     }

@@ -114,6 +114,16 @@ class RssSourceTest {
     }
 
     @Test
+    void aStopMidFeedKeepsTheOldValidatorsSoTheSkippedItemsAreFetchedAgain() throws Exception {
+        store.save(FEED, new FeedState("\"e0\"", null));
+        script.put(FEED, List.of(ok(rss(item("g-1", "ABCD Wins Contract", "(NASDAQ: ABCD)",
+                "Fri, 02 Jan 2026 15:00:00 GMT")), "\"e1\"", null)));
+        var stopping = new NewsSink(publisher, (s, i) -> false, (s, i) -> true, () -> true);
+        source(FEED).run(stopping);
+        assertThat(store.get(FEED)).contains(new FeedState("\"e0\"", null));
+    }
+
+    @Test
     void itemWithoutTickersHasEmptyListAndFallsBackToLinkForId() throws Exception {
         script.put(FEED, List.of(ok(rss(item(null, "Quarterly Dividend", "Board declared a dividend.",
                 "Fri, 02 Jan 2026 15:00:00 GMT")), null, null)));
