@@ -86,6 +86,26 @@ class MentionExtractorTest {
     }
 
     @Test
+    void authorsQuietForTwoDaysAreDroppedFromTheStore() {
+        StreamsBuilder b = new StreamsBuilder();
+        MentionExtractor.build(b, Set.of("GME", "AMC"));
+        try (TopologyTestDriver d = Fx.driver(b.build())) {
+            TestInputTopic<String, String> in =
+                    d.createInputTopic(Topics.RAW_POSTS, Serdes.String().serializer(), Serdes.String().serializer());
+            in.pipeInput("reddit:1", Fx.post(at(1, 0), "once", "$GME"));
+            in.pipeInput("reddit:2", Fx.post(at(2, 0), "regular", "$AMC"));
+            org.apache.kafka.streams.state.KeyValueStore<String, String> store =
+                    d.getKeyValueStore(MentionExtractor.AUTHOR_STORE);
+            assertThat(store.get("once")).isNotNull();
+            in.pipeInput("reddit:3", Fx.post(at(47 * 60, 0), "regular", "$AMC")); // inside two days: both kept
+            assertThat(store.get("once")).isNotNull();
+            in.pipeInput("reddit:4", Fx.post(at(50 * 60, 0), "regular", "$AMC")); // two days on: "once" goes
+            assertThat(store.get("once")).isNull();
+            assertThat(store.get("regular")).isNotNull();
+        }
+    }
+
+    @Test
     void tickersOlderThanADayAndRepeatsOfTheSameTickerDoNotCount() {
         var out = run(FIVE,
                 Fx.post(at(1, 0), "pusher", "$GME"),
