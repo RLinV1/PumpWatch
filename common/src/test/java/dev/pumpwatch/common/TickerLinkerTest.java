@@ -52,6 +52,22 @@ class TickerLinkerTest {
     }
 
     @Test
+    void aTickerAtTheEndOfASentenceStillLinks() {
+        assertThat(link("buying $GME.")).containsExactly("GME");
+        assertThat(link("buying $GME...")).containsExactly("GME");
+        assertThat(link("I like GME.")).containsExactly("GME");
+        assertThat(link("GME. Then AMC")).containsExactly("GME");
+        assertThat(link("$gme.and more")).containsExactly("GME");
+    }
+
+    @Test
+    void aShareClassSuffixStaysPartOfTheSymbol() {
+        assertThat(TickerLinker.link("long $BRK.B and $brk.b", SYMS, Set.of("BRK.B")))
+                .allMatch(s -> s.equals("BRK.B"));
+        assertThat(link("GME.X is not GME")).containsExactly("GME");
+    }
+
+    @Test
     void unknownOrOffWatchlistSymbolsAreIgnored() {
         assertThat(link("$ZZZZ $AMC AMC")).isEmpty();
     }

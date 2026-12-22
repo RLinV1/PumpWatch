@@ -10,8 +10,10 @@ import java.util.regex.Pattern;
  * links when it is not a common word; a common-word symbol (ON, IT, ALL) links only with confirming context.
  */
 public final class TickerLinker {
-    private static final Pattern CASHTAG = Pattern.compile("\\$([A-Za-z][A-Za-z.]{0,9})(?![A-Za-z.])");
-    private static final Pattern BARE = Pattern.compile("(?<![A-Za-z0-9$.])([A-Z]{1,5})(?![A-Za-z0-9.])");
+    // A dot belongs to the symbol only before a one or two letter class (BRK.B); a sentence-ending dot does not.
+    private static final Pattern CASHTAG = Pattern.compile("\\$([A-Za-z]{1,8}(?:\\.[A-Za-z]{1,2})?)(?![A-Za-z])");
+    private static final Pattern BARE =
+            Pattern.compile("(?<![A-Za-z0-9$.])([A-Z]{1,5})(?![A-Za-z0-9]|\\.[A-Za-z0-9])");
     private static final Pattern BEFORE =
             Pattern.compile("(?i)(?:\\b(?:nyse|nasdaq|amex)\\s*:\\s*|\\b(?:ticker|symbol)\\s+)$");
     private static final Pattern AFTER = Pattern.compile("(?i)^\\s+(?:stock|shares|calls?|puts?|ticker)\\b");

@@ -101,6 +101,8 @@ public final class SignalStage {
         public void init(FixedKeyProcessorContext<String, List<Signal>> context) {
             ctx = context;
             store = context.getStateStore(STORE);
+            cache.clear(); // a revived task (exactly-once abort, rebalance) reloads from the restored store
+
         }
 
         @Override

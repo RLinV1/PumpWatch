@@ -17,15 +17,17 @@ import java.util.Set;
  */
 public final class Occlusion {
     public static final List<String> GROUPS = List.of("social", "market", "catalyst");
-    private static final Set<String> SOCIAL =
-            Set.of("mentions", "mentionRatio", "distinctAuthors", "newAccountShare", "duplicateShare");
-    private static final Set<String> MARKET =
-            Set.of("trades", "volume", "volumeRatio", "dollarVolume", "return", "volatility");
+    // Every feature a rules term reads belongs to the group of its term, so occluding a group removes all its evidence.
+    private static final Set<String> SOCIAL = Set.of("mentions", "mentionRatio", "distinctAuthors", "newAccountShare",
+            "duplicateShare", "promoShare", "campaignShare", "mentions60", "organicMentions60");
+    private static final Set<String> MARKET = Set.of("trades", "volume", "volumeRatio", "dollarVolume", "return",
+            "volatility", "return30", "return60", "volume30", "volume60", "volumeRatio30", "volumeRatio60",
+            "burstRatio", "runUp60", "giveBack60");
     private static final Set<String> CATALYST =
-            Set.of("filings24h", "newsOutlets6h", "minutesSinceCatalyst", "catalystPrecededMove");
-    /** A feature is quiet at 0, except these. */
-    private static final Map<String, Double> QUIET =
-            Map.of("volumeRatio", 1.0, "minutesSinceCatalyst", Ctx.NO_CATALYST_MINUTES);
+            Set.of("filings24h", "newsOutlets6h", "minutesSinceCatalyst", "catalystPrecededMove", "organicCrowd");
+    /** A feature is quiet at 0, except these: ratios are quiet at 1 and a missing catalyst is far in the past. */
+    private static final Map<String, Double> QUIET = Map.of("volumeRatio", 1.0, "volumeRatio30", 1.0,
+            "volumeRatio60", 1.0, "burstRatio", 1.0, "minutesSinceCatalyst", Ctx.NO_CATALYST_MINUTES);
 
     private Occlusion() {}
 

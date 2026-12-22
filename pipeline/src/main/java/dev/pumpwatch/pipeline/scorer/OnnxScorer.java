@@ -116,6 +116,7 @@ public final class OnnxScorer implements Scorer, AutoCloseable {
 
     /** Linear interpolation over the calibration table, clipped at both ends (sklearn out_of_bounds="clip"). */
     private double interp(double p) {
+        if (!Double.isFinite(p)) throw new IllegalStateException("model returned a non-finite probability");
         if (p <= calX[0]) return calY[0];
         int last = calX.length - 1;
         if (p >= calX[last]) return calY[last];
