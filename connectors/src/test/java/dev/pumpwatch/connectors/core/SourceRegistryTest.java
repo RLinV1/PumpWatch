@@ -46,4 +46,20 @@ class SourceRegistryTest {
     void disabledSourceWithoutUserAgentDoesNotFailStartup() {
         assertThat(registry(new SourcesProperties.Source(300, "", true, false))).isNotNull();
     }
+
+    @Test
+    void sourcesInARateLimitGroupShareTheGroupLimit() {
+        var src = new SourcesProperties.Source(120, null, false, true, "alpaca");
+        var r = new SourceRegistry(new SourcesProperties(Map.of("alpaca", src, "alpaca-news", src),
+                Map.of("alpaca", 60)), Clock.systemUTC());
+        assertThat(r.rateLimiter("alpaca").tryAcquire()).isTrue();
+        assertThat(r.rateLimiter("alpaca-news").tryAcquire()).isFalse(); // 1/s for the key, already spent
+    }
+
+    @Test
+    void aGroupWithoutALimitFailsAtStartup() {
+        var src = new SourcesProperties.Source(120, null, false, true, "alpaca");
+        assertThatThrownBy(() -> new SourceRegistry(new SourcesProperties(Map.of("alpaca", src)), Clock.systemUTC()))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("rate-limit-groups.alpaca");
+    }
 }

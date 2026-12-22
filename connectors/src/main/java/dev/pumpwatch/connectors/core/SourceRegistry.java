@@ -17,11 +17,20 @@ public final class SourceRegistry {
 
     public SourceRegistry(SourcesProperties props, Clock clock) {
         this.sources = Map.copyOf(props.sources());
+        Map<String, RateLimiter> groups = new HashMap<>();
+        (props.rateLimitGroups() == null ? Map.<String, Integer>of() : props.rateLimitGroups())
+                .forEach((group, perMinute) -> groups.put(group, new RateLimiter(perMinute, clock)));
         sources.forEach((name, s) -> {
             if (s.enabled() && s.requiresUserAgent() && blank(s.userAgent()))
                 log.warn("pumpwatch.sources.{}.user-agent is not set, so the {} source stays off (set it in the "
                         + "environment, see .env.example)", name, name);
-            limiters.put(name, new RateLimiter(s.requestsPerMinute(), clock));
+            RateLimiter group = null;
+            if (!blank(s.rateLimitGroup())) {
+                group = groups.get(s.rateLimitGroup());
+                if (group == null) throw new IllegalStateException("pumpwatch.sources." + name + ".rate-limit-group "
+                        + s.rateLimitGroup() + " has no pumpwatch.rate-limit-groups." + s.rateLimitGroup() + " limit");
+            }
+            limiters.put(name, new RateLimiter(s.requestsPerMinute(), clock, group));
         });
     }
 

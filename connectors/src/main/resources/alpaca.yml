@@ -3,6 +3,7 @@ pumpwatch:
     alpaca:
       enabled: ${ALPACA_ENABLED:false}
       # Alpaca free plan allows 200 requests/min; stay below it
+      rate-limit-group: alpaca
       requests-per-minute: 150
       plan: free
       feed: ${ALPACA_FEED:iex}

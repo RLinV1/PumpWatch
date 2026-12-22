@@ -3,6 +3,7 @@ pumpwatch:
     alpaca-news:
       enabled: ${ALPACA_NEWS_ENABLED:false} # off until terms are verified (docs/data/sources.md)
       # Alpaca market-data REST allows 200 requests/min on the free plan; stay below it
+      rate-limit-group: alpaca
       requests-per-minute: 150
       # same credentials as market data
       key-id: ${ALPACA_KEY_ID:}
