@@ -226,6 +226,25 @@ class AlpacaConnectorTest {
     }
 
     @Test
+    void recentlyTradedSymbolsGetOneHeartbeatAMinuteAndQuietOnesNone() throws Exception {
+        var s = new FakeStream();
+        s.connections.add(List.of("[" + trade("GME", "2", 1, "2026-01-02T15:59:00Z", 1) + ","
+                + trade("AMC", "3", 1, "2026-01-02T15:00:00Z", 2) + "]")); // AMC last traded an hour ago
+        var c = connector(s, NO_HISTORY, List.of("GME", "AMC"));
+        c.session();
+        positions.saved.clear();
+        c.heartbeats();
+        c.heartbeats(); // within the minute: nothing more
+        var all = ticks();
+        var beats = all.stream().filter(TickRecord::isHeartbeat).toList();
+        assertThat(beats).extracting(TickRecord::ticker).containsExactly("GME");
+        assertThat(beats.get(0).eventTime()).isEqualTo(CLOCK.instant());
+        assertThat(all).filteredOn(t -> !t.isHeartbeat()).hasSize(2);
+        assertThat(positions.saved).isEmpty(); // a heartbeat never moves the saved position
+        assertThat(seen.marked).hasSize(2); // nor is it marked seen
+    }
+
+    @Test
     void malformedTradeIsSkippedWithoutClosingTheConnection() throws Exception {
         var s = new FakeStream();
         s.stopOnClose = true;

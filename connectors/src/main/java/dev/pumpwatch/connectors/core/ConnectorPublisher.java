@@ -232,7 +232,7 @@ public final class ConnectorPublisher implements AutoCloseable {
 
     private static List<String> problems(Object r) {
         return switch (r) {
-            case TickRecord t -> Validator.validate(t);
+            case TickRecord t -> t.isHeartbeat() ? Validator.validateHeartbeat(t) : Validator.validate(t);
             case PostRecord p -> Validator.validate(p);
             case PostDeletion d -> Validator.validate(d);
             case ArticleRecord a -> Validator.validate(a);

@@ -64,6 +64,16 @@ public record Agg(long mentions, Set<String> authors, long newAccounts, List<Lon
                 ms, List.of(), 0, 0, 0, Map.of(ms, 1), 0);
     }
 
+    /** A delta with no activity, only a time: it moves stream time so quiet windows close. */
+    public static Agg heartbeat(long ms) {
+        return new Agg(0, Set.of(), 0, List.of(), 0, 0, 0, Map.of(), ms, List.of(), 0, 0, 0, Map.of(), 0);
+    }
+
+    /** True when it holds a mention, a trade or a catalyst; false for a heartbeat or a pane of heartbeats. */
+    public boolean active() {
+        return mentions > 0 || trades > 0 || !cats.isEmpty();
+    }
+
     public static Agg catalyst(Cat c) {
         return new Agg(0, Set.of(), 0, List.of(), 0, 0, 0, Map.of(), c.ms(), List.of(c), 0, 0, 0, Map.of(), 0);
     }

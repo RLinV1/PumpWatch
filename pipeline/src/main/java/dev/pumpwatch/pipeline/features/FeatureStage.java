@@ -109,7 +109,8 @@ public final class FeatureStage {
                 .repartition(Repartitioned.<String, Agg>with(Serdes.String(), AGG).withName("catalysts"));
         KStream<String, Agg> deltas = m.merge(t).merge(cats);
 
-        deltas.groupByKey(Grouped.with(Serdes.String(), AGG))
+        deltas.filter((k, d) -> d.active()) // heartbeats only move stream time; they carry nothing for the context
+                .groupByKey(Grouped.with(Serdes.String(), AGG))
                 .aggregate(() -> Ctx.EMPTY, (k, d, c) -> c.add(d),
                         Materialized.<String, Ctx, KeyValueStore<Bytes, byte[]>>as(CTX_STORE)
                                 .withKeySerde(Serdes.String()).withValueSerde(CTX));
@@ -124,7 +125,7 @@ public final class FeatureStage {
                 .toStream((w, agg) -> w.key())
                 .mapValues(Agg::closePane)
                 .repartition(Repartitioned.<String, Agg>with(Serdes.String(), AGG).withName("panes"));
-        panes.process(BarBuilder::new, BARS_STORE);
+        panes.filter((k, p) -> p.active()).process(BarBuilder::new, BARS_STORE);
         for (int minutes : windowMinutes) {
             // no grace here: panes already waited for late data, and they close in event-time order
             panes.groupByKey(Grouped.with(Serdes.String(), AGG))
@@ -135,6 +136,9 @@ public final class FeatureStage {
                     .suppress(Suppressed.untilWindowCloses(Suppressed.BufferConfig.unbounded())
                             .withName("final-" + minutes + "m"))
                     .toStream()
+                    // a window of heartbeat panes only (after the close) has nothing to score; one with real panes
+                    // has the same totals as without heartbeats, it just closes on time
+                    .filter((w, agg) -> agg.active())
                     .processValues(() -> new WithContext(minutes, baselineMentionsPerMinute), CTX_STORE, ANOMALY_STORE, BARS_STORE,
                             LONG_VIEW_STORE)
                     .map((w, f) -> KeyValue.pair(w.key(), Json.toJson(f)))
@@ -263,6 +267,9 @@ public final class FeatureStage {
     private static Iterable<Agg> tickDelta(String json) {
         try {
             TickRecord t = Json.fromJson(json, TickRecord.class);
+            if (t.isHeartbeat())
+                return Validator.validateHeartbeat(t).isEmpty() ? List.of(Agg.heartbeat(t.eventTime().toEpochMilli()))
+                        : List.of();
             if (!Validator.validate(t).isEmpty()) return List.of();
             return List.of(Agg.trade(t.eventTime().toEpochMilli(), t.price().doubleValue(), t.size()));
         } catch (RuntimeException e) {

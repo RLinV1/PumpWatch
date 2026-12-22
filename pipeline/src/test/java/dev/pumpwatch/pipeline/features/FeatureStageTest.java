@@ -114,6 +114,46 @@ class FeatureStageTest {
         assertThat(all).allSatisfy(f -> assertThat(f.windowEnd()).isBefore(Instant.parse("2027-01-01T00:00:00Z")));
     }
 
+    void heartbeat(Instant when) {
+        ticks.pipeInput("GME", Json.toJson(dev.pumpwatch.common.TickRecord.heartbeat(when, "GME")), FAR);
+    }
+
+    @Test
+    void heartbeatsCloseTheLastWindowsOfTheDayWithTheSameValuesAndNoEmptyWindows() {
+        mention(at(10, 5), "a1");
+        tick(at(10, 10), "10.00", 100);
+        tick(at(10, 40), "11.00", 300);
+        // the market goes quiet: no later trade or post for GME, only the connector's heartbeat every minute
+        for (int m = 11; m <= 45; m++) heartbeat(at(m, 0));
+        List<Features> withHeartbeats = drain().stream().filter(f -> f.ticker().equals("GME")).toList();
+
+        // the same data closed the old way, by a much later record
+        d.close();
+        setUp();
+        mention(at(10, 5), "a1");
+        tick(at(10, 10), "10.00", 100);
+        tick(at(10, 40), "11.00", 300);
+        close();
+        List<Features> closedLater = drain().stream().filter(f -> f.ticker().equals("GME")).toList();
+
+        assertThat(withHeartbeats).isNotEmpty();
+        assertThat(latest(withHeartbeats, 30, at(40, 0)).values()).containsEntry("trades", 2.0); // the last 30m window
+        // every window that holds the data is emitted, with the same values, and no window of heartbeats alone
+        assertThat(withHeartbeats).extracting(f -> f.windowMinutes() + "@" + f.windowEnd())
+                .containsExactlyInAnyOrderElementsOf(closedLater.stream().map(f -> f.windowMinutes() + "@" + f.windowEnd()).toList());
+        for (Features f : withHeartbeats)
+            assertThat(f.values()).isEqualTo(latest(closedLater, f.windowMinutes(), f.windowEnd()).values());
+    }
+
+    @Test
+    void aHeartbeatIsNotATradeForTheOtherStages() {
+        var hb = dev.pumpwatch.common.TickRecord.heartbeat(at(1, 0), "GME");
+        assertThat(Validator.validate(hb)).isNotEmpty();
+        assertThat(Validator.validateHeartbeat(hb)).isEmpty();
+        assertThat(Validator.validateHeartbeat(new dev.pumpwatch.common.TickRecord(1, at(1, 0), at(1, 0), "GME",
+                java.math.BigDecimal.ONE, 5, "IEX"))).isNotEmpty();
+    }
+
     @Test
     void severalPrintsInOneMillisecondCountAsOneBurst() {
         Instant t = at(10, 5).plusMillis(250);
