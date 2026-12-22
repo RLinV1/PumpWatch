@@ -82,13 +82,13 @@ class AlertPropertiesTest {
 
     @Test
     void invalidTickerFailsWithoutEchoingIt() {
-        for (var c : List.of(List.of("GME,G1ME", "G1ME"), List.of("GME,TOOLONG", "TOOLONG"), List.of("GME,BRK.B", "BRK.B"))) {
+        for (var c : List.of(List.of("GME,G1ME", "G1ME"), List.of("GME,ELEVENCHARS", "ELEVENCHARS"), List.of("GME,BRK-B", "BRK-B"))) {
             var env = enabled(URL_A);
             env.put("ALERTS_CHANNEL_FILTERS_0_TICKERS", c.get(0));
             assertThatThrownBy(() -> bind(env))
                     .isInstanceOf(BindException.class)
                     .hasMessageContaining("alerts.channel-filters[0]")
-                    .hasRootCauseMessage("tickers must be 1 to 5 letters A-Z")
+                    .hasRootCauseMessage("tickers must be 1 to 10 letters A-Z or dots")
                     .satisfies(t -> assertThat(chain(t)).doesNotContain(c.get(1)));
         }
     }
