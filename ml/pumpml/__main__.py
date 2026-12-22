@@ -1,4 +1,4 @@
-"""python -m pumpml train|evaluate|vol-baseline|vol-train|vol-evaluate|replay-bench|bars-fetch|bars-bench|trades-fetch|trades-bench|suspensions|crypto-fetch|crypto-bench   (add --synthetic to use the fixture data)"""
+"""python -m pumpml train|evaluate|vol-baseline|vol-train|vol-evaluate|replay-bench|bars-fetch|bars-bench|trades-fetch|trades-bench|news-fetch|news-bench|suspensions|crypto-fetch|crypto-bench   (add --synthetic to use the fixture data)"""
 import argparse
 import json
 from pathlib import Path
@@ -66,6 +66,13 @@ def main(argv=None):
     tb.add_argument("--minutes", help="minutes CSV from trades-fetch (default ml/data/trades/minutes.csv)")
     tb.add_argument("--labels", help="episodes CSV (default data/labels/episodes.csv)")
     tb.add_argument("--out", help="write the full report here as JSON")
+    nf = sub.add_parser("news-fetch", help="download Alpaca news for the watchlist and bars for each news day (your keys, your machine)")
+    nf.add_argument("--symbols", help="comma-separated symbols (default WATCHLIST from the environment)")
+    nf.add_argument("--days", type=int, default=30, help="days of news to read, ending yesterday")
+    nf.add_argument("--out", help="output folder (default ml/data/news, gitignored)")
+    nb = sub.add_parser("news-bench", help="score real news moves with and without the opt-in stale-news setting")
+    nb.add_argument("--data", help="folder from news-fetch (default ml/data/news)")
+    nb.add_argument("--out", help="write the full report here as JSON")
     su = sub.add_parser("suspensions", help="SEC trading suspensions not yet in the label set, for review")
     su.add_argument("--feed", help="RSS feed URL (default: the SEC trading suspensions feed)")
     su.add_argument("--file", help="read a saved copy of the feed instead of downloading it")
@@ -127,6 +134,24 @@ def main(argv=None):
         if a.out:
             Path(a.out).write_text(json.dumps(r, indent=1, default=str), encoding="utf-8")
         print(trades.markdown(r))
+        return
+
+    if a.cmd in ("news-fetch", "news-bench"):
+        import os
+
+        from . import news
+        if a.cmd == "news-fetch":
+            syms = (a.symbols or os.environ.get("WATCHLIST", "")).split(",")
+            cov = news.fetch(syms, Path(a.out) if a.out else news.DEFAULT_OUT, days=a.days)
+            got = sum(1 for d in cov["days"] if d.get("bars"))
+            cut = " (news cut at the page cap)" if cov["news_truncated"] else ""
+            print(f"{cov['stories']} stories{cut}; bars for {got} of {len(cov['days'])} news days; details in coverage.json")
+            return
+        d = Path(a.data) if a.data else news.DEFAULT_OUT
+        r = news.bench(d / "news.csv", d / "bars.csv")
+        if a.out:
+            Path(a.out).write_text(json.dumps(r, indent=1, default=str), encoding="utf-8")
+        print(news.markdown(r))
         return
 
     if a.cmd == "replay-bench":
