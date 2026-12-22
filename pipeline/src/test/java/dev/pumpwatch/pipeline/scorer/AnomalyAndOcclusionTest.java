@@ -107,4 +107,20 @@ class AnomalyAndOcclusionTest {
         assertThat(Occlusion.reset(f(Map.of("item.1.01", 1.0, "z.return", 4.0)), "catalyst").values())
                 .containsEntry("z.return", 4.0).doesNotContainKey("item.1.01");
     }
+
+    @Test
+    void everyFeatureARulesTermReadsHasTheGroupOfItsTerm() {
+        var terms = new java.util.ArrayList<RuleScorer.Term>(RuleScorer.TERMS);
+        terms.addAll(RuleScorer.LONG_MARKET_TERMS);
+        terms.addAll(RuleScorer.BURST_TERMS);
+        terms.add(RuleScorer.GAVE_BACK);
+        for (var t : terms) assertThat(Occlusion.groupOf(t.feature())).as(t.feature()).isEqualTo(t.group());
+    }
+
+    @Test
+    void occludingTheMarketResetsLongViewRatiosToOne() {
+        var reset = Occlusion.reset(f(Map.of("volumeRatio30", 8.0, "burstRatio", 6.0, "return30", 0.2)), "market");
+        assertThat(reset.values()).containsEntry("volumeRatio30", 1.0).containsEntry("burstRatio", 1.0)
+                .containsEntry("return30", 0.0);
+    }
 }

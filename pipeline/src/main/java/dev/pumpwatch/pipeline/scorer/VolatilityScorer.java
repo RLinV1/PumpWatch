@@ -203,7 +203,8 @@ public final class VolatilityScorer implements AutoCloseable {
             double m = Math.max(h, 1e-6); // vol.py HarRV.predict
             return new double[] {m, Double.isNaN(harBand) ? m * DEFAULT_BAND_FACTOR : Math.max(m + harBand, m)};
         }
-        double m = run(median, row), u = run(upper, row);
+        // floored like the HAR path: a negative booster output must not become a negative swing that ingest rejects
+        double m = Math.max(run(median, row), 1e-6), u = run(upper, row);
         return new double[] {m, Math.max(Math.max(u, m) + shift, m)};
     }
 
