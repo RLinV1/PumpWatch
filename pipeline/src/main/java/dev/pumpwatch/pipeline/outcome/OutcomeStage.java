@@ -22,6 +22,7 @@ import org.apache.kafka.streams.processor.api.FixedKeyProcessorContext;
 import org.apache.kafka.streams.processor.api.FixedKeyRecord;
 import org.apache.kafka.streams.state.KeyValueStore;
 import org.apache.kafka.streams.state.Stores;
+import org.apache.kafka.streams.state.WindowStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -29,9 +30,13 @@ import org.slf4j.LoggerFactory;
  * flags + ticks to flag-outcomes: after each flag, follows the ticker's trades and publishes what the price did 1 hour,
  * 1 day and 5 days later, including whether it gave back a quarter or more from its post-flag high. This is how a
  * flag can be checked against what happened next, the closest thing to a label that live data gives.
+ * The trade history covers up to one hour of delay between a flag's event time and its arrival here.
  */
 public final class OutcomeStage {
     public static final String STORE = "flag-outcome-state";
+    static final String RECENT_TRADES = "flag-outcome-recent-trades";
+    // The flagger waits for feature windows to close, so newer ticks regularly arrive before the flag.
+    static final Duration TRADE_HISTORY = Duration.ofHours(1);
     public static final List<Duration> HORIZONS = List.of(Duration.ofHours(1), Duration.ofDays(1), Duration.ofDays(5));
     /** Open flags per ticker are capped; the oldest is dropped first (a ticker flagged again and again). */
     static final int MAX_OPEN = 50;
@@ -57,10 +62,13 @@ public final class OutcomeStage {
                 Consumed.with(Serdes.String(), Serdes.String()).withTimestampExtractor(new EventTime());
         b.addStateStore(Stores.keyValueStoreBuilder(Stores.persistentKeyValueStore(STORE), Serdes.String(), Serdes.String())
                 .withLoggingEnabled(Map.of()));
+        b.addStateStore(Stores.windowStoreBuilder(
+                Stores.persistentWindowStore(RECENT_TRADES, TRADE_HISTORY, Duration.ofMillis(1), true),
+                Serdes.String(), Serdes.Double()));
         var flags = b.stream(Topics.FLAGS, consumed).flatMapValues(OutcomeStage::flag);
         var ticks = b.stream(Topics.TICKS, consumed).flatMapValues(OutcomeStage::tick);
         flags.merge(ticks)
-                .processValues(Follow::new, STORE)
+                .processValues(Follow::new, STORE, RECENT_TRADES)
                 .flatMapValues(outcomes -> outcomes)
                 .mapValues(Json::toJson)
                 .to(Topics.FLAG_OUTCOMES, Produced.with(Serdes.String(), Serdes.String()));
@@ -68,7 +76,8 @@ public final class OutcomeStage {
 
     private static List<Event> flag(String json) {
         try {
-            return List.of(new Event(Json.fromJson(json, Flag.class), null));
+            Flag f = Json.fromJson(json, Flag.class);
+            return Validator.validate(f).isEmpty() ? List.of(new Event(f, null)) : List.of();
         } catch (RuntimeException e) {
             log.warn("dropping unreadable flag: {}", e.getMessage());
             return List.of();
@@ -88,29 +97,63 @@ public final class OutcomeStage {
     static final class Follow implements FixedKeyProcessor<String, Event, List<FlagOutcome>> {
         private FixedKeyProcessorContext<String, List<FlagOutcome>> ctx;
         private KeyValueStore<String, String> store;
+        private WindowStore<String, Double> recentTrades;
 
         @Override
         public void init(FixedKeyProcessorContext<String, List<FlagOutcome>> context) {
             ctx = context;
             store = context.getStateStore(STORE);
+            recentTrades = context.getStateStore(RECENT_TRADES);
         }
 
         @Override
         public void process(FixedKeyRecord<String, Event> r) {
             String saved = store.get(r.key());
             State s = saved == null ? new State(Long.MIN_VALUE, 0, List.of()) : Json.fromJson(saved, State.class);
-            var step = r.value().flag() != null ? onFlag(s, r.value().flag()) : onTick(s, r.key(), r.value().tick());
+            Flag flag = r.value().flag();
+            if (flag != null) {
+                State next = followFlag(r.key(), s, flag);
+                if (next != s) store.put(r.key(), Json.toJson(next));
+                return;
+            }
+            TickRecord tick = r.value().tick();
+            recentTrades.put(r.key(), tick.price().doubleValue(), tick.eventTime().toEpochMilli());
+            var step = onTick(s, r.key(), tick);
             store.put(r.key(), Json.toJson(step.key));
             if (!step.value.isEmpty()) ctx.forward(r.withValue(step.value));
         }
-    }
-
-    static KeyValue<State, List<FlagOutcome>> onFlag(State s, Flag f) {
-        List<Open> open = new ArrayList<>(s.open());
-        double p = s.lastPrice();
-        open.add(new Open(f.raisedAt().toEpochMilli(), f.evidence().score(), f.evidence().modelVersion(), p, p, 0));
-        while (open.size() > MAX_OPEN) open.remove(0);
-        return KeyValue.pair(new State(s.lastMs(), s.lastPrice(), open), List.of());
+        private State followFlag(String ticker, State s, Flag f) {
+            long raisedMs = f.raisedAt().toEpochMilli();
+            double base = s.lastPrice();
+            double peak = base;
+            if (s.lastMs() > raisedMs) {
+                if (s.lastMs() - raisedMs >= TRADE_HISTORY.toMillis()) {
+                    log.warn("ignoring delayed flag for {} at {} outside the retained trade history", ticker, f.raisedAt());
+                    return s;
+                }
+                base = 0;
+                Instant at = f.raisedAt();
+                try (var before = recentTrades.backwardFetch(ticker, at.minus(TRADE_HISTORY), at)) {
+                    if (before.hasNext()) base = before.next().value;
+                }
+                peak = base;
+                try (var after = recentTrades.fetch(ticker, at.plusMillis(1), Instant.ofEpochMilli(s.lastMs()))) {
+                    if (!after.hasNext()) {
+                        log.warn("ignoring delayed flag for {} at {} without retained trades", ticker, at);
+                        return s;
+                    }
+                    while (after.hasNext()) {
+                        double price = after.next().value;
+                        if (base == 0) base = price;
+                        peak = Math.max(peak, price);
+                    }
+                }
+            }
+            List<Open> open = new ArrayList<>(s.open());
+            open.add(new Open(raisedMs, f.evidence().score(), f.evidence().modelVersion(), base, peak, 0));
+            while (open.size() > MAX_OPEN) open.remove(0);
+            return new State(s.lastMs(), s.lastPrice(), open);
+        }
     }
 
     static KeyValue<State, List<FlagOutcome>> onTick(State s, String ticker, TickRecord t) {

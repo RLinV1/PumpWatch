@@ -14,6 +14,9 @@ dependencies = [
     "mcp>=1.30,<2",
     "google-genai>=1.0",
     "chromadb>=1.0",
+    # chromadb 1.5.9's default ONNX embedder calls Tokenizer.enable_truncation,
+    # which tokenizers 1.0 removed. Lift this once chromadb supports 1.x.
+    "tokenizers>=0.20,<1",
 ]
 
 [project.optional-dependencies]

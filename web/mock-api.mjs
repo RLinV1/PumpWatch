@@ -1,5 +1,6 @@
 import { parseSymbols } from "./market-quotes.mjs";
 import { parseBarsWindow } from "./price-bars.mjs";
+import { clientKey } from "./rate-limit.mjs";
 
 const NOTICE = "Risk signal only. Not investment advice. Pumpwatch is a non-commercial project.";
 const SYMBOLS = ["GME", "AMC", "SNDL"];
@@ -20,6 +21,9 @@ const MOCK_EVIDENCE = [
   },
 ];
 const iso = (time) => new Date(time).toISOString();
+const MAX_STREAMS = 1000, MAX_STREAMS_PER_CLIENT = 5;
+const openStreams = new Map();
+let totalStreams = 0;
 
 function flagsAt(now) {
   return SYMBOLS.slice(0, 2).map((ticker, i) => ({
@@ -88,6 +92,11 @@ export function serveMockApi(request, response, now = Date.now()) {
   if (url.pathname === "/api/v1/flags/stream") {
     let last = Number(request.headers["last-event-id"] ?? 0);
     if (!Number.isSafeInteger(last) || last < 0) return json(400, null, "invalid Last-Event-ID");
+    const client = clientKey(request.headers["x-forwarded-for"] ?? request.socket.remoteAddress);
+    const mine = openStreams.get(client) ?? 0;
+    if (mine >= MAX_STREAMS_PER_CLIENT || totalStreams >= MAX_STREAMS) return json(503, null, "too many open streams");
+    openStreams.set(client, mine + 1);
+    totalStreams++;
     response.writeHead(200, { "Content-Type": "text/event-stream", Connection: "keep-alive", "X-Accel-Buffering": "no" });
     const send = (time) => {
       response.write(": mock stream\n\n");
@@ -100,7 +109,12 @@ export function serveMockApi(request, response, now = Date.now()) {
     send(now);
     const started = Date.now();
     const timer = setInterval(() => send(now + Date.now() - started), 15000);
-    response.once("close", () => clearInterval(timer));
+    response.once("close", () => {
+      clearInterval(timer);
+      totalStreams--;
+      const left = openStreams.get(client) - 1;
+      if (left) openStreams.set(client, left); else openStreams.delete(client);
+    });
     return;
   }
   const barsRoute = /^\/api\/v1\/tickers\/([A-Z]{1,5})\/bars$/.exec(url.pathname);
