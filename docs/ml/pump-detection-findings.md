@@ -278,7 +278,8 @@ that take 2 to 60 minutes to peak instead of 2 to 20, from the new `bench.newsRa
 So it catches most press-release pumps before the top, at little cost while news moves finish within 20 minutes. When
 news moves keep climbing for up to an hour, it flags more than half of them. How long real stocks keep rising after
 real news is the open question, which is why it stays off. Watch the flag outcomes on real data, or count how often
-news-driven moves on your watchlist are still rising 20 minutes after the story, before turning it on.
+news-driven moves on your watchlist are still rising 20 minutes after the story, before turning it on
+(`pumpml news-bench`, [stale-news.md](stale-news.md)).
 
 Ideas that did not make it: counting organic posters by overlap instead of by multiplying shares (messy meme false
 flags 4 to 3 of 20 on seed 1) and letting promotional chatter cancel the news rows (press pumps 4 to 6 of 20). Both
@@ -325,8 +326,8 @@ its time flushing RocksDB after every record, so the gain shows up in a live pip
 4. Once the label set has 20 real episodes per class, compare LightGBM with rules-v1 on them before shipping it.
 5. Test the buy-burst input on real trades: `python -m pumpml trades-fetch` then
    `python -m pumpml trades-bench --out data/trades/report.json` (see [buy-bursts.md](buy-bursts.md)).
-6. Before turning on `pipeline.stale-news`, check how often news-driven moves on your watchlist are still rising 20
-   minutes after the story.
+6. Before turning on `pipeline.stale-news`, check what it costs on real news: `python -m pumpml news-fetch` then
+   `python -m pumpml news-bench --out data/news/report.json` (see [stale-news.md](stale-news.md)).
 
 ## Reproduce
 

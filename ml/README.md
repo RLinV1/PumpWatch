@@ -38,6 +38,9 @@ python -m pumpml bars-bench --out data/bars/report.json
 # trade prints for a few days of each episode, then the market score with and without the opt-in buy-burst rows
 python -m pumpml trades-fetch --days 5        # writes data/trades/minutes.csv and data/trades/coverage.json
 python -m pumpml trades-bench --out data/trades/report.json
+# 30 days of watchlist news and the bars of each news day, then real news moves with and without stale news
+python -m pumpml news-fetch --days 30         # writes data/news/news.csv, bars.csv and coverage.json
+python -m pumpml news-bench --out data/news/report.json
 # SEC trading suspensions not yet in data/labels/episodes.csv, for review (needs SEC_USER_AGENT)
 python -m pumpml suspensions
 # promo model for the Bluesky connector (set BLUESKY_PROMO_MODEL to the model.json it writes)
