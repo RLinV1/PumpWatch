@@ -307,7 +307,8 @@ def decision(r: dict) -> str:
         return "undecided: no control episode had trades, so false alarms cannot be measured"
     new_pump = bc["pump"]["newly_flagged"]
     new_bad = sum(bc[c]["newly_flagged"] for c in FALSE_ALARM_CLASSES if c in bc)
-    rise = bc["control"]["flag_windows_per_day_bursts"] - bc["control"]["flag_windows_per_day"]
+    # both inputs are rounded to 3 places; round the difference too so 0.30 - 0.20 reads as 0.1, not 0.0999...
+    rise = round(bc["control"]["flag_windows_per_day_bursts"] - bc["control"]["flag_windows_per_day"], 3)
     facts = f"{new_pump} new pump flags, {new_bad} new control and hype flags, control flag windows a day up {rise:.2f}"
     if new_pump >= 1 and new_pump >= 2 * new_bad and rise < MAX_CONTROL_RISE:
         return f"turn on: {facts}"
