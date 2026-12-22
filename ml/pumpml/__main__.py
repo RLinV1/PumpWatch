@@ -1,4 +1,4 @@
-"""python -m pumpml train|evaluate|vol-baseline|vol-train|vol-evaluate|replay-bench|bars-fetch|bars-bench|suspensions   (add --synthetic to use the fixture data)"""
+"""python -m pumpml train|evaluate|vol-baseline|vol-train|vol-evaluate|replay-bench|bars-fetch|bars-bench|trades-fetch|trades-bench|suspensions|crypto-fetch|crypto-bench   (add --synthetic to use the fixture data)"""
 import argparse
 import json
 from pathlib import Path
@@ -56,12 +56,37 @@ def main(argv=None):
     bb.add_argument("--bars", help="bars CSV (default ml/data/bars/bars.csv)")
     bb.add_argument("--labels", help="episodes CSV (default data/labels/episodes.csv)")
     bb.add_argument("--out", help="write the full report here as JSON")
+    tf = sub.add_parser("trades-fetch", help="download Alpaca trade prints for a few days of each episode (your keys, your machine)")
+    tf.add_argument("--labels", help="episodes CSV (default data/labels/episodes.csv)")
+    tf.add_argument("--out", help="output folder (default ml/data/trades, gitignored)")
+    tf.add_argument("--class", dest="cls", action="append", help="only these label classes (repeatable)")
+    tf.add_argument("--days", type=int, default=5, help="days per episode (busiest by dollar volume when bars exist)")
+    tf.add_argument("--bars", help="minute bars from bars-fetch, used to pick the days (default ml/data/bars/bars.csv)")
+    tb = sub.add_parser("trades-bench", help="score recorded trades with and without the opt-in buy-burst rows")
+    tb.add_argument("--minutes", help="minutes CSV from trades-fetch (default ml/data/trades/minutes.csv)")
+    tb.add_argument("--labels", help="episodes CSV (default data/labels/episodes.csv)")
+    tb.add_argument("--out", help="write the full report here as JSON")
     su = sub.add_parser("suspensions", help="SEC trading suspensions not yet in the label set, for review")
     su.add_argument("--feed", help="RSS feed URL (default: the SEC trading suspensions feed)")
     su.add_argument("--file", help="read a saved copy of the feed instead of downloading it")
     su.add_argument("--labels", help="episodes CSV (default data/labels/episodes.csv)")
     su.add_argument("--out", default="data/suspensions-to-review.csv", help="review CSV (default under ml/data, gitignored)")
+    cf = sub.add_parser("crypto-fetch", help="download the public labeled crypto pump features (MIT) into ml/data/sapienza")
+    cf.add_argument("--out", help="output folder (default ml/data/sapienza, gitignored)")
+    cb = sub.add_parser("crypto-bench", help="held-out real-event benchmark on the crypto pump features")
+    cb.add_argument("--data", help="folder from crypto-fetch (default ml/data/sapienza)")
+    cb.add_argument("--chunk", default="25S", choices=["5S", "15S", "25S"])
+    cb.add_argument("--seeds", type=int, default=3, help="seeds for the learned models")
+    cb.add_argument("--out", default="data/crypto-bench.json")
     a = p.parse_args(argv)
+
+    if a.cmd in ("crypto-fetch", "crypto-bench"):
+        from . import crypto_bench as C
+        if a.cmd == "crypto-fetch":
+            print(f"saved to {C.fetch(Path(a.out) if a.out else C.DEFAULT_DIR)}")
+            return
+        C.run(Path(a.data) if a.data else C.DEFAULT_DIR, a.chunk, a.out, seeds=tuple(range(a.seeds)))
+        return
 
     if a.cmd == "suspensions":
         from . import suspensions as S
@@ -85,6 +110,23 @@ def main(argv=None):
         if a.out:
             Path(a.out).write_text(json.dumps(r, indent=1), encoding="utf-8")
         print(bars.markdown(r))
+        return
+
+    if a.cmd in ("trades-fetch", "trades-bench"):
+        from . import trades
+        eps = labels.load(Path(a.labels) if a.labels else None)
+        if a.cmd == "trades-fetch":
+            eps = [e for e in eps if not a.cls or e["class"] in a.cls]
+            cov = trades.fetch(eps, Path(a.out) if a.out else trades.DEFAULT_OUT, days=a.days,
+                               bars_csv=Path(a.bars) if a.bars else trades.DEFAULT_BARS, progress=trades.per_day_progress)
+            got = sum(1 for c in cov if c["prints"])
+            cut = sum(c["truncated_days"] for c in cov)
+            print(f"{got} of {len(cov)} episodes returned trades ({cut} days cut at the page cap); details in coverage.json")
+            return
+        r = trades.bench(Path(a.minutes) if a.minutes else trades.DEFAULT_OUT / "minutes.csv", eps)
+        if a.out:
+            Path(a.out).write_text(json.dumps(r, indent=1, default=str), encoding="utf-8")
+        print(trades.markdown(r))
         return
 
     if a.cmd == "replay-bench":

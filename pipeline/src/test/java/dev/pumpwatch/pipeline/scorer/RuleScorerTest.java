@@ -165,6 +165,56 @@ class RuleScorerTest {
         assertThat(RuleScorer.anomaly().rules(with(dumped))).extracting(Flag.Rule::name).doesNotContain("gave back the run-up");
     }
 
+    @Test
+    void buyBurstsAddPointsOnlyWhenOnAndThePriceIsUp() {
+        RuleScorer bursts = new RuleScorer().withBuyBursts();
+        Map<String, Double> up = Map.of("return", 0.06, "volumeRatio", 6.0, "burstRatio", 25.0); // 20 + 10 (+ 20)
+        assertThat(bursts.score(with(up)).score()).isEqualTo(50);
+        assertThat(bursts.rules(with(up))).extracting(Flag.Rule::name).contains("buy bursts");
+        assertThat(bursts.score(with(merge(up, "burstRatio", 6.0))).score()).isEqualTo(40);
+        assertThat(bursts.score(with(merge(up, "burstRatio", 4.0))).score()).isEqualTo(30);
+        // a falling or flat window gets nothing for bursts (sell sweeps look the same)
+        assertThat(bursts.score(with(merge(up, "return", 0.0))).score()).isEqualTo(10);
+        assertThat(bursts.score(with(merge(up, "return", -0.06))).score()).isEqualTo(10);
+        // a slow climb on the 60 minute view still adds the window's bursts while the window is up
+        Map<String, Double> slow = Map.of("return", 0.01, "return60", 0.2, "volume60", 2_000_000.0,
+                "volumeRatio60", 6.0, "burstRatio", 20.0);
+        assertThat(bursts.score(with(slow)).score()).isEqualTo(85);
+        // off by default, and the dump shape keeps it
+        assertThat(scorer.score(with(up)).score()).isEqualTo(30);
+        assertThat(scorer.rules(with(up))).extracting(Flag.Rule::name).doesNotContain("buy bursts");
+        assertThat(bursts.withDumpShape().score(with(up)).score()).isEqualTo(50);
+        assertThat(new RuleScorer().withDumpShape().withBuyBursts().score(with(up)).score()).isEqualTo(50);
+    }
+
+    @Test
+    void staleNewsDropsTheNewsDeductionsOnlyInAViewThatBeganWellAfterTheStory() {
+        RuleScorer stale = new RuleScorer().withStaleNews();
+        Map<String, Double> slow = Map.of("return30", 0.3, "volume30", 1_000_000.0, "volumeRatio30", 20.0, // 75
+                "newsOutlets6h", 1.0, "catalystPrecededMove", 1.0); // -35
+        // the 30 minute view counts the story until 30 + 20 minutes after it
+        assertThat(stale.score(with(merge(slow, "minutesSinceCatalyst", 49.0))).score()).isEqualTo(40);
+        Map<String, Double> late = merge(slow, "minutesSinceCatalyst", 50.0);
+        assertThat(stale.score(with(late)).score()).isEqualTo(75);
+        assertThat(stale.rules(with(late))).extracting(Flag.Rule::name).contains("move started after the news")
+                .doesNotContain("news coverage", "catalyst before the move");
+        assertThat(stale.rules(with(late))).filteredOn(r -> r.name().equals("move started after the news"))
+                .extracting(Flag.Rule::threshold).containsExactly(50.0);
+        // the 5 minute table lets go sooner: 5 + 20
+        Map<String, Double> spike = Map.of("mentionRatio", 3.0, "return", 0.15, "volume", 100_000.0, // 65
+                "newsOutlets6h", 1.0); // -20
+        assertThat(stale.score(with(merge(spike, "minutesSinceCatalyst", 24.0))).score()).isEqualTo(45);
+        assertThat(stale.score(with(merge(spike, "minutesSinceCatalyst", 25.0))).score()).isEqualTo(65);
+        // the organic crowd still counts, a window without the field keeps its news, and it is off by default
+        assertThat(stale.score(with(merge(late, "organicCrowd", 30.0))).score()).isEqualTo(10);
+        assertThat(stale.score(with(slow)).score()).isEqualTo(40);
+        assertThat(scorer.score(with(late)).score()).isEqualTo(40);
+        assertThat(scorer.rules(with(late))).extracting(Flag.Rule::name).doesNotContain("move started after the news");
+        // with no news at all nothing is listed
+        assertThat(stale.rules(with(Map.of("return", 0.15, "minutesSinceCatalyst", 1440.0))))
+                .extracting(Flag.Rule::name).doesNotContain("move started after the news");
+    }
+
     private static Map<String, Double> merge(Map<String, Double> base, String k, double v) {
         var m = new java.util.HashMap<>(base);
         m.put(k, v);
@@ -251,11 +301,13 @@ class RuleScorerTest {
     /** The doc tables are the contract: every row must equal a term, in order. */
     @Test
     void documentedTablesMatchTheCode() throws IOException {
-        List<String> rules = new ArrayList<>(), longView = new ArrayList<>(), anomaly = new ArrayList<>();
+        List<String> rules = new ArrayList<>(), longView = new ArrayList<>(), anomaly = new ArrayList<>(),
+                bursts = new ArrayList<>();
         List<String> into = rules;
         for (String line : Files.readAllLines(Path.of("..", "docs", "ml", "rule-scorer.md"))) {
             if (line.startsWith("## 30 and 60 minute views")) into = longView;
             if (line.startsWith("## Anomaly table")) into = anomaly;
+            if (line.startsWith("## Buy bursts")) into = bursts;
             String[] c = line.split("\\|");
             if (c.length == 6 && c[3].trim().startsWith("`")) {
                 into.add(String.join("|", c[1].trim(), c[2].trim(), c[3].trim().replace("`", ""), num(c[4]), num(c[5])));
@@ -264,6 +316,7 @@ class RuleScorerTest {
         assertThat(rules).isNotEmpty().isEqualTo(rows(RuleScorer.TERMS));
         assertThat(longView).isNotEmpty().isEqualTo(rows(RuleScorer.LONG_MARKET_TERMS));
         assertThat(anomaly).isNotEmpty().isEqualTo(rows(RuleScorer.ANOMALY_TERMS));
+        assertThat(bursts).isNotEmpty().isEqualTo(rows(RuleScorer.BURST_TERMS));
     }
 
     private static List<String> rows(List<RuleScorer.Term> terms) {

@@ -46,7 +46,7 @@ class LongViewTest {
     void keepsOnlyWhatTheSixtyMinuteViewCanStillUse() {
         LongView v = LongView.EMPTY;
         for (int k = 0; k < 40; k++) v = v.add(k * 15L, window(0.0, 1.0, 1));
-        assertThat(v.entries()).allMatch(e -> e.endSecond() >= 39 * 15L - 11 * 300L);
+        assertThat(v.entries()).allMatch(e -> e.endSecond() >= 39 * 15L - 12 * 300L); // the hour before, for burstRatio
     }
 
     private static Map<String, Double> chatter(double mentions, double organic) {
@@ -107,5 +107,36 @@ class LongViewTest {
         Map<String, Double> f = old.add(1000, chatter(4, 4)).features(1000);
         assertThat(f.get("mentions60")).isEqualTo(4.0);
         assertThat(f.get("return30")).isCloseTo(0.01, within(1e-12));
+    }
+
+    private static Map<String, Double> bursts(double n) {
+        return Map.of("return", 0.0, "volumeRatio", 1.0, "volume", 1.0, "bursts", n);
+    }
+
+    @Test
+    void burstRatioIsNeutralUntilHalfAnHourOfHistory() {
+        long end = 1_000_000L;
+        LongView v = LongView.EMPTY;
+        for (int k = 5; k >= 1; k--) v = v.add(end - k * 300L, bursts(2));
+        v = v.add(end, bursts(50));
+        assertThat(v.features(end).get("burstRatio")).isEqualTo(1.0);
+    }
+
+    @Test
+    void burstRatioComparesWithTheHourBefore() {
+        long end = 1_000_000L;
+        LongView v = LongView.EMPTY;
+        for (int k = 12; k >= 1; k--) v = v.add(end - k * 300L, bursts(k % 2 == 0 ? 4 : 2)); // mean 3 per window
+        v = v.add(end, bursts(60));
+        assertThat(v.features(end).get("burstRatio")).isCloseTo(20.0, within(1e-12));
+    }
+
+    @Test
+    void burstRatioFloorsAQuietHourAtOneBurstPerWindow() {
+        long end = 1_000_000L;
+        LongView v = LongView.EMPTY;
+        for (int k = 8; k >= 1; k--) v = v.add(end - k * 300L, bursts(0)); // 8 of 12 windows, none with bursts
+        v = v.add(end, bursts(7));
+        assertThat(v.features(end).get("burstRatio")).isCloseTo(7.0, within(1e-12));
     }
 }

@@ -115,6 +115,21 @@ class FeatureStageTest {
     }
 
     @Test
+    void severalPrintsInOneMillisecondCountAsOneBurst() {
+        Instant t = at(10, 5).plusMillis(250);
+        tick(t, "10.00", 100);
+        tick(t, "10.01", 50); // same millisecond: one burst
+        tick(t, "10.02", 20); // still the same burst
+        tick(at(10, 20), "10.05", 10); // alone: no burst
+        tick(at(10, 40).plusMillis(7), "10.10", 10);
+        tick(at(10, 40).plusMillis(7), "10.10", 10); // second burst, another pane
+        close();
+        List<Features> all = drain();
+        assertThat(latest(all, 1, at(11, 0)).values()).containsEntry("trades", 6.0).containsEntry("bursts", 2.0);
+        assertThat(latest(all, 5, at(15, 0)).values()).containsEntry("bursts", 2.0);
+    }
+
+    @Test
     void onlyFinalWindowsAreEmittedAndEachExactlyOnce() {
         mention(at(10, 5), "a1");
         mention(at(10, 20), "a2");

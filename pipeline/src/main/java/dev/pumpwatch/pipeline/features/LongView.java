@@ -21,6 +21,10 @@ import java.util.Map;
  * <p>From the same 12 windows it reads the hour's price path: {@code runUp60} is the rise from the lowest close to the
  * highest one after it, and {@code giveBack60} the share of that rise lost since the high (0 = still at the high,
  * 1 = back to where it started). A pump that spikes and collapses gives back most of its run-up within the hour.
+ *
+ * <p>{@code burstRatio} compares the window's burst milliseconds ({@code bursts}, see {@link Agg#bursts()}) with the
+ * mean per window over the 12 windows before it, missing windows counting as none, and with a floor of one burst per
+ * window. It is 1 (neutral) until at least {@link #BURST_HISTORY} of those 12 windows exist.
  */
 public record LongView(List<Entry> entries) {
     public static final LongView EMPTY = new LongView(List.of());
@@ -31,9 +35,12 @@ public record LongView(List<Entry> entries) {
     static final long STEP_SECONDS = WINDOW_MINUTES * 60L;
     static final int CROWD_PARTS = 12;
     static final int PATH_PARTS = 12;
+    /** Earlier windows (of the 12 before) needed before {@code burstRatio} is read. */
+    public static final int BURST_HISTORY = 6;
 
-    /** {@code mentions} and {@code organic} read 0 in views stored before they existed. */
-    public record Entry(long endSecond, double ret, double volumeRatio, double volume, double mentions, double organic) {}
+    /** {@code mentions}, {@code organic} and {@code bursts} read 0 in views stored before they existed. */
+    public record Entry(long endSecond, double ret, double volumeRatio, double volume, double mentions, double organic,
+                        double bursts) {}
 
     public LongView {
         entries = entries == null ? List.of() : entries;
@@ -42,11 +49,11 @@ public record LongView(List<Entry> entries) {
     /** Adds the window ending at {@code endSecond} and drops windows too old to be chained again. */
     public LongView add(long endSecond, Map<String, Double> values) {
         List<Entry> kept = new ArrayList<>();
-        long oldest = endSecond - (KEEP - 1) * STEP_SECONDS;
+        long oldest = endSecond - KEEP * STEP_SECONDS; // the current window plus the 12 before it
         for (Entry e : entries) if (e.endSecond() >= oldest && e.endSecond() < endSecond) kept.add(e);
         kept.add(new Entry(endSecond, finite(values.get("return"), 0.0), finite(values.get("volumeRatio"), 1.0),
                 finite(values.get("volume"), 0.0), finite(values.get("mentions"), 0.0),
-                finite(values.get("organicMentions"), 0.0)));
+                finite(values.get("organicMentions"), 0.0), finite(values.get("bursts"), 0.0)));
         return new LongView(kept);
     }
 
@@ -76,7 +83,22 @@ public record LongView(List<Entry> entries) {
         out.put("organicMentions60", organic);
         out.put("organicCrowd", organic);
         path(endSecond, out);
+        out.put("burstRatio", burstRatio(endSecond));
         return out;
+    }
+
+    private double burstRatio(long endSecond) {
+        Entry now = find(endSecond);
+        double before = 0.0;
+        int seen = 0;
+        for (int k = 1; k <= KEEP; k++) {
+            Entry e = find(endSecond - k * STEP_SECONDS);
+            if (e == null) continue;
+            before += e.bursts();
+            seen++;
+        }
+        if (now == null || seen < BURST_HISTORY) return 1.0;
+        return now.bursts() / Math.max(1.0, before / KEEP);
     }
 
     /** {@code runUp60} and {@code giveBack60} from the closes of the hour's 12 windows, oldest first. */

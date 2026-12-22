@@ -24,6 +24,18 @@ import java.util.Map;
  * {@link #DUMP_RUN_UP} with at least {@link #DUMP_GIVE_BACK} of it given back ({@code runUp60}, {@code giveBack60}),
  * the news, filing and catalyst-timing deductions stop counting and the rule "gave back the run-up" is listed instead.
  * The organic crowd deduction still counts.
+ *
+ * <p>With {@link #withStaleNews()} (off by default, {@code pipeline.stale-news}) the same news, filing and
+ * catalyst-timing rows stop counting in a table whose whole span started at least {@link #STALE_NEWS_MINUTES} after
+ * the latest catalyst: in the 5 minute table once {@code minutesSinceCatalyst} is at least 5 + 20, in the 30 minute
+ * table at 30 + 20, in the 60 minute one at 60 + 20. A story moves a stock soon after it lands; a rise that starts
+ * well after it is not explained by it. That catches pumps that ship with their own press release before the peak, and
+ * flags news moves that keep climbing for longer than that, so it is opt-in (docs/ml/pump-detection-findings.md).
+ *
+ * <p>With {@link #withBuyBursts()} (off by default, {@code pipeline.buy-bursts}) every table also scores
+ * {@link #BURST_TERMS}: the window's burst milliseconds against the last hour ({@code burstRatio}, see
+ * {@code LongView}), counted only while the 5 minute window's price is up. On public crypto pumps, the rush-order count
+ * was the input that did most of the detecting (docs/ml/public-datasets.md); on stocks it is untested.
  */
 public class RuleScorer implements Scorer {
     public static final String VERSION = "rules-v1";
@@ -42,6 +54,13 @@ public class RuleScorer implements Scorer {
     /** The catalyst terms a pump-and-dump shape turns off: everything but the organic crowd. */
     public static final java.util.Set<String> NEWS_TERMS = java.util.Set.of("newsOutlets6h", "filings24h", "catalystPrecededMove");
     static final Term GAVE_BACK = new Term("gave back the run-up", "market", "giveBack60", DUMP_GIVE_BACK, 0);
+    /** With stale news on, a table's news rows stop counting this many minutes after its span could include the news. */
+    public static final double STALE_NEWS_MINUTES = 20;
+    static final String STALE_NEWS = "move started after the news";
+    /** Opt-in buy-burst rows, scored only when the window's {@code return} is above 0. */
+    public static final List<Term> BURST_TERMS = List.of(
+            new Term("buy bursts", "market", "burstRatio", 5, 10),
+            new Term("buy bursts", "market", "burstRatio", 20, 20));
 
     private static final List<Term> CATALYST_TERMS = List.of(
             new Term("news coverage", "catalyst", "newsOutlets6h", 1, -20),
@@ -112,25 +131,30 @@ public class RuleScorer implements Scorer {
     private final List<Term> terms;
     private final List<List<Term>> longTables;
     private final boolean dumpShape;
+    private final boolean buyBursts;
+    private final boolean staleNews;
 
     public RuleScorer() {
-        this(VERSION, TERMS, LONG_TABLES, false);
+        this(VERSION, TERMS, LONG_TABLES, false, false, false);
     }
 
-    private RuleScorer(String version, List<Term> terms, List<List<Term>> longTables, boolean dumpShape) {
+    private RuleScorer(String version, List<Term> terms, List<List<Term>> longTables, boolean dumpShape,
+                       boolean buyBursts, boolean staleNews) {
         this.version = version;
         this.terms = terms;
         this.longTables = longTables;
         this.dumpShape = dumpShape;
+        this.buyBursts = buyBursts;
+        this.staleNews = staleNews;
     }
 
     public static RuleScorer anomaly() {
-        return new RuleScorer(ANOMALY_VERSION, ANOMALY_TERMS, null, false);
+        return new RuleScorer(ANOMALY_VERSION, ANOMALY_TERMS, null, false, false, false);
     }
 
     /** The rule tables without the 30 minute view: market terms from the scored window only. */
     public static RuleScorer shortOnly() {
-        return new RuleScorer(VERSION, TERMS, null, false);
+        return new RuleScorer(VERSION, TERMS, null, false, false, false);
     }
 
     /**
@@ -139,7 +163,21 @@ public class RuleScorer implements Scorer {
      * release, and it catches those after the peak.
      */
     public RuleScorer withDumpShape() {
-        return new RuleScorer(version, terms, longTables, true);
+        return new RuleScorer(version, terms, longTables, true, buyBursts, staleNews);
+    }
+
+    /** The same tables plus {@link #BURST_TERMS} ({@code pipeline.buy-bursts}); off by default, untested on stocks. */
+    public RuleScorer withBuyBursts() {
+        return new RuleScorer(version, terms, longTables, dumpShape, true, staleNews);
+    }
+
+    /**
+     * The same tables with stale news on ({@code pipeline.stale-news}): see {@link #staleNews(Features, int)}. Off by
+     * default, because the replay's news moves finish within 20 minutes of the story, so it cannot show how often a
+     * real one keeps climbing past that.
+     */
+    public RuleScorer withStaleNews() {
+        return new RuleScorer(version, terms, longTables, dumpShape, buyBursts, true);
     }
 
     @Override
@@ -156,24 +194,49 @@ public class RuleScorer implements Scorer {
 
     /** The fired terms of whichever table scores highest; the window's own table, then the shorter view, wins a tie. */
     private Map<String, Term> fired(Features f) {
-        Map<String, Term> best = fired(f, terms, dumpShape);
+        Map<String, Term> best = fired(f, terms, 5);
         if (longTables == null) return best;
-        for (List<Term> table : longTables) {
-            Map<String, Term> view = fired(f, table, dumpShape);
+        int[] minutes = {30, 60};
+        for (int i = 0; i < longTables.size(); i++) {
+            Map<String, Term> view = fired(f, longTables.get(i), minutes[i]);
             if (sum(view) > sum(best)) best = view;
         }
         return best;
     }
 
-    private static Map<String, Term> fired(Features f, List<Term> table, boolean dumpShape) {
+    /** One table's fired terms; {@code minutes} is the span its market terms read (5, 30 or 60). */
+    private Map<String, Term> fired(Features f, List<Term> table, int minutes) {
         boolean dumped = dumpShape && dumped(f);
+        boolean stale = staleNews && staleNews(f, minutes);
+        boolean skipped = false;
         Map<String, Term> perTerm = new LinkedHashMap<>();
         for (Term t : table) {
-            if (dumped && NEWS_TERMS.contains(t.feature())) continue;
-            if (f.values().getOrDefault(t.feature(), 0.0) >= t.atLeast()) perTerm.put(t.name(), t);
+            boolean on = f.values().getOrDefault(t.feature(), 0.0) >= t.atLeast();
+            if ((dumped || stale) && NEWS_TERMS.contains(t.feature())) {
+                skipped |= on;
+                continue;
+            }
+            if (on) perTerm.put(t.name(), t);
+        }
+        if (stale && skipped && !dumped) {
+            perTerm.put(STALE_NEWS, new Term(STALE_NEWS, "catalyst", "minutesSinceCatalyst",
+                    minutes + STALE_NEWS_MINUTES, 0));
+        }
+        if (buyBursts && f.values().getOrDefault("return", 0.0) > 0) {
+            for (Term t : BURST_TERMS) {
+                if (f.values().getOrDefault(t.feature(), 0.0) >= t.atLeast()) perTerm.put(t.name(), t);
+            }
         }
         if (dumped) perTerm.put(GAVE_BACK.name(), GAVE_BACK);
         return perTerm;
+    }
+
+    /**
+     * The latest catalyst landed at least {@link #STALE_NEWS_MINUTES} before a span of this many minutes began. A
+     * window without the field keeps its news rows.
+     */
+    static boolean staleNews(Features f, int minutes) {
+        return f.values().getOrDefault("minutesSinceCatalyst", 0.0) >= minutes + STALE_NEWS_MINUTES;
     }
 
     /** The last hour ran up and gave most of it back: a pump-and-dump shape, which news does not explain. */

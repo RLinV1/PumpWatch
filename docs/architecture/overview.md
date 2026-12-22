@@ -65,6 +65,12 @@ and configuration. Reddit placeholders exist, but its connector is not implement
 distinguish provider `eventTime` from local `ingestTime`. Invalid connector records
 go to `ingest-dlq`.
 
+Topics carry JSON. The feature stage's own pane and window stores (and their
+changelog and repartition topics) use a versioned binary format (`AggSerde`),
+because the stage reads and rewrites a pane on every trade. It still reads JSON
+values written by earlier versions; an earlier version cannot read the binary
+ones, so reset those stores before rolling back past it.
+
 Accepted records enter a bounded PostgreSQL outbox. The publisher removes a row only
 after Kafka acknowledgement. A full outbox applies backpressure rather than silently
 discarding records. Resends across delivery attempts can still duplicate a record;
