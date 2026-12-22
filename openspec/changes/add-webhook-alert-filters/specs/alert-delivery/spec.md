@@ -30,7 +30,7 @@ The system SHALL let each configured webhook, by its position, have an optional 
 - **THEN** the ticker cooldown and the burst digest apply to them as they do without a filter
 
 ### Requirement: Filter configuration checked at startup
-The system SHALL refuse to start when a filter ticker is not 1 to 5 letters, when a minimum score is not a number from 0 to 100, or when alerts are enabled and there are more filters than webhooks, a gap in filter positions, or an unknown filter variable name. The error SHALL name the setting and SHALL NOT contain the configured value. The system SHALL NOT write webhook URLs or filter values to logs.
+The system SHALL refuse to start when a filter ticker is not 1 to 10 letters or dots (share classes such as BRK.B are allowed), when a minimum score is not a number from 0 to 100, or when alerts are enabled and there are more filters than webhooks, a gap in filter positions, or an unknown filter variable name. The error SHALL name the setting and SHALL NOT contain the configured value. The system SHALL NOT write webhook URLs or filter values to logs.
 
 #### Scenario: Invalid ticker
 - **WHEN** `ALERTS_CHANNEL_FILTERS_0_TICKERS` contains `G1ME`

@@ -24,6 +24,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
 
 class IngestTest {
     static final Instant T = Instant.parse("2026-01-01T00:00:00Z");
@@ -95,6 +96,14 @@ class IngestTest {
                 .when(repo).saveFlag(any(), any(), anyInt(), anyLong(), any());
         assertThatThrownBy(() -> ingest.handle(new ConsumerRecord<>("flags", 0, 8L, "GME", Json.toJson(flag()))))
                 .isInstanceOf(DataAccessResourceFailureException.class);
+    }
+
+    @Test
+    void aRecordTheDatabaseRejectsIsSkippedSoThePartitionKeepsMoving() {
+        doThrow(new DataIntegrityViolationException("invalid byte sequence for encoding UTF8: 0x00"))
+                .when(repo).saveFlag(any(), any(), anyInt(), anyLong(), any());
+        ingest.handle(new ConsumerRecord<>("flags", 0, 9L, "GME", Json.toJson(flag())));
+        verify(repo).saveFlag(eq("live"), eq("flags"), eq(0), eq(9L), any());
     }
 
     @Test

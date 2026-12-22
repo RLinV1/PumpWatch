@@ -120,6 +120,24 @@ class AlertServiceTest {
     }
 
     @Test
+    void anInterruptStopsDeliveryWithoutCountingAFailedAttempt() {
+        var store = new FakeStore();
+        store.flags.add(flag(1, "GME", T, 72));
+        store.flags.add(flag(2, "AMC", T, 71));
+        int[] calls = {0};
+        WebhookSender sender = (url, msg) -> { calls[0]++; throw new InterruptedException("shutting down"); };
+        try {
+            new AlertService(store, sender, props(5), new MutableClock()).tick();
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+        } finally {
+            Thread.interrupted(); // clear the flag for the next test
+        }
+        assertThat(calls[0]).isEqualTo(1);
+        assertThat(store.failed).isEmpty();
+        assertThat(store.attempts.values()).containsOnly(0);
+    }
+
+    @Test
     void givesUpAfterMaxAttempts() {
         var store = new FakeStore();
         store.flags.add(flag(1, "GME", T, 72));

@@ -81,7 +81,7 @@ public record AlertProperties(
             Set<String> out = raw.stream().map(t -> t.strip().toUpperCase(Locale.ROOT)).filter(t -> !t.isEmpty())
                     .collect(Collectors.toSet());
             if (!out.stream().allMatch(t -> ApiController.TICKER.matcher(t).matches())) {
-                throw new IllegalArgumentException("tickers must be 1 to 5 letters A-Z");
+                throw new IllegalArgumentException("tickers must be 1 to 10 letters A-Z or dots");
             }
             return out;
         }

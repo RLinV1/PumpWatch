@@ -29,7 +29,11 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 /** Every endpoint serves live data unless a runId is given. */
 @RestController
 public class ApiController {
-    public static final Pattern TICKER = Pattern.compile("[A-Z]{1,5}");
+    /** Same rule as the ingest Validator, so every stored ticker (BRK.B included) has a timeline. */
+    public static final Pattern TICKER = Pattern.compile("[A-Z.]{1,10}");
+    /** Earliest and latest instants a timeline may ask for; Postgres timestamps cannot hold far-off years. */
+    static final Instant EARLIEST = Instant.EPOCH;
+    static final Duration MAX_FUTURE = Duration.ofDays(1);
     static final int MAX_FLAGS = 100;
     static final Duration MAX_SPAN = Duration.ofHours(48);
 
@@ -49,11 +53,13 @@ public class ApiController {
     @GetMapping("/api/v1/tickers/{ticker}/timeline")
     Envelope<Timeline> timeline(@PathVariable String ticker, @RequestParam(required = false) Instant from,
                                 @RequestParam(required = false) Instant to, @RequestParam(required = false) String runId) {
-        if (!TICKER.matcher(ticker).matches()) throw new BadRequest("ticker must be 1-5 upper-case letters A-Z");
+        if (!TICKER.matcher(ticker).matches()) throw new BadRequest("ticker must be 1-10 upper-case letters A-Z or dots");
         Instant end = to != null ? to : Instant.now();
         Instant start = from != null ? from : end.minus(Duration.ofHours(6));
         if (!start.isBefore(end) || Duration.between(start, end).compareTo(MAX_SPAN) > 0)
             throw new BadRequest("from must be before to, and the range at most 48 hours");
+        if (start.isBefore(EARLIEST) || end.isAfter(Instant.now().plus(MAX_FUTURE)))
+            throw new BadRequest("from and to must fall between 1970 and tomorrow");
         String run = run(runId);
         var scores = repo.scores(run, ticker, start, end).stream()
                 .map(s -> new ScorePoint(s.windowEnd(), s.score(), s.modelVersion())).toList();
@@ -78,7 +84,7 @@ public class ApiController {
         if (limit < 1 || limit > MAX_FLAGS) throw new BadRequest("limit must be between 1 and " + MAX_FLAGS);
         if (kind != null && !Signal.KINDS.contains(kind)) throw new BadRequest("kind must be one of " + Signal.KINDS);
         String t = ticker == null ? null : ticker.trim().toUpperCase(java.util.Locale.ROOT);
-        if (t != null && !t.matches("[A-Z.]{1,10}")) throw new BadRequest("invalid ticker");
+        if (t != null && !TICKER.matcher(t).matches()) throw new BadRequest("invalid ticker");
         return Envelope.of(repo.recentSignals(run(runId), t, kind, limit));
     }
 
