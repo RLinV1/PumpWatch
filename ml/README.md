@@ -31,8 +31,12 @@ Real data, run on your own machine (keys come from your environment and are neve
 gitignored `ml/data/`):
 
 ```
-# Alpaca one-minute bars around every labeled episode, then the market-rule score per label class
 set -a; . ../.env; set +a
+# all three checks in two commands: fetch everything, then one report with a verdict per opt-in setting
+python -m pumpml real-fetch                  # bars, then trades (days picked from the bars), then watchlist news
+python -m pumpml real-bench                  # prints and writes data/real-bench/report.md and report.json
+# or step by step:
+# Alpaca one-minute bars around every labeled episode, then the market-rule score per label class
 python -m pumpml bars-fetch                 # writes data/bars/bars.csv and data/bars/coverage.json
 python -m pumpml bars-bench --out data/bars/report.json
 # trade prints for a few days of each episode, then the market score with and without the opt-in buy-burst rows
