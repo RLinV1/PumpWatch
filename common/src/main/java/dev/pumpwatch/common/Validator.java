@@ -43,6 +43,16 @@ public final class Validator {
         return p;
     }
 
+    /** A heartbeat tick: a real ticker and time, size 0 and the heartbeat exchange. */
+    public static List<String> validateHeartbeat(TickRecord r) {
+        var p = new ArrayList<String>();
+        version(p, r.schemaVersion(), SchemaVersions.TICK);
+        times(p, r.eventTime(), r.ingestTime());
+        ticker(p, r.ticker());
+        if (!r.isHeartbeat()) p.add("not a heartbeat");
+        return p;
+    }
+
     public static List<String> validate(ArticleRecord r) {
         var p = new ArrayList<String>();
         version(p, r.schemaVersion(), SchemaVersions.ARTICLE);

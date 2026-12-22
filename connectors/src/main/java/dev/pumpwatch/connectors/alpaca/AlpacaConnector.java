@@ -37,6 +37,13 @@ public final class AlpacaConnector implements Connector {
     private static final ObjectMapper MAPPER = Json.newMapper();
     private static final long SUBSCRIBE_TIMEOUT_SECONDS = 30;
     private static final Duration MAX_GAP_FILL = Duration.ofHours(24);
+    /** How often a live, caught-up stream sends a heartbeat tick for each recently traded symbol. */
+    static final Duration HEARTBEAT_EVERY = Duration.ofMinutes(1);
+    /**
+     * How long after a symbol's last trade the heartbeats go on: long enough for the pipeline's 30 minute windows and
+     * the 2 minute pane grace to close (about 33 minutes), then they stop, so nights and weekends stay quiet.
+     */
+    static final Duration HEARTBEAT_FOR = Duration.ofMinutes(40);
 
     private final AlpacaProperties props;
     private final List<String> symbols;
@@ -56,6 +63,9 @@ public final class AlpacaConnector implements Connector {
     private Instant gapFrom;  // set when a session ends, cleared once a backfill from it succeeded; session thread only
     /** Start of a gap fill that has not finished, or null. The saved position never moves past it. */
     private volatile Instant fillingFrom;
+    /** Latest trade time per symbol (ticker key), for the heartbeats. Guarded by this. */
+    private final java.util.Map<String, Instant> lastTradeAt = new java.util.HashMap<>();
+    private Instant lastHeartbeat = Instant.EPOCH; // session thread only
 
     AlpacaConnector(AlpacaProperties props, List<String> watchlist, ConnectorPublisher publisher,
                     TradeStream stream, TradeHistory history, SeenItems seen, ConnectorPositions positions, Clock clock) {
@@ -183,6 +193,7 @@ public final class AlpacaConnector implements Connector {
                     closed.get(10, TimeUnit.SECONDS);
                 } catch (TimeoutException e) {
                     publisher.markFetched(); // quiet market, connection still up
+                    if (gapFrom == null) heartbeats(); // caught up: only then may the pipeline's clock move on
                 }
             }
             return true;
@@ -253,6 +264,27 @@ public final class AlpacaConnector implements Connector {
         return token == null;
     }
 
+    /**
+     * One heartbeat tick (size 0, see {@link TickRecord#heartbeat}) per symbol that traded in the last
+     * {@link #HEARTBEAT_FOR}, at most once per {@link #HEARTBEAT_EVERY}. It lets the pipeline close the windows of a
+     * symbol that went quiet (after the close, or a halt) instead of waiting for its next trade. A heartbeat is not a
+     * trade: it is never marked seen and never moves the saved position. Skipped while the buffer is full.
+     */
+    void heartbeats() {
+        Instant now = clock.instant();
+        if (Duration.between(lastHeartbeat, now).compareTo(HEARTBEAT_EVERY) < 0) return;
+        lastHeartbeat = now;
+        List<String> due;
+        synchronized (this) {
+            lastTradeAt.values().removeIf(at -> at.isBefore(now.minus(HEARTBEAT_FOR)));
+            due = List.copyOf(lastTradeAt.keySet());
+        }
+        for (String ticker : due) {
+            if (stopped || !publisher.isAcceptingRecords()) return;
+            publisher.offer(Topics.TICKS, ticker, TickRecord.heartbeat(now, ticker));
+        }
+    }
+
     /** lastSeen, or the start of an unfinished gap fill when that is earlier, so a restart fills the rest. */
     private Instant position() {
         Instant floor = fillingFrom;
@@ -273,6 +305,7 @@ public final class AlpacaConnector implements Connector {
         if (!publisher.offer(Topics.TICKS, Keys.tickerKey(t.symbol()), tick)) return;
         seen.markNew(NAME, t.dedupeKey());
         if (lastSeen == null || t.time().isAfter(lastSeen)) lastSeen = t.time();
+        lastTradeAt.merge(tick.ticker(), t.time(), (a, b) -> a.isAfter(b) ? a : b);
         long now = clock.millis();
         if (now - lastSavedMs >= 1000) { // at most about once a second; stop() saves the rest
             positions.save(NAME, position().toString());
