@@ -20,12 +20,29 @@ Replay benchmark (scores the real Java topology's output on generated market epi
 ```
 # from the repo root, after mvn install: replays 10 scenario kinds x 20 episodes, a few minutes per batch
 mvn -pl pipeline test -Dtest=DetectionBenchmarkTest -Dbench.out=$PWD/replay.csv -Dbench.perKind=20 -Dsurefire.failIfNoSpecifiedTests=false
-python -m pumpml replay-bench --data ../replay.csv --out replay-report.json   # rules, anomaly, 30 min view, learned models
+python -m pumpml replay-bench --data ../replay.csv --out replay-report.json   # rules, anomaly, 30 and 60 min views, learned models
 ```
 
 Use `--data labels.csv` (columns: `episode_id, ticker, kind, label, window_end, peak_time`, then the feature names in
 `pumpml/features.py`) once the labeled dataset exists (issue #34), and `--bars bars.csv --watchlist A B` for volatility
 (one-minute bars: `ticker, timestamp, open, high, low, close, volume`).
+
+Real data, run on your own machine (keys come from your environment and are never printed; output goes to the
+gitignored `ml/data/`):
+
+```
+# Alpaca one-minute bars around every labeled episode, then the market-rule score per label class
+set -a; . ../.env; set +a
+python -m pumpml bars-fetch                 # writes data/bars/bars.csv and data/bars/coverage.json
+python -m pumpml bars-bench --out data/bars/report.json
+# SEC trading suspensions not yet in data/labels/episodes.csv, for review (needs SEC_USER_AGENT)
+python -m pumpml suspensions
+# promo model for the Bluesky connector (set BLUESKY_PROMO_MODEL to the model.json it writes)
+python -m pumpml promo-train --data <PumpSense chat_data folder> --tfidf --version promo-tfidf
+```
+
+Alpaca serves US-listed stocks only, so most SEC pump cases (OTC tickers, many from 2017 to 2019) come back with no
+bars; `coverage.json` lists them. Bars carry no posts, so `bars-bench` measures the market half of the detector.
 
 `--synthetic` data is made up: it proves the code runs, not that a model works. Outputs go to `models/` (gitignored).
 The model card is written only when the promotion gate passes, and `report.json` is written last. The gate fails when no

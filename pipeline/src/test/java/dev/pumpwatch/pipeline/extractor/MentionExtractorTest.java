@@ -17,8 +17,12 @@ import org.junit.jupiter.api.Test;
 
 class MentionExtractorTest {
     private List<org.apache.kafka.streams.KeyValue<String, String>> run(String... posts) {
+        return run(Set.of("GME", "AMC"), posts);
+    }
+
+    private List<org.apache.kafka.streams.KeyValue<String, String>> run(Set<String> watchlist, String... posts) {
         StreamsBuilder b = new StreamsBuilder();
-        MentionExtractor.build(b, Set.of("GME", "AMC"));
+        MentionExtractor.build(b, watchlist);
         try (TopologyTestDriver d = Fx.driver(b.build())) {
             TestInputTopic<String, String> in =
                     d.createInputTopic(Topics.RAW_POSTS, Serdes.String().serializer(), Serdes.String().serializer());
@@ -58,5 +62,50 @@ class MentionExtractorTest {
     void dropsPostsWithoutWatchlistCashtagAndInvalidPosts() {
         assertThat(run(Fx.post(at(1, 0), "a", "gme lowercase without a cashtag"), "not json",
                 Fx.post(at(1, 0), "", "$GME blank author"))).isEmpty();
+    }
+
+    private static final Set<String> FIVE = Set.of("GME", "AMC", "AAPL", "NVDA", "TSLA");
+
+    private static Mention only(List<org.apache.kafka.streams.KeyValue<String, String>> out, String ticker, int index) {
+        return out.stream().filter(kv -> kv.key.equals(ticker)).map(kv -> Json.fromJson(kv.value, Mention.class))
+                .toList().get(index);
+    }
+
+    @Test
+    void mentionCountsTheOtherTickersTheSameAuthorPushedThatDay() {
+        var out = run(FIVE,
+                Fx.post(at(1, 0), "pusher", "$GME is next"),
+                Fx.post(at(30, 0), "pusher", "$AMC is next"),
+                Fx.post(at(60, 0), "pusher", "$AAPL and $NVDA are next"),
+                Fx.post(at(60, 0), "fan", "$TSLA only"));
+        assertThat(only(out, "GME", 0).otherTickers()).isZero();
+        assertThat(only(out, "AMC", 0).otherTickers()).isEqualTo(1);
+        assertThat(only(out, "AAPL", 0).otherTickers()).isEqualTo(2); // GME and AMC, not NVDA from the same post
+        assertThat(only(out, "NVDA", 0).otherTickers()).isEqualTo(2);
+        assertThat(only(out, "TSLA", 0).otherTickers()).isZero(); // another author's history is separate
+    }
+
+    @Test
+    void tickersOlderThanADayAndRepeatsOfTheSameTickerDoNotCount() {
+        var out = run(FIVE,
+                Fx.post(at(1, 0), "pusher", "$GME"),
+                Fx.post(at(25 * 60, 0), "pusher", "$AMC"),
+                Fx.post(at(25 * 60 + 10, 0), "pusher", "$AMC again"));
+        assertThat(only(out, "AMC", 0).otherTickers()).isZero();
+        assertThat(only(out, "AMC", 1).otherTickers()).isZero();
+    }
+
+    @Test
+    void promoScoreBecomesAFlagAndStaysNullWithoutAModel() {
+        var p = Json.fromJson(Fx.post(at(1, 0), "alice", "$GME buy now"), dev.pumpwatch.common.PostRecord.class);
+        var hot = new dev.pumpwatch.common.PostRecord(p.schemaVersion(), p.eventTime(), p.ingestTime(), p.source(),
+                p.postId(), p.authorId(), p.authorCreatedAt(), p.tickers(), p.simhash(), null, 0.9);
+        var calm = new dev.pumpwatch.common.PostRecord(p.schemaVersion(), p.eventTime().plusSeconds(60),
+                p.ingestTime().plusSeconds(60), p.source(), p.postId() + "b", p.authorId(), p.authorCreatedAt(),
+                p.tickers(), p.simhash(), null, 0.1);
+        var out = run(Json.toJson(hot), Json.toJson(calm), Fx.post(at(1, 5), "bob", "$GME"));
+        assertThat(only(out, "GME", 0).promotional()).isTrue();
+        assertThat(only(out, "GME", 1).promotional()).isFalse();
+        assertThat(only(out, "GME", 2).promotional()).isNull();
     }
 }

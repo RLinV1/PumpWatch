@@ -45,14 +45,50 @@ final class MarketScenarios {
         EARNINGS_GAP(0, "earnings gap at the open, filing pre-market"),
         VOLATILE_DAY(0, "large cap on a high-volatility macro day"),
         THIN_PRINT(0, "illiquid stock, one small print jumps the price"),
-        QUIET(0, "ordinary day");
+        QUIET(0, "ordinary day"),
+        // Stress kinds: harder cases outside the original ten, opt-in with -Dbench.stress=true. Their ranges can be
+        // moved with system properties (see Knobs) so a rule tuned on one setting can be scored on another.
+        PUMP_PRESS(1, "pump with a promotional press release on the wires before the ramp", true),
+        MEME_MESSY(0, "meme rally whose chatter includes new accounts and copied posts", true),
+        NEWS_FADE(0, "news move that gives back much of its gain later in the day", true);
 
         final int label;
         final String description;
+        final boolean stress;
 
         Kind(int label, String description) {
+            this(label, description, false);
+        }
+
+        Kind(int label, String description, boolean stress) {
             this.label = label;
             this.description = description;
+            this.stress = stress;
+        }
+    }
+
+    /** Ranges for the stress kinds, each a "lo,hi" system property; the defaults are the tuning setting. */
+    static final class Knobs {
+        static double[] range(String name, double lo, double hi) {
+            String v = System.getProperty("bench." + name);
+            if (v == null || v.isBlank()) return new double[] {lo, hi};
+            String[] p = v.split(",");
+            return new double[] {Double.parseDouble(p[0].trim()), Double.parseDouble(p[1].trim())};
+        }
+
+        /** Share of the gain a press-release pump gives back after its peak. */
+        static double[] pressGiveBack() {
+            return range("pressGiveBack", 0.5, 0.95);
+        }
+
+        /** Share of a messy meme rally's posts that come from new accounts posting copied text. */
+        static double[] memeMess() {
+            return range("memeMess", 0.1, 0.5);
+        }
+
+        /** Share of the gain a news move gives back later in the day. */
+        static double[] newsGiveBack() {
+            return range("newsGiveBack", 0.2, 0.7);
         }
     }
 
@@ -85,6 +121,10 @@ final class MarketScenarios {
             sigma = largeCap ? u(0.0005, 0.0015) : u(0.002, 0.006); // per-minute log-return sd
         }
 
+        double u(double[] range) {
+            return u(range[0], range[1]);
+        }
+
         double u(double lo, double hi) {
             return lo + (hi - lo) * r.nextDouble();
         }
@@ -96,7 +136,7 @@ final class MarketScenarios {
         Episode run() {
             session(DAY0, DAY0_MINUTES, basePrice, m -> 1.0, m -> 1.0, 1.0, participation());
             int start = ui(30, 90);
-            double gain, volMult;
+            double gain, volMult, giveBack = 0.85;
             int ramp, decay;
             String params;
             Instant s = DAY1.plusSeconds(start * 60L);
@@ -120,6 +160,34 @@ final class MarketScenarios {
                     decay = 0; // repriced: it stays up
                     volMult = u(10, 50);
                     if (kind == Kind.NEWS_MOVER) catalyst(s.minusSeconds(60L * ui(1, 5)));
+                }
+                case PUMP_PRESS -> {
+                    gain = u(0.15, 1.0);
+                    ramp = ui(10, 90);
+                    decay = ui(20, 90);
+                    volMult = u(5, 40);
+                    giveBack = u(Knobs.pressGiveBack());
+                    Instant release = s.minusSeconds(60L * ui(1, 10));
+                    for (int o = 1, outlets = ui(1, 3); o <= outlets; o++) {
+                        Instant t = release.plusSeconds(60L * (o - 1));
+                        add(t, Topics.RAW_NEWS, ticker, Fx.news(t, "wire-" + o, ticker));
+                    }
+                    if (r.nextBoolean()) coordinatedPosts(s.minusSeconds(60L * ui(5, 20)), ui(10, 40));
+                }
+                case NEWS_FADE -> {
+                    gain = u(0.1, 0.8);
+                    ramp = ui(2, 20);
+                    decay = ui(20, 90);
+                    volMult = u(10, 50);
+                    giveBack = u(Knobs.newsGiveBack());
+                    catalyst(s.minusSeconds(60L * ui(1, 5)));
+                }
+                case MEME_MESSY -> {
+                    gain = u(0.1, 0.4);
+                    ramp = ui(20, 90);
+                    decay = ui(0, 60);
+                    volMult = u(5, 20);
+                    messyPosts(s.minusSeconds(600), ramp + 10, ui(20, 100), u(Knobs.memeMess()));
                 }
                 case MEME_HYPE -> {
                     gain = u(0.1, 0.4);
@@ -148,14 +216,14 @@ final class MarketScenarios {
                 default -> throw new IllegalStateException();
             }
             final int st = start, rp = ramp, dc = decay;
-            final double g = gain, vm = volMult;
+            final double g = gain, vm = volMult, gb = giveBack;
             double open = kind == Kind.EARNINGS_GAP ? basePrice * (1 + u(0.1, 0.4)) * (r.nextBoolean() ? 1 : 0.75) : basePrice;
             java.util.function.IntToDoubleFunction path = m -> {
                 if (g == 0 || m < st) return 1.0;
                 if (m < st + rp) return 1 + g * (m - st + 1) / rp;
                 if (dc == 0) return 1 + g;
-                if (m < st + rp + dc) return 1 + g - (g * 0.85) * (m - st - rp + 1) / dc; // collapse to ~15% of gain
-                return 1 + g * 0.15;
+                if (m < st + rp + dc) return 1 + g - (g * gb) * (m - st - rp + 1) / dc; // give back gb of the gain
+                return 1 + g * (1 - gb);
             };
             java.util.function.IntToDoubleFunction volume = m -> {
                 if (kind == Kind.EARNINGS_GAP) return m < 30 ? vm : 1 + (vm - 1) * Math.exp(-(m - 30) / 60.0);
@@ -169,8 +237,8 @@ final class MarketScenarios {
             if (kind == Kind.THIN_PRINT) thinPrints();
             Instant peak = s.plusSeconds(60L * Math.max(ramp, 1));
             Instant end = s.plusSeconds(60L * (ramp + decay + 15));
-            params = String.format(Locale.ROOT, "price=%.2f volPerMin=%.0f sigma=%.4f gain=%.2f ramp=%d decay=%d volMult=%.1f",
-                    basePrice, volPerMin, sigma, gain, ramp, decay, volMult);
+            params = String.format(Locale.ROOT, "price=%.2f volPerMin=%.0f sigma=%.4f gain=%.2f ramp=%d decay=%d volMult=%.1f giveBack=%.2f",
+                    basePrice, volPerMin, sigma, gain, ramp, decay, volMult, giveBack);
             return new Episode(ticker, kind, s, peak, end, tape.values().stream().flatMap(List::stream).toList(), params);
         }
 
@@ -227,6 +295,16 @@ final class MarketScenarios {
             for (int i = 0; i < n; i++) {
                 Instant t = from.plusSeconds(ui(0, minutes * 60));
                 post(t, "retail" + ui(0, 5000), ui(365, 3000), "thoughts on $" + ticker + " number " + r.nextLong());
+            }
+        }
+
+        /** Organic chatter where a share {@code mess} of the posts are copied hype from accounts a few weeks old. */
+        void messyPosts(Instant from, int minutes, int n, double mess) {
+            String[] copies = {"$" + ticker + " to the moon", "$" + ticker + " squeeze is on, hold the line", "buy $" + ticker + " now"};
+            for (int i = 0; i < n; i++) {
+                Instant t = from.plusSeconds(ui(0, minutes * 60));
+                if (r.nextDouble() < mess) post(t, "fresh" + ui(0, 5000), ui(1, 30), copies[r.nextInt(copies.length)]);
+                else post(t, "retail" + ui(0, 5000), ui(365, 3000), "thoughts on $" + ticker + " number " + r.nextLong());
             }
         }
 

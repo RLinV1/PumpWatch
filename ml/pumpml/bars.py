@@ -1,0 +1,177 @@
+"""Real minute bars for the labeled episodes: a recorder you run on your own machine, and a market-only benchmark.
+
+`python -m pumpml bars-fetch` downloads Alpaca one-minute bars around every episode in data/labels/episodes.csv with
+the keys in your environment (ALPACA_KEY_ID, ALPACA_SECRET_KEY) and writes them under ml/data/bars/ (gitignored).
+Keys are read from the environment only and never printed or written. Run it on your machine; the data stays there.
+
+`python -m pumpml bars-bench` scores those bars with the market terms of rules-v1 (5, 30 and 60 minute views) and
+reports, per label class, how many episodes reached the flag level inside their window. There is no social data in
+bars, so this measures the market half of the detector only: a pump flagged here would flag live too, but a pump
+missed here might still flag live once mention surges are added.
+
+Coverage: Alpaca serves US-listed stocks only. Most SEC pump cases are OTC tickers, which come back empty; the
+coverage file lists them so the gap is visible rather than silent.
+"""
+import csv
+import datetime as dt
+import json
+import os
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from .features import RULES
+from .replay_bench import VIEWS, table_score
+
+API = "https://data.alpaca.markets/v2/stocks/{symbol}/bars"
+COLUMNS = ["ticker", "timestamp", "open", "high", "low", "close", "volume"]
+DEFAULT_OUT = Path(__file__).resolve().parents[1] / "data" / "bars"
+PAD_DAYS = 5  # bars before the episode give the volume baseline; bars after show the dump
+FLAG_LEVEL = 60
+MARKET_RULES = [r for r in RULES if r[0] in ("return", "volume", "volumeRatio")]
+
+
+def _get(url, headers, opener=urllib.request.urlopen):
+    req = urllib.request.Request(url, headers=headers)
+    with opener(req, timeout=60) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def fetch_symbol(symbol, start, end, key, secret, feed="iex", opener=urllib.request.urlopen):
+    """All one-minute bars for one symbol between two ISO times, following next_page_token."""
+    headers = {"APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": secret, "Accept": "application/json"}
+    rows, token = [], None
+    while True:
+        q = {"timeframe": "1Min", "start": start, "end": end, "feed": feed, "limit": 10000, "adjustment": "split"}
+        if token:
+            q["page_token"] = token
+        body = _get(API.format(symbol=urllib.parse.quote(symbol)) + "?" + urllib.parse.urlencode(q), headers, opener)
+        for b in body.get("bars") or []:
+            rows.append({"ticker": symbol, "timestamp": b["t"], "open": b["o"], "high": b["h"], "low": b["l"],
+                         "close": b["c"], "volume": b["v"]})
+        token = body.get("next_page_token")
+        if not token:
+            return rows
+
+
+def fetch(episodes, out_dir=DEFAULT_OUT, key=None, secret=None, feed=None, pad_days=PAD_DAYS,
+          opener=urllib.request.urlopen):
+    """Writes bars.csv and coverage.json for every episode; a failed symbol is recorded, not fatal."""
+    key = key or os.environ.get("ALPACA_KEY_ID")
+    secret = secret or os.environ.get("ALPACA_SECRET_KEY")
+    feed = feed or os.environ.get("ALPACA_FEED", "iex")
+    if not key or not secret:
+        raise SystemExit("set ALPACA_KEY_ID and ALPACA_SECRET_KEY in your environment (see .env.example)")
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    coverage, seen = [], set()
+    with open(out / "bars.csv", "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=COLUMNS)
+        w.writeheader()
+        for ep in episodes:
+            start = (dt.date.fromisoformat(ep["start"]) - dt.timedelta(days=pad_days)).isoformat() + "T00:00:00Z"
+            end = (dt.date.fromisoformat(ep["end"]) + dt.timedelta(days=pad_days)).isoformat() + "T23:59:59Z"
+            item = {"id": ep["id"], "ticker": ep["ticker"], "class": ep["class"], "start": start, "end": end}
+            try:
+                rows = fetch_symbol(ep["ticker"], start, end, key, secret, feed, opener)
+            except Exception as e:  # noqa: BLE001 - one bad symbol must not stop the run
+                item.update(bars=0, error=type(e).__name__)
+                coverage.append(item)
+                continue
+            for r in rows:
+                if (r["ticker"], r["timestamp"]) not in seen:  # overlapping episodes of one ticker
+                    seen.add((r["ticker"], r["timestamp"]))
+                    w.writerow(r)
+            item["bars"] = len(rows)
+            coverage.append(item)
+    (out / "coverage.json").write_text(json.dumps(coverage, indent=1), encoding="utf-8")
+    return coverage
+
+
+def windows(bars: pd.DataFrame, minutes=5) -> pd.DataFrame:
+    """5 minute windows per ticker with the pipeline's market features, then the 30 and 60 minute views.
+    volumeRatio compares the window's volume with the trailing hour's per-minute rate, as FeatureStage does, and is
+    1 until an hour of bars with volume exists."""
+    out = []
+    for t, g in bars.sort_values("timestamp").groupby("ticker"):
+        g = g.set_index("timestamp")
+        w = pd.DataFrame({"first": g["close"].resample(f"{minutes}min").first(),
+                          "last": g["close"].resample(f"{minutes}min").last(),
+                          "volume": g["volume"].resample(f"{minutes}min").sum()})
+        traded = w["first"].notna()
+        w["return"] = np.where(traded, w["last"] / w["first"] - 1, 0.0)
+        per_min = w["volume"].rolling(f"60min", closed="left").sum() / 60
+        known = w["volume"].rolling(12, min_periods=12, closed="left").count() >= 12
+        w["volumeRatio"] = np.where(known & (per_min > 0), w["volume"] / np.maximum(1.0, per_min * minutes), 1.0)
+        w = w[traded].copy()
+        w["ticker"] = t
+        w["window_end"] = w.index + pd.Timedelta(minutes=minutes)
+        out.append(w.reset_index(drop=True))
+    df = pd.concat(out, ignore_index=True) if out else pd.DataFrame(columns=["ticker", "window_end"])
+    return add_views(df)
+
+
+def add_views(df: pd.DataFrame) -> pd.DataFrame:
+    """return/volume/volumeRatio over the 30 and 60 minute views, chaining the 5 minute windows on the time grid."""
+    df = df.copy()
+    for m, n in VIEWS.items():
+        df[f"return{m}"], df[f"volume{m}"], df[f"volumeRatio{m}"] = 0.0, 0.0, 1.0
+    for t, g in df.groupby("ticker"):
+        s = g.set_index("window_end")
+        for m, n in VIEWS.items():
+            grid = pd.date_range(s.index.min() - pd.Timedelta(minutes=5 * (n - 1)), s.index.max(), freq="5min")
+            r = s["return"].reindex(grid, fill_value=0.0)
+            v = s["volume"].reindex(grid, fill_value=0.0)
+            q = s["volumeRatio"].reindex(grid, fill_value=1.0)
+            lr = np.log1p(r).rolling(n, min_periods=1).sum()
+            df.loc[g.index, f"return{m}"] = np.expm1(lr.reindex(s.index)).to_numpy()
+            df.loc[g.index, f"volume{m}"] = v.rolling(n, min_periods=1).sum().reindex(s.index).to_numpy()
+            df.loc[g.index, f"volumeRatio{m}"] = (q.rolling(n, min_periods=1).sum() / n).reindex(s.index).to_numpy()
+    return df
+
+
+def market_score(df: pd.DataFrame) -> np.ndarray:
+    """Highest of the 5, 30 and 60 minute market tables, as rules-v1 does with no social or catalyst data."""
+    scores = [table_score(df, MARKET_RULES)]
+    for m in VIEWS:
+        renamed = df.rename(columns={f"return{m}": "r", f"volume{m}": "v", f"volumeRatio{m}": "q"})
+        renamed = renamed.drop(columns=["return", "volume", "volumeRatio"]).rename(
+            columns={"r": "return", "v": "volume", "q": "volumeRatio"})
+        scores.append(table_score(renamed, MARKET_RULES))
+    return np.max(np.vstack(scores), axis=0)
+
+
+def bench(bars_csv, episodes, level=FLAG_LEVEL) -> dict:
+    bars = pd.read_csv(bars_csv)
+    bars["timestamp"] = pd.to_datetime(bars["timestamp"], utc=True)
+    w = windows(bars)
+    w["score"] = market_score(w) if len(w) else []
+    rows = []
+    for ep in episodes:
+        s = pd.Timestamp(ep["start"], tz="UTC")
+        e = pd.Timestamp(ep["end"], tz="UTC") + pd.Timedelta(days=1)
+        inside = w[(w["ticker"] == ep["ticker"]) & (w["window_end"] > s) & (w["window_end"] <= e)]
+        if inside.empty:
+            continue
+        top = inside.loc[inside["score"].idxmax()]
+        rows.append({"id": ep["id"], "ticker": ep["ticker"], "class": ep["class"], "windows": len(inside),
+                     "max_score": float(top["score"]), "flagged": bool(top["score"] >= level),
+                     "first_flag": str(inside[inside["score"] >= level]["window_end"].min()) if top["score"] >= level else None})
+    by_class = {}
+    for c in sorted({r["class"] for r in rows}):
+        rs = [r for r in rows if r["class"] == c]
+        by_class[c] = {"episodes_with_bars": len(rs), "flagged": sum(r["flagged"] for r in rs),
+                       "flag_rate": round(sum(r["flagged"] for r in rs) / len(rs), 3)}
+    return {"bars": str(bars_csv), "level": level, "episodes_total": len(episodes), "episodes_with_bars": len(rows),
+            "by_class": by_class, "episodes": rows}
+
+
+def markdown(r: dict) -> str:
+    lines = [f"{r['episodes_with_bars']} of {r['episodes_total']} episodes have bars inside their window.", "",
+             "| Class | Episodes with bars | Flagged | Rate |", "| --- | --- | --- | --- |"]
+    for c, v in r["by_class"].items():
+        lines.append(f"| {c} | {v['episodes_with_bars']} | {v['flagged']} | {v['flag_rate']:.0%} |")
+    return "\n".join(lines)

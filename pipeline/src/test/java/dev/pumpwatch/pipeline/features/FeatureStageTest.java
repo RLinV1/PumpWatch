@@ -174,6 +174,8 @@ class FeatureStageTest {
         Features w = latest(drain(), 1, at(11, 0));
         assertThat(w.values().get("newAccountShare")).isCloseTo(5.0 / 6, within(1e-9));
         assertThat(w.values().get("duplicateShare")).isCloseTo(5.0 / 6, within(1e-9));
+        // 6 mentions x (1 - 5/6) x (1 - 5/6): the campaign leaves almost no organic chatter
+        assertThat(w.values().get("organicMentions")).isCloseTo(6.0 / 36, within(1e-9));
     }
 
     @Test

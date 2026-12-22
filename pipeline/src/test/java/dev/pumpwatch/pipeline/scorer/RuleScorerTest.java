@@ -112,10 +112,11 @@ class RuleScorerTest {
 
     @Test
     void newAccountsCopiedPostsAndVolumeSurgeScoreByTier() {
-        assertThat(scorer.score(with(Map.of("newAccountShare", 0.3))).score()).isEqualTo(5);
-        assertThat(scorer.score(with(Map.of("newAccountShare", 0.6))).score()).isEqualTo(10);
-        assertThat(scorer.score(with(Map.of("duplicateShare", 0.29))).score()).isZero();
-        assertThat(scorer.score(with(Map.of("duplicateShare", 0.6))).score()).isEqualTo(10);
+        assertThat(scorer.score(with(Map.of("newAccountShare", 0.49))).score()).isZero();
+        assertThat(scorer.score(with(Map.of("newAccountShare", 0.5))).score()).isEqualTo(5);
+        assertThat(scorer.score(with(Map.of("newAccountShare", 0.8))).score()).isEqualTo(10);
+        assertThat(scorer.score(with(Map.of("duplicateShare", 0.49))).score()).isZero();
+        assertThat(scorer.score(with(Map.of("duplicateShare", 0.8))).score()).isEqualTo(10);
         assertThat(scorer.score(with(Map.of("volumeRatio", 1.0))).score()).isZero(); // neutral without history
         assertThat(scorer.score(with(Map.of("volumeRatio", 5.0))).score()).isEqualTo(10);
         assertThat(scorer.score(with(Map.of("volumeRatio", 20.0))).score()).isEqualTo(20);
@@ -137,11 +138,31 @@ class RuleScorerTest {
 
     @Test
     void aMatchingNewsItemKeepsAnOtherwiseFlaggableSpikeBelowTheFlagLevel() {
-        Map<String, Double> spike = Map.of("mentionRatio", 3.0, "distinctAuthors", 5.0, "newAccountShare", 0.3,
+        Map<String, Double> spike = Map.of("mentionRatio", 3.0, "distinctAuthors", 5.0, "newAccountShare", 0.5,
                 "return", 0.15, "volume", 100_000.0); // 30 social + 45 market
         assertThat(scorer.score(with(spike)).score()).isGreaterThanOrEqualTo(60);
         assertThat(scorer.score(with(merge(spike, "newsOutlets6h", 1.0))).score()).isLessThan(60);
         assertThat(scorer.score(with(merge(spike, "filings24h", 1.0))).score()).isLessThan(60);
+    }
+
+    @Test
+    void aPumpAndDumpShapeTurnsTheNewsDeductionsOffButNotTheOrganicCrowd() {
+        RuleScorer dump = new RuleScorer().withDumpShape();
+        Map<String, Double> pump = Map.of("return30", 0.3, "volume30", 1_000_000.0, "volumeRatio30", 20.0, // 75
+                "newsOutlets6h", 1.0, "catalystPrecededMove", 1.0); // -35
+        assertThat(dump.score(with(pump)).score()).isEqualTo(40);
+        Map<String, Double> dumped = merge(merge(pump, "runUp60", 0.4), "giveBack60", 0.6);
+        assertThat(dump.score(with(dumped)).score()).isEqualTo(75);
+        assertThat(dump.rules(with(dumped))).extracting(Flag.Rule::name).contains("gave back the run-up")
+                .doesNotContain("news coverage", "catalyst before the move");
+        // still near its high, or too small a run-up: news counts
+        assertThat(dump.score(with(merge(merge(pump, "runUp60", 0.4), "giveBack60", 0.4))).score()).isEqualTo(40);
+        assertThat(dump.score(with(merge(merge(pump, "runUp60", 0.1), "giveBack60", 0.9))).score()).isEqualTo(40);
+        assertThat(dump.score(with(merge(dumped, "organicCrowd", 30.0))).score()).isEqualTo(10);
+        // off by default (pipeline.dump-shape: false), and the anomaly scorer never uses it
+        assertThat(scorer.score(with(dumped)).score()).isEqualTo(40);
+        assertThat(scorer.rules(with(dumped))).extracting(Flag.Rule::name).doesNotContain("gave back the run-up");
+        assertThat(RuleScorer.anomaly().rules(with(dumped))).extracting(Flag.Rule::name).doesNotContain("gave back the run-up");
     }
 
     private static Map<String, Double> merge(Map<String, Double> base, String k, double v) {
@@ -182,12 +203,42 @@ class RuleScorerTest {
     }
 
     @Test
+    void promotionalPostsAndMultiTickerPushersAddSocialPoints() {
+        Map<String, Double> campaign = Map.of("mentionRatio", 3.0, "promoShare", 0.6, "campaignShare", 0.7);
+        assertThat(new RuleScorer().score(with(campaign)).score()).isEqualTo(40);
+        assertThat(new RuleScorer().rules(with(campaign))).extracting(r -> r.name())
+                .contains("promotional language", "multi-ticker pushers");
+        Map<String, Double> unscored = Map.of("mentionRatio", 3.0, "promoShare", 0.0, "campaignShare", 0.0);
+        assertThat(new RuleScorer().score(with(unscored)).score()).isEqualTo(20);
+    }
+
+    @Test
+    void anOrdinaryCrowdKeepsAStrongMoveUnderTheFlagLevel() {
+        Map<String, Double> rally = Map.of("mentionRatio", 12.0, "distinctAuthors", 25.0, "return", 0.2,
+                "volume", 2_000_000.0, "volumeRatio", 25.0, "organicCrowd", 5.0);
+        assertThat(new RuleScorer().score(with(rally)).score()).isEqualTo(55);
+        assertThat(new RuleScorer().rules(with(rally))).extracting(r -> r.name()).contains("organic crowd");
+        Map<String, Double> fewer = new java.util.HashMap<>(rally);
+        fewer.put("organicCrowd", 4.0);
+        assertThat(new RuleScorer().score(with(fewer)).score()).isEqualTo(100);
+    }
+
+    @Test
     void theWindowsOwnMarketTermsWinWhenTheyScoreHigher() {
         Map<String, Double> fast = Map.of("return", 0.2, "volumeRatio", 25.0, "volume", 2_000_000.0,
                 "return30", 0.2, "volumeRatio30", 5.0, "volume30", 2_000_000.0, "mentionRatio", 3.0);
         assertThat(new RuleScorer().score(with(fast)).score()).isEqualTo(95);
         assertThat(new RuleScorer().rules(with(fast))).extracting(r -> r.name()).contains("price jump")
                 .doesNotContain("price jump over 30 min");
+    }
+
+    @Test
+    void anHourLongClimbScoresOnTheSixtyMinuteView() {
+        Map<String, Double> hour = Map.of("return30", 0.08, "volumeRatio30", 4.0, "volume30", 600_000.0,
+                "return60", 0.18, "volumeRatio60", 4.0, "volume60", 1_200_000.0);
+        assertThat(new RuleScorer().score(with(hour)).score()).isEqualTo(55);
+        assertThat(new RuleScorer().rules(with(hour))).extracting(r -> r.name())
+                .containsExactly("price jump over 60 min", "traded volume over 60 min");
     }
 
     @Test
@@ -203,7 +254,7 @@ class RuleScorerTest {
         List<String> rules = new ArrayList<>(), longView = new ArrayList<>(), anomaly = new ArrayList<>();
         List<String> into = rules;
         for (String line : Files.readAllLines(Path.of("..", "docs", "ml", "rule-scorer.md"))) {
-            if (line.startsWith("## 30 minute view")) into = longView;
+            if (line.startsWith("## 30 and 60 minute views")) into = longView;
             if (line.startsWith("## Anomaly table")) into = anomaly;
             String[] c = line.split("\\|");
             if (c.length == 6 && c[3].trim().startsWith("`")) {
