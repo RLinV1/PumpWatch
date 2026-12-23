@@ -91,3 +91,21 @@ def test_wilson_and_paired_diff():
     assert lo < 0.5 < hi
     d = C.paired_diff([1, 1, 0, 0], [1, 0, 0, 0])
     assert d["diff"] == 0.25 and d["ci"][0] <= 0.25 <= d["ci"][1]
+
+
+def test_average_precision_matches_the_step_definition():
+    # ranks: 1 (pos), 0.8 (neg), 0.8 (pos), 0.1 (neg); the tie is one step: precision 1/1 at recall .5, 2/3 at recall 1
+    assert C.average_precision([1, 0, 1, 0], [1.0, 0.8, 0.8, 0.1]) == pytest.approx(0.5 * 1 + 0.5 * 2 / 3)
+    assert C.average_precision([0, 0], [0.3, 0.2]) == 0.0
+
+
+def test_sequence_features_stay_inside_one_event_and_the_model_finds_the_jump(data_dir):
+    df = C.load(data_dir)
+    x = C.seq_features(df)
+    assert x.shape[1] == len(C.MARKET) * (2 + len(C.SEQ_LAGS))
+    first = df.groupby("pump_index").head(1).index
+    assert (x.loc[first, "avg_price_d1"] == 0).all()  # no lag reaches into the previous event
+    s = C.SeqLogit().fit(x, df["gt"]).score(x)
+    assert s[df["gt"].to_numpy() == 1].min() > np.quantile(s[df["gt"].to_numpy() == 0], 0.99)
+    folds = C.group_folds(df["pump_index"].to_numpy())
+    assert all(len(set(folds[df["pump_index"].to_numpy() == e])) == 1 for e in df["pump_index"].unique())
