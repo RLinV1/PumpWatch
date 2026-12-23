@@ -69,3 +69,8 @@ test("NOTIFY ON and NOTIFY OFF switch flag notifications; ALRT still opens the f
   for (const input of ["NOTIFY", "NOTIFY MAYBE", "NOTIFY ON OFF"]) assert.equal(parseCommand(input).message, "USAGE: NOTIFY ON OR NOTIFY OFF.", input);
   assert.deepEqual(parseCommand("ALRT"), { type: "panel", panel: "flags" });
 });
+
+test("a share-class ticker such as BRK.B can be typed and added", () => {
+  assert.deepEqual(parseCommand("brk.b"), { type: "select", ticker: "BRK.B" });
+  assert.equal(parseCommand("BRK.").type === "select", false);
+});

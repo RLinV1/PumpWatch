@@ -27,7 +27,7 @@ export const PANELS: { id: Panel; number: number; mnemonic: string; title: strin
   { id: "lookup", number: 7, mnemonic: "LOOK", title: "Stock lookup", aliases: ["DES", "LOOKUP"] },
 ];
 
-const TICKER = /^[A-Z]{1,5}$/;
+const TICKER = /^[A-Z]{1,5}(?:\.[A-Z]{1,2})?$/; // BRK.B too, as the API and context routes accept
 
 export const MAX_QUESTION = 300;
 

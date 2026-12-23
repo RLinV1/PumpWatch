@@ -55,3 +55,15 @@ test("503 when not configured or down; upstream details never leak", async () =>
   assert.equal(nf.status, 404);
   assert.equal(nf.body.error, "No data for ZZZ.");
 });
+
+test("a lookup with a wrongly typed field is refused before the panel renders it", async () => {
+  const { validLookup } = await import("../lib/api.ts");
+  const good = { ticker: "GME", name: "GameStop", sector: "Retail", price: 24.5, changePct: 1.2, marketCap: null, peRatio: null,
+    performance: { "1m": 3.1, "1y": null }, indicators: { sma50: 1, sma200: null, rsi: 50, low52w: 1, high52w: 2, rangePosition: 0.5, trend: "above" },
+    risk: { beta: 1.1, volatilityPct: 40, movement: "high", sensitivity: "about", benchmark: "SPY" }, dataMode: "mock" };
+  assert.equal(validLookup(good, "GME"), true);
+  for (const bad of [{ performance: { "1m": "3.1" } }, { sector: {} }, { risk: { ...good.risk, benchmark: 5 } },
+    { indicators: { ...good.indicators, trend: "up" } }, { indicators: { ...good.indicators, rsi: Infinity } }]) {
+    assert.equal(validLookup({ ...good, ...bad }, "GME"), false, JSON.stringify(bad));
+  }
+});

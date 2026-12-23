@@ -8,7 +8,7 @@ test("a failed refresh labels retained sentiment stale until the next successful
   const stale = sentimentSummary(sample, true, true);
   assert.match(stale, /could not refresh/i);
   assert.match(stale, /last received sample/i);
-  assert.match(stale, /2026-11-06T12:00:00Z/);
+  assert.match(stale, /checked \d+[smh] ago/); // a readable age, not a raw timestamp
   assert.doesNotMatch(stale, /last 24 hours/);
   assert.doesNotMatch(sentimentSummary(sample, true, false), /stale|could not refresh/i);
 });
