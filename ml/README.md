@@ -47,6 +47,14 @@ python -m pumpml news-fetch --days 30         # writes data/news/news.csv, bars.
 python -m pumpml news-bench --out data/news/report.json
 # SEC trading suspensions not yet in data/labels/episodes.csv, for review (needs SEC_USER_AGENT)
 python -m pumpml suspensions
+```
+
+The fetchers space requests to stay under Alpaca's limit (`ALPACA_REQUESTS_PER_MINUTE`, default 180) and retry a
+rate limit, server error or dropped connection up to five times with backoff. Each output file is written beside
+itself as `.tmp` and moved into place only when the step finishes, so stopping a fetch keeps the last complete files.
+trades-bench leaves out days that trades-fetch cut off at its page cap or that failed part way, and says how many.
+
+```
 # promo model for the Bluesky connector (set BLUESKY_PROMO_MODEL to the model.json it writes)
 python -m pumpml promo-train --data <PumpSense chat_data folder> --tfidf --version promo-tfidf
 ```

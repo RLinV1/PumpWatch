@@ -25,6 +25,8 @@ MAX_QUESTION = 300
 GLOBAL_PER_MINUTE = 30  # spend guard behind the web server's per-client limit: agent runs per minute in total
 MAX_CONCURRENT_RUNS = 3  # each run is a ~110 MB subprocess; the per-minute cap limits starts, not how many live at once
 MAX_SOURCES = 8
+MAX_CONCURRENT_LOOKUPS = 8  # a cold lookup can hold a worker for seconds; the rest of the pool stays free
+MISS_TTL = 600.0  # an unknown ticker is answered from memory for ten minutes instead of asking the provider again
 MAX_CONTEXT = 600
 
 app = FastAPI(title="Pumpwatch lookup and flag assistant", docs_url=None, redoc_url=None, openapi_url=None)
@@ -35,14 +37,42 @@ def healthz() -> dict:
     return {"ok": True}
 
 
+_lookup_slots = threading.BoundedSemaphore(MAX_CONCURRENT_LOOKUPS)
+_misses: dict[str, float] = {}  # ticker -> when the miss expires (monotonic); bounded below
+_misses_lock = threading.Lock()
+
+
+def _recent_miss(ticker: str, now: float) -> bool:
+    with _misses_lock:
+        until = _misses.get(ticker)
+        if until is not None and until <= now:
+            del _misses[ticker]
+            return False
+        return until is not None
+
+
+def _remember_miss(ticker: str, now: float) -> None:
+    with _misses_lock:
+        if len(_misses) >= 1000:
+            _misses.pop(next(iter(_misses)), None)
+        _misses[ticker] = now + MISS_TTL
+
+
 @app.get("/lookup/{ticker}")
 def get_lookup(ticker: str) -> dict:
     if not re.fullmatch(r"[A-Z]{1,5}", ticker):
         raise HTTPException(status_code=400, detail="A ticker is 1 to 5 capital letters.")
+    if _recent_miss(ticker, time.monotonic()):
+        raise HTTPException(status_code=404, detail=f"No data for {ticker}.")
+    if not _lookup_slots.acquire(blocking=False):
+        raise HTTPException(status_code=429, detail="Lookups are busy. Try again shortly.")
     try:
         return lookup(ticker)
     except SOFT_ERRORS:  # never leak provider or stack details
+        _remember_miss(ticker, time.monotonic())
         raise HTTPException(status_code=404, detail=f"No data for {ticker}.") from None
+    finally:
+        _lookup_slots.release()
 
 
 # --- Research assistant. Read-only tools only; the web server validates and rate-limits before anything reaches here. ---

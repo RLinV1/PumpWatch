@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import os
 import sys
 import time
 
@@ -80,11 +81,27 @@ def _read_cache(ticker: str) -> pd.Series | None:
         return None
 
 
+def _replace(path, write) -> None:
+    """Writes beside the target and renames over it, so a reader never sees half a file. A failed write is logged
+    and skipped: the data was already fetched, and a cache miss next time is better than an error now."""
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{time.monotonic_ns()}.tmp")
+    try:
+        write(tmp)
+        os.replace(tmp, path)
+    except OSError as exc:
+        log.warning("Failed to write cache %s: %s", path.name, exc)
+    finally:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def _write_cache(ticker: str, series: pd.Series, lookback_days: int) -> None:
     config.ensure_dirs()
     df = pd.DataFrame({"adj_close": series})
     df.attrs["lookback_days"] = lookback_days
-    df.to_parquet(_cache_path(ticker))
+    _replace(_cache_path(ticker), df.to_parquet)
 
 
 def _download_yf(tickers: list[str], period_days: int) -> pd.DataFrame:
@@ -107,6 +124,7 @@ def _download_yf(tickers: list[str], period_days: int) -> pd.DataFrame:
                 threads=False,
             )
             if raw is None or raw.empty:
+                # an unknown ticker comes back empty every time: retrying only holds a worker for seconds
                 raise DataUnavailableError("yfinance returned an empty frame")
             # Normalize single- vs multi-ticker column shapes to a flat frame.
             if isinstance(raw.columns, pd.MultiIndex):
@@ -114,10 +132,13 @@ def _download_yf(tickers: list[str], period_days: int) -> pd.DataFrame:
             else:
                 close = raw[["Close"]].rename(columns={"Close": tickers[0]})
             return close.dropna(how="all")
+        except DataUnavailableError:
+            raise
         except SOFT_ERRORS as exc:
             last_exc = exc
             log.warning("yfinance attempt %d failed: %s", attempt + 1, exc)
-            time.sleep(1.5 * (attempt + 1))
+            if attempt < 2:
+                time.sleep(1.5 * (attempt + 1))
     raise DataUnavailableError(f"yfinance failed after retries: {last_exc}")
 
 
@@ -247,7 +268,7 @@ def _read_info_cache(ticker: str) -> dict | None:
 def _write_info_cache(ticker: str, info: dict) -> None:
     config.ensure_dirs()
     stamped = {**info, "_cached_at": pd.Timestamp.now().isoformat()}
-    _info_cache_path(ticker).write_text(json.dumps(stamped), encoding="utf-8")
+    _replace(_info_cache_path(ticker), lambda p: p.write_text(json.dumps(stamped), encoding="utf-8"))
 
 
 def _short_desc(text: str, limit: int = 280) -> str:

@@ -27,6 +27,9 @@ public class ReplayController {
                     req.speed() == null ? 1.0 : req.speed(), req.isolated()));
         } catch (IllegalArgumentException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
+                    "the most replays at once are already running; try again when one finishes");
         }
     }
 }

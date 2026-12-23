@@ -38,4 +38,13 @@ class ReplayControllerTest {
                         .content("{\"from\":\"2026-01-01T01:00:00Z\",\"to\":\"2026-01-01T00:00:00Z\"}"))
                 .andExpect(status().isBadRequest());
     }
+
+    @Test
+    void aFullReplayPoolIs429() throws Exception {
+        when(replayer.start(any(), any(), anyDouble(), anyBoolean()))
+                .thenThrow(new java.util.concurrent.RejectedExecutionException());
+        mvc.perform(post("/replays").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"from\":\"2026-01-01T00:00:00Z\",\"to\":\"2026-01-01T01:00:00Z\"}"))
+                .andExpect(status().isTooManyRequests());
+    }
 }

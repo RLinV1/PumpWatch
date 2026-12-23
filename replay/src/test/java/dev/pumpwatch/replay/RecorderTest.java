@@ -80,4 +80,41 @@ class RecorderTest {
         assertThat(inserted).hasSize(1); // the marker itself is never stored
         assertThat(purged).containsExactly("raw-posts|bluesky:did:plc:a/3k");
     }
+
+    @Test
+    void skipsEventTimesPostgresCannotStore() {
+        var out = Recorder.toEvents(List.of(
+                rec("ticks", "A", "{\"eventTime\":\"+300000-01-01T00:00:00Z\"}"),
+                rec("ticks", "A", "{\"eventTime\":\"1969-12-31T23:59:59Z\"}"),
+                rec("ticks", "A", "{\"eventTime\":\"2026-01-01T00:00:05Z\"}")));
+        assertThat(out).extracting(RecordedEvent::eventTime).containsExactly(Instant.parse("2026-01-01T00:00:05Z"));
+    }
+
+    @Test
+    void aRowTheDatabaseRejectsIsSkippedAndTheRestOfTheBatchIsKept() {
+        var store = org.mockito.Mockito.mock(EventStore.class);
+        var refused = new org.springframework.dao.DataIntegrityViolationException("bad row");
+        org.mockito.Mockito.doAnswer(call -> {
+            List<RecordedEvent> rows = call.getArgument(0);
+            if (rows.stream().anyMatch(e -> e.offset() == 2L)) throw refused;
+            return null;
+        }).when(store).insertAll(org.mockito.ArgumentMatchers.anyList());
+        String ok = "{\"eventTime\":\"2026-01-01T00:00:05Z\"}";
+        new Recorder(store).onBatch(List.of(new ConsumerRecord<>("ticks", 0, 1L, "A", ok),
+                new ConsumerRecord<>("ticks", 0, 2L, "A", ok), new ConsumerRecord<>("ticks", 0, 3L, "A", ok)));
+        var inOrder = org.mockito.Mockito.inOrder(store);
+        inOrder.verify(store).insertAll(org.mockito.ArgumentMatchers.argThat(l -> l.size() == 3));
+        inOrder.verify(store).insertAll(org.mockito.ArgumentMatchers.argThat(l -> l.size() == 1 && l.get(0).offset() == 1L));
+        inOrder.verify(store).insertAll(org.mockito.ArgumentMatchers.argThat(l -> l.size() == 1 && l.get(0).offset() == 2L));
+        inOrder.verify(store).insertAll(org.mockito.ArgumentMatchers.argThat(l -> l.size() == 1 && l.get(0).offset() == 3L));
+    }
+
+    @Test
+    void aConnectionFailureIsNotSwallowed() {
+        var store = org.mockito.Mockito.mock(EventStore.class);
+        org.mockito.Mockito.doThrow(new org.springframework.dao.DataAccessResourceFailureException("down"))
+                .when(store).insertAll(org.mockito.ArgumentMatchers.anyList());
+        org.junit.jupiter.api.Assertions.assertThrows(org.springframework.dao.DataAccessResourceFailureException.class,
+                () -> new Recorder(store).onBatch(List.of(rec("ticks", "A", "{\"eventTime\":\"2026-01-01T00:00:05Z\"}"))));
+    }
 }
