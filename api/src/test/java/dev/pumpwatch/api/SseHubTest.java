@@ -33,6 +33,11 @@ class SseHubTest {
     ReadRepository repo = mock(ReadRepository.class);
     SseHub hub = new SseHub(repo, PROPS);
 
+    @org.junit.jupiter.api.BeforeEach
+    void flagsExist() {
+        when(repo.maxFlagId(org.mockito.ArgumentMatchers.anyString())).thenReturn(1_000L);
+    }
+
     @AfterEach
     void closeHub() {
         hub.close();
@@ -66,7 +71,23 @@ class SseHubTest {
         var order = inOrder(repo);
         order.verify(repo).flagsAfter("live", 41, SseHub.BATCH);
         order.verify(repo).flagsAfter("live", 43, SseHub.BATCH);
-        verify(repo, never()).maxFlagId("live");
+    }
+
+    @Test
+    void aCursorPastTheNewestFlagStartsFromTheNewestFlag() {
+        when(repo.maxFlagId("live")).thenReturn(10L);
+        hub.subscribe("live", 9_999L, "c");
+        hub.tick();
+        verify(repo).flagsAfter("live", 10, SseHub.BATCH);
+        verify(repo, never()).flagsAfter("live", 9_999, SseHub.BATCH);
+    }
+
+    @Test
+    void aNegativeCursorStartsFromTheFirstFlag() {
+        when(repo.maxFlagId("live")).thenReturn(10L);
+        hub.subscribe("live", -5L, "c");
+        hub.tick();
+        verify(repo).flagsAfter("live", 0, SseHub.BATCH);
     }
 
     @Test
