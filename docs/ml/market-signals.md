@@ -16,6 +16,7 @@ reader. They are written to the `signals` topic, stored by the API in `api_signa
 | `run-up-week` | At least 30% above the close 5 sessions ago. | Trades, daily bars |
 | `run-up-month` | At least 50% above the close 21 sessions ago. | Trades, daily bars |
 | `unusual-options` | Any of: calls traded at least 3 times the last session (and at least 1,000); one contract traded at least 2 times its open interest (and at least 500); calls outnumber puts 4 to 1 (with at least 2,000 calls). | Option chain summaries |
+| `dump` (opt-in, off by default) | Today's high was at least 30% above the previous close, and a trade of $2,000 or more is now at least 25% below that high: the second half of a pump and dump, when holders are left with the loss. Turn on with `PIPELINE_SIGNALS_DUMP_ENABLED=true`. It stays off until real trades show how often ordinary stocks do this; it has not been measured on real data yet. | Trades, daily bars |
 
 Each signal carries a plain summary ("Up 32% in a week (2026-03-02 close $2.10, now $2.77)") and the numbers behind it.
 `hype` and `unusual-volume` wait an hour before firing again for the same stock. Run-ups, blocks and options fire at

@@ -24,8 +24,10 @@ public record Signal(int schemaVersion, Instant eventTime, Instant ingestTime, S
     public static final String RUN_UP_WEEK = "run-up-week";
     public static final String RUN_UP_MONTH = "run-up-month";
     public static final String UNUSUAL_OPTIONS = "unusual-options";
+    /** Opt-in (pipeline.signals.dump-enabled): a stock that ran up today and has since fallen hard from its high. */
+    public static final String DUMP = "dump";
     public static final List<String> KINDS =
-            List.of(HYPE, UNUSUAL_VOLUME, BLOCK_TRADE, RUN_UP_DAY, RUN_UP_WEEK, RUN_UP_MONTH, UNUSUAL_OPTIONS);
+            List.of(HYPE, UNUSUAL_VOLUME, BLOCK_TRADE, RUN_UP_DAY, RUN_UP_WEEK, RUN_UP_MONTH, UNUSUAL_OPTIONS, DUMP);
 
     public Signal {
         measures = measures == null ? Map.of() : Collections.unmodifiableMap(new TreeMap<>(measures));

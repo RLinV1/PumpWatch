@@ -132,6 +132,18 @@ the forest and LightGBM: short-term context does not beat the rule with the righ
 It stays a benchmark arm, not a scorer. 124 events is small: a real gain of a few points would need several hundred
 more held-out pumps to show.
 
+On shorter chunks it does no better and sometimes much worse, with the same inputs and settings:
+
+| Chunks | Target | Sequence model caught | Difference from the rush-order rule, 95% interval | PR-AUC (sequence / rule) |
+| --- | --- | --- | --- | --- |
+| 15 s | 0.1 | 108 | 0 (-6.5 to +5.6) | 0.83 / 0.83 |
+| 15 s | 0.5 | 118 | -0.8 points (-4.8 to +3.2) | |
+| 5 s | 0.1 | 77 | -27.4 points (-36.3 to -18.5) | 0.59 / 0.70 |
+| 5 s | 0.5 | 115 | -0.8 points (-5.6 to +4.0) | |
+
+At 5 seconds, 20 chunks of context is under two minutes and the lags mostly measure noise, so at a strict false alarm
+budget it misses far more pumps than the rule. That settles it for this set: keep the rule.
+
 ## What it means for PumpWatch
 
 - **Real coordinated pumps are easy on their own trades.** Every scorer caught 90% or more within a minute. These are
