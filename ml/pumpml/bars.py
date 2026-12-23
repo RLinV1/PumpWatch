@@ -12,13 +12,18 @@ missed here might still flag live once mention surges are added.
 Coverage: Alpaca serves US-listed stocks only. Most SEC pump cases are OTC tickers, which come back empty; the
 coverage file lists them so the gap is visible rather than silent.
 """
+import contextlib
 import csv
 import datetime as dt
 import json
 import os
+import threading
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
@@ -32,19 +37,99 @@ DEFAULT_OUT = Path(__file__).resolve().parents[1] / "data" / "bars"
 PAD_DAYS = 5  # bars before the episode give the volume baseline; bars after show the dump
 FLAG_LEVEL = 60
 MARKET_RULES = [r for r in RULES if r[0] in ("return", "volume", "volumeRatio")]
+MAX_PAGES = 100  # 10,000 bars a page: a padded episode needs 2 or 3
+RETRIES = 5  # attempts after the first for a 429, a 5xx or a dropped connection
+MAX_BACKOFF = 30.0
+NY = ZoneInfo("America/New_York")
+
+
+class Truncated(Exception):
+    """A page loop that did not end: the page cap was reached or the server repeated its page token."""
+
+
+class _Pacer:
+    """Spaces requests at least 60 / ALPACA_REQUESTS_PER_MINUTE seconds apart (default 180, as the connectors use),
+    so a long fetch stays under Alpaca's per-minute limit instead of hitting it and retrying."""
+
+    def __init__(self):
+        self.lock, self.last = threading.Lock(), 0.0
+
+    def wait(self, sleep=time.sleep, clock=time.monotonic):
+        try:
+            per_minute = max(1, int(os.environ.get("ALPACA_REQUESTS_PER_MINUTE", "180")))
+        except ValueError:
+            per_minute = 180
+        gap = 60.0 / per_minute
+        with self.lock:
+            delay = self.last + gap - clock()
+            if delay > 0:
+                sleep(delay)
+            self.last = clock()
+
+
+_pacer = _Pacer()
+_sleep = time.sleep  # tests replace this
+
+
+def _retry_after(error, attempt):
+    """Seconds to wait before the next try: the server's Retry-After when it gives one, else 1, 2, 4 ... capped."""
+    headers = getattr(error, "headers", None)
+    value = headers.get("Retry-After") if headers is not None else None
+    try:
+        if value is not None:
+            return min(MAX_BACKOFF, max(0.0, float(value)))
+    except (TypeError, ValueError):
+        pass
+    return min(MAX_BACKOFF, 2.0 ** attempt)
+
+
+def _retryable(error):
+    if isinstance(error, urllib.error.HTTPError):
+        return error.code == 429 or error.code >= 500
+    return isinstance(error, (urllib.error.URLError, TimeoutError, ConnectionError))
 
 
 def _get(url, headers, opener=urllib.request.urlopen):
-    req = urllib.request.Request(url, headers=headers)
-    with opener(req, timeout=60) as r:
-        return json.loads(r.read().decode("utf-8"))
+    """One JSON GET. A rate limit, a server error or a dropped connection is retried with backoff, so page 7 of a
+    day failing once does not throw away pages 1 to 6. Only the real network opener is paced; tests inject their own."""
+    for attempt in range(RETRIES + 1):
+        if opener is urllib.request.urlopen:
+            _pacer.wait()
+        req = urllib.request.Request(url, headers=headers)
+        try:
+            with opener(req, timeout=60) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except Exception as e:  # noqa: BLE001 - re-raised unless it is worth another try
+            if attempt == RETRIES or not _retryable(e):
+                raise
+            _sleep(_retry_after(e, attempt))
 
 
-def fetch_symbol(symbol, start, end, key, secret, feed="iex", opener=urllib.request.urlopen):
+@contextlib.contextmanager
+def replacing(path, mode="w", **kw):
+    """Writes to path.tmp and moves it over path only when the block finishes, so a crash or Ctrl-C keeps the last
+    complete file instead of leaving a partial one beside an older coverage.json."""
+    path = Path(path)
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        with open(tmp, mode, **kw) as f:
+            yield f
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+
+
+def write_json(path, data):
+    with replacing(path, encoding="utf-8") as f:
+        json.dump(data, f, indent=1, default=str)
+
+
+def fetch_symbol(symbol, start, end, key, secret, feed="iex", opener=urllib.request.urlopen, max_pages=MAX_PAGES):
     """All one-minute bars for one symbol between two ISO times, following next_page_token."""
     headers = {"APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": secret, "Accept": "application/json"}
-    rows, token = [], None
-    while True:
+    rows, token, seen = [], None, set()
+    for _ in range(max_pages):
         q = {"timeframe": "1Min", "start": start, "end": end, "feed": feed, "limit": 10000, "adjustment": "split"}
         if token:
             q["page_token"] = token
@@ -55,6 +140,10 @@ def fetch_symbol(symbol, start, end, key, secret, feed="iex", opener=urllib.requ
         token = body.get("next_page_token")
         if not token:
             return rows
+        if token in seen:
+            raise Truncated("repeated page token")
+        seen.add(token)
+    raise Truncated(f"more than {max_pages} pages")
 
 
 def fetch(episodes, out_dir=DEFAULT_OUT, key=None, secret=None, feed=None, pad_days=PAD_DAYS,
@@ -68,7 +157,7 @@ def fetch(episodes, out_dir=DEFAULT_OUT, key=None, secret=None, feed=None, pad_d
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     coverage, seen = [], set()
-    with open(out / "bars.csv", "w", newline="", encoding="utf-8") as f:
+    with replacing(out / "bars.csv", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=COLUMNS)
         w.writeheader()
         for ep in episodes:
@@ -87,7 +176,7 @@ def fetch(episodes, out_dir=DEFAULT_OUT, key=None, secret=None, feed=None, pad_d
                     w.writerow(r)
             item["bars"] = len(rows)
             coverage.append(item)
-    (out / "coverage.json").write_text(json.dumps(coverage, indent=1), encoding="utf-8")
+        write_json(out / "coverage.json", coverage)  # inside the block: both files land together
     return coverage
 
 
@@ -103,7 +192,7 @@ def windows(bars: pd.DataFrame, minutes=5) -> pd.DataFrame:
                           "volume": g["volume"].resample(f"{minutes}min").sum()})
         traded = w["first"].notna()
         w["return"] = np.where(traded, w["last"] / w["first"] - 1, 0.0)
-        per_min = w["volume"].rolling(f"60min", closed="left").sum() / 60
+        per_min = w["volume"].rolling("60min", closed="left").sum() / 60
         known = w["volume"].rolling(12, min_periods=12, closed="left").count() >= 12
         w["volumeRatio"] = np.where(known & (per_min > 0), w["volume"] / np.maximum(1.0, per_min * minutes), 1.0)
         w = w[traded].copy()
@@ -151,8 +240,9 @@ def bench(bars_csv, episodes, level=FLAG_LEVEL) -> dict:
     w["score"] = market_score(w) if len(w) else []
     rows = []
     for ep in episodes:
-        s = pd.Timestamp(ep["start"], tz="UTC")
-        e = pd.Timestamp(ep["end"], tz="UTC") + pd.Timedelta(days=1)
+        # New York days, as trades-bench uses: 00:00 UTC is the previous evening in New York
+        s = pd.Timestamp(ep["start"]).tz_localize(NY)
+        e = pd.Timestamp(ep["end"]).tz_localize(NY) + pd.Timedelta(days=1)
         inside = w[(w["ticker"] == ep["ticker"]) & (w["window_end"] > s) & (w["window_end"] <= e)]
         if inside.empty:
             continue

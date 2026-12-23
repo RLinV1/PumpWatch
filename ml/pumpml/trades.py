@@ -176,12 +176,12 @@ def fetch(episodes, out_dir=DEFAULT_OUT, key=None, secret=None, feed=None, days=
     plan = pick_days(episodes, bars_csv, days)
     done = {}  # (ticker, day) -> (prints, truncated, error)
     coverage = []
-    with open(out / "minutes.csv", "w", newline="", encoding="utf-8") as f:
+    with B.replacing(out / "minutes.csv", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=COLUMNS)
         w.writeheader()
         for ep in episodes:
             item = {"id": ep["id"], "ticker": ep["ticker"], "class": ep["class"], "days": [], "prints": 0,
-                    "truncated_days": 0, "errors": 0}
+                    "truncated_days": 0, "errors": 0, "incomplete_days": []}
             for day in plan[ep["id"]]:
                 k = (ep["ticker"], day)
                 if k not in done:
@@ -198,10 +198,12 @@ def fetch(episodes, out_dir=DEFAULT_OUT, key=None, secret=None, feed=None, days=
                 item["prints"] += prints
                 item["truncated_days"] += int(cut)
                 item["errors"] += int(err is not None)
+                if cut or err:
+                    item["incomplete_days"].append(day.isoformat())
                 if err:
                     item["error"] = err
             coverage.append(item)
-    (out / "coverage.json").write_text(json.dumps(coverage, indent=1), encoding="utf-8")
+        B.write_json(out / "coverage.json", coverage)
     return coverage
 
 
@@ -249,8 +251,22 @@ def load_minutes(path) -> pd.DataFrame:
     return m
 
 
-def bench(minutes_csv, episodes, level=FLAG_LEVEL) -> dict:
-    w = windows(load_minutes(minutes_csv))
+def incomplete_days(coverage) -> set:
+    """(ticker, New York date) pairs that trades-fetch cut off at the page cap or failed part way: a cut day holds only
+    its early hours, so counting it as a full day would understate flag windows a day."""
+    return {(c["ticker"], dt.date.fromisoformat(d)) for c in coverage or [] for d in c.get("incomplete_days", [])}
+
+
+def bench(minutes_csv, episodes, level=FLAG_LEVEL, coverage=None) -> dict:
+    if coverage is None:
+        path = Path(minutes_csv).with_name("coverage.json")
+        coverage = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+    skip = incomplete_days(coverage)
+    minutes = load_minutes(minutes_csv)
+    if skip and len(minutes):
+        day = minutes["minute"].dt.tz_convert(NY).dt.date
+        minutes = minutes[[(t, d) not in skip for t, d in zip(minutes["ticker"], day)]]
+    w = windows(minutes)
     if len(w):
         w["score"], w["score_bursts"] = scores(w)
     w["day"] = pd.to_datetime(w["window_end"], utc=True).dt.tz_convert(NY).dt.date if len(w) else []
@@ -286,7 +302,7 @@ def bench(minutes_csv, episodes, level=FLAG_LEVEL) -> dict:
             "median_bursts_per_window": round(float(np.median([r["bursts_per_window"] for r in rs])), 2),
             "median_max_burst_ratio": round(float(np.median([r["max_burst_ratio"] for r in rs])), 2),
         }
-    r = {"minutes": str(minutes_csv), "level": level, "episodes_total": len(episodes),
+    r = {"minutes": str(minutes_csv), "level": level, "episodes_total": len(episodes), "incomplete_days_left_out": len(skip),
          "episodes_with_trades": len(rows), "by_class": by_class, "episodes": rows}
     r["decision"] = decision(r)
     return r
@@ -325,6 +341,9 @@ def markdown(r: dict) -> str:
         lines.append(f"| {c} | {v['episodes']} | {v['days']} | {v['flagged']} | {v['flagged_bursts']} | "
                      f"{v['newly_flagged']} | {v['flag_windows_per_day']:.2f} | {v['flag_windows_per_day_bursts']:.2f} | "
                      f"{v['burst_windows_per_day']:.2f} | {v['median_bursts_per_window']:.1f} |")
+    if r.get("incomplete_days_left_out"):
+        lines += ["", f"{r['incomplete_days_left_out']} episode days were left out because the fetch cut them off or "
+                      "failed part way (see coverage.json)."]
     lines += ["", f"Decision: {r.get('decision') or decision(r)}."]
     return "\n".join(lines)
 

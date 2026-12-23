@@ -22,7 +22,6 @@ one false flag in twenty real stories would outweigh that on a watchlist that se
 """
 import csv
 import datetime as dt
-import json
 import os
 import urllib.parse
 import urllib.request
@@ -102,8 +101,14 @@ def fetch(symbols, out_dir=DEFAULT_OUT, days=DAYS, key=None, secret=None, feed=N
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     stories, truncated = [], False
+    news_errors = []
     for i in range(0, len(symbols), 10):  # a short symbols list per request keeps each page about those symbols
-        rows, cut = fetch_news(symbols[i:i + 10], start, end, key, secret, opener=opener)
+        chunk = symbols[i:i + 10]
+        try:
+            rows, cut = fetch_news(chunk, start, end, key, secret, opener=opener)
+        except Exception as ex:  # noqa: BLE001 - one failed chunk must not stop the other symbols
+            news_errors.append({"symbols": chunk, "error": type(ex).__name__})
+            continue
         stories += rows
         truncated = truncated or cut
     seen, unique = set(), []
@@ -111,13 +116,13 @@ def fetch(symbols, out_dir=DEFAULT_OUT, days=DAYS, key=None, secret=None, feed=N
         if (r["id"], r["ticker"]) not in seen:
             seen.add((r["id"], r["ticker"]))
             unique.append(r)
-    with open(out / "news.csv", "w", newline="", encoding="utf-8") as f:
+    with B.replacing(out / "news.csv", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=NEWS_COLUMNS)
         w.writeheader()
         w.writerows(unique)
     coverage = {"symbols": symbols, "start": start, "end": end, "stories": len(unique), "news_truncated": truncated,
-                "days": []}
-    with open(out / "bars.csv", "w", newline="", encoding="utf-8") as f:
+                "news_errors": news_errors, "days": []}
+    with B.replacing(out / "bars.csv", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=B.COLUMNS)
         w.writeheader()
         for ticker, day in market_days(unique):
@@ -137,7 +142,7 @@ def fetch(symbols, out_dir=DEFAULT_OUT, days=DAYS, key=None, secret=None, feed=N
             coverage["days"].append(item)
             if progress:
                 progress(item)
-    (out / "coverage.json").write_text(json.dumps(coverage, indent=1), encoding="utf-8")
+        B.write_json(out / "coverage.json", coverage)
     return coverage
 
 
