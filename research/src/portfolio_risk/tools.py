@@ -172,11 +172,13 @@ def get_sentiment(ticker: str) -> dict:
     except Exception as exc:  # noqa: BLE001  (network, HTTP and JSON failures all mean: no sentiment to report)
         return _err(f"sentiment unavailable: {type(exc).__name__}")
     out = {"ticker": t, "model": SENTIMENT_MODEL, "data_mode": mode or "live", "note": SENTIMENT_NOTE}
-    if not d or not d.get("enabled") or d.get("modelStatus") != "ready":
+    d = d if isinstance(d, dict) else {}
+    if not d.get("enabled") or d.get("modelStatus") != "ready":
         reason = "mock data has no sentiment collection" if mode == "mock" else f"model status: {(d or {}).get('modelStatus', 'unknown')}"
         return {**out, "available": False, "reason": f"Sentiment is not being collected ({reason}). No sentiment has been estimated."}
-    return {**out, "available": True, "window": "top posts, last 24 hours", "possible_irony": d.get("irony", 0), "irony_model": "CardiffNLP irony", "positive": d["positive"], "neutral": d["neutral"],
-            "negative": d["negative"], "classified": d["total"], "searched": (d.get("sample") or {}).get("examined")}
+    sample = d.get("sample") if isinstance(d.get("sample"), dict) else {}
+    return {**out, "available": True, "window": "top posts, last 24 hours", "possible_irony": d.get("irony", 0), "irony_model": "CardiffNLP irony", "positive": d.get("positive", 0), "neutral": d.get("neutral", 0),
+            "negative": d.get("negative", 0), "classified": d.get("total", 0), "searched": sample.get("examined")}
 
 
 def get_pump_risk(ticker: str) -> dict:
@@ -197,14 +199,16 @@ def get_pump_risk(ticker: str) -> dict:
         flags, _ = _pumpwatch_get(base, "/api/v1/flags?limit=100")
     except Exception as exc:  # noqa: BLE001
         return _err(f"Pumpwatch API unreachable: {type(exc).__name__}")
-    row = next((s for s in scores or [] if s.get("ticker") == t), None)
+    # One malformed row must not turn every pump question into an error, so skip what is not shaped as expected.
+    row = next((s for s in scores or [] if isinstance(s, dict) and s.get("ticker") == t), None)
+    mine = [f for f in flags or [] if isinstance(f, dict) and f.get("ticker") == t and isinstance(f.get("evidence"), dict)]
     recent = [
-        {"raised_at": f["raisedAt"], "score": f["evidence"]["score"], "posts": f["evidence"]["postCount"],
-         "trades": f["evidence"]["tradeCount"], "top_contributors": f["evidence"]["topContributors"],
+        {"raised_at": f.get("raisedAt"), "score": f["evidence"].get("score"), "posts": f["evidence"].get("postCount"),
+         "trades": f["evidence"].get("tradeCount"), "top_contributors": f["evidence"].get("topContributors") or [],
          "catalyst": f["evidence"].get("catalyst")}
-        for f in [f for f in flags or [] if f.get("ticker") == t][:5]
+        for f in mine[:5]
     ]
-    score = row["score"] if row else None
+    score = row.get("score") if row else None
     sentiment = get_sentiment(t)
     return {
         "ticker": t, "tracked": row is not None, "score": score,
