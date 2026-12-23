@@ -106,6 +106,10 @@ Each container owns one job that would be harder or riskier inside another one.
 The observability containers are local only. See [observability.md](../operations/observability.md)
 for what each check and panel means.
 
+Every container's Docker log is capped at three files of 10 MB (`x-logging` in `docker-compose.yml`), so a busy
+day cannot fill the VM disk. Loki, when it runs, keeps its own 7-day copy. The live stream route in
+`deploy/Caddyfile` adds the same security headers the web server sets on its own responses.
+
 ## Containers
 
 Profile `apps` starts everything except `kafka`, `kafka-init` and `postgres`, which always start,

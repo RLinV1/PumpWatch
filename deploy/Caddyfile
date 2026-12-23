@@ -11,6 +11,15 @@
 :80 {
 	# Live data goes straight to the API: no Node hop per open stream, and nothing that buffers or compresses SSE.
 	handle /api/v1/flags/stream {
+		# The same safe-by-default headers the web server adds to everything else (web/server-headers.mjs). Deferred,
+		# so they replace the upstream's copies instead of doubling them in mock mode.
+		header {
+			defer
+			X-Content-Type-Options nosniff
+			Referrer-Policy strict-origin-when-cross-origin
+			Content-Security-Policy "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+			Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		}
 		reverse_proxy {
 			import stream-{$DATA_MODE:mock}
 			flush_interval -1
