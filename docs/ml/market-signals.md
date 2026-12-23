@@ -46,7 +46,8 @@ not simulated, so `unusual-options` is only covered by unit tests with sample Al
 a month cannot fire in a two-day replay either.
 
 Fresh seeds 2 to 4, 10 episodes per scenario each, so 30 per row. Counts are episodes where the signal fired at least
-once on day 1.
+once on day 1. The unusual-volume counts are from before overlapping windows were filtered out.
+A fresh replay is needed to measure the corrected rule.
 
 | Scenario | n | hype | unusual-volume | block-trade | run-up-day |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -69,8 +70,7 @@ What this shows:
 - **Hype does what it was built for.** It fired on 58 of 60 meme rallies (clean and messy) and on none of the other
   330 episodes, pumps included. Pumps in the replay are pushed by new or coordinated accounts, so they never build an
   organic crowd. On real data the line between the two will be blurrier.
-- **Unusual volume and day run-ups fire on almost every big move**, pumps and real news alike, and rarely on quiet or
-  thin days (0 to 2 of 30). They say that money is moving, and the pump flag and the news feed say why.
+- **Day run-ups fired on almost every big move**, pumps and real news alike, and on at most two quiet or thin days out of 30.
 - **Block trades are not selective in the replay.** Each replay stock has only one earlier day, so the no-history rule
   ($1M in one trade) is the one that applies, and the scripted volatile and earnings days use large prints. With real
   daily bars, a block is compared with the stock's own normal day instead. Treat this row as untested.
@@ -83,7 +83,7 @@ What this shows:
 - The options summaries on the free feed are 15 minutes late, and contract volume there is not the full market.
 - No holiday calendar: the options poller runs on weekdays 09:35 to 16:15 New York time, holidays included (it just
   finds nothing new).
-- `unusual-volume` fires on most big moves, pumps and real news alike. It tells you that money is moving, not why.
+- `unusual-volume` sums dollar volume from non-overlapping five-minute windows.
 
 ## Reproduce
 
