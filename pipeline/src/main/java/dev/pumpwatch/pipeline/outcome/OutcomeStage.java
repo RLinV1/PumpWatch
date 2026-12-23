@@ -17,9 +17,10 @@ import org.apache.kafka.streams.KeyValue;
 import org.apache.kafka.streams.StreamsBuilder;
 import org.apache.kafka.streams.kstream.Consumed;
 import org.apache.kafka.streams.kstream.Produced;
-import org.apache.kafka.streams.processor.api.FixedKeyProcessor;
-import org.apache.kafka.streams.processor.api.FixedKeyProcessorContext;
-import org.apache.kafka.streams.processor.api.FixedKeyRecord;
+import org.apache.kafka.streams.processor.PunctuationType;
+import org.apache.kafka.streams.processor.api.Processor;
+import org.apache.kafka.streams.processor.api.ProcessorContext;
+import org.apache.kafka.streams.processor.api.Record;
 import org.apache.kafka.streams.state.KeyValueStore;
 import org.apache.kafka.streams.state.Stores;
 import org.apache.kafka.streams.state.WindowStore;
@@ -38,8 +39,19 @@ public final class OutcomeStage {
     // The flagger waits for feature windows to close, so newer ticks regularly arrive before the flag.
     static final Duration TRADE_HISTORY = Duration.ofHours(1);
     public static final List<Duration> HORIZONS = List.of(Duration.ofHours(1), Duration.ofDays(1), Duration.ofDays(5));
-    /** Open flags per ticker are capped; the oldest is dropped first (a ticker flagged again and again). */
-    static final int MAX_OPEN = 50;
+    /**
+     * Open flags per ticker are capped (each trade reads and writes the list). At about 13 flags a session, 5 days of
+     * one heavily flagged ticker fit. Past the cap the flag with the fewest horizons left goes first, oldest first
+     * among those, so a new flag never costs an old one more than its last outcome.
+     */
+    static final int MAX_OPEN = 100;
+    /**
+     * A ticker with no trade for this long while the stream moves on has stopped trading (a halt or an SEC suspension,
+     * the usual end of a pump). Its due horizons are then published at its last price. Four days covers a long weekend,
+     * so an ordinary stock is still measured at its first trade after the horizon.
+     */
+    static final Duration HALTED_AFTER = Duration.ofDays(4);
+    static final Duration SWEEP_EVERY = Duration.ofMinutes(5);
     private static final Logger log = LoggerFactory.getLogger(OutcomeStage.class);
 
     private OutcomeStage() {}
@@ -68,7 +80,7 @@ public final class OutcomeStage {
         var flags = b.stream(Topics.FLAGS, consumed).flatMapValues(OutcomeStage::flag);
         var ticks = b.stream(Topics.TICKS, consumed).flatMapValues(OutcomeStage::tick);
         flags.merge(ticks)
-                .processValues(Follow::new, STORE, RECENT_TRADES)
+                .process(Follow::new, STORE, RECENT_TRADES)
                 .flatMapValues(outcomes -> outcomes)
                 .mapValues(Json::toJson)
                 .to(Topics.FLAG_OUTCOMES, Produced.with(Serdes.String(), Serdes.String()));
@@ -94,20 +106,37 @@ public final class OutcomeStage {
         }
     }
 
-    static final class Follow implements FixedKeyProcessor<String, Event, List<FlagOutcome>> {
-        private FixedKeyProcessorContext<String, List<FlagOutcome>> ctx;
+    static final class Follow implements Processor<String, Event, String, List<FlagOutcome>> {
+        private ProcessorContext<String, List<FlagOutcome>> ctx;
         private KeyValueStore<String, String> store;
         private WindowStore<String, Double> recentTrades;
 
         @Override
-        public void init(FixedKeyProcessorContext<String, List<FlagOutcome>> context) {
+        public void init(ProcessorContext<String, List<FlagOutcome>> context) {
             ctx = context;
             store = context.getStateStore(STORE);
             recentTrades = context.getStateStore(RECENT_TRADES);
+            context.schedule(SWEEP_EVERY, PunctuationType.STREAM_TIME, this::sweep);
+        }
+
+        /** Publishes due horizons of tickers that stopped trading; the key stays the ticker, as for trades. */
+        private void sweep(long now) {
+            List<KeyValue<String, State>> changed = new ArrayList<>();
+            try (var all = store.all()) {
+                while (all.hasNext()) {
+                    var kv = all.next();
+                    State s = Json.fromJson(kv.value, State.class);
+                    var step = onHalt(s, kv.key, now);
+                    if (step.value.isEmpty()) continue;
+                    changed.add(KeyValue.pair(kv.key, step.key));
+                    ctx.forward(new Record<>(kv.key, step.value, now));
+                }
+            }
+            changed.forEach(kv -> store.put(kv.key, Json.toJson(kv.value)));
         }
 
         @Override
-        public void process(FixedKeyRecord<String, Event> r) {
+        public void process(Record<String, Event> r) {
             String saved = store.get(r.key());
             State s = saved == null ? new State(Long.MIN_VALUE, 0, List.of()) : Json.fromJson(saved, State.class);
             Flag flag = r.value().flag();
@@ -151,7 +180,7 @@ public final class OutcomeStage {
             }
             List<Open> open = new ArrayList<>(s.open());
             open.add(new Open(raisedMs, f.evidence().score(), f.evidence().modelVersion(), base, peak, 0));
-            while (open.size() > MAX_OPEN) open.remove(0);
+            while (open.size() > MAX_OPEN) open.remove(evictable(open));
             return new State(s.lastMs(), s.lastPrice(), open);
         }
     }
@@ -173,11 +202,49 @@ public final class OutcomeStage {
                 double drawdown = price / peak - 1;
                 out.add(new FlagOutcome(FlagOutcome.VERSION, t.eventTime(), ticker, Instant.ofEpochMilli(o.raisedMs()),
                         (int) HORIZONS.get(done).toMinutes(), o.score(), o.model(), base, price, price / base - 1,
-                        peak / base - 1, drawdown, drawdown <= FlagOutcome.DUMP_DRAWDOWN));
+                        peak / base - 1, drawdown, drawdown <= FlagOutcome.DUMP_DRAWDOWN, false));
                 done++;
             }
             if (done < HORIZONS.size()) open.add(new Open(o.raisedMs(), o.score(), o.model(), base, peak, done));
         }
         return KeyValue.pair(new State(Math.max(ms, s.lastMs()), ms >= s.lastMs() ? price : s.lastPrice(), open), out);
+    }
+
+    /** The open flag with the most horizons already published; the oldest of those. */
+    static int evictable(List<Open> open) {
+        int best = 0;
+        for (int i = 1; i < open.size(); i++) if (open.get(i).done() > open.get(best).done()) best = i;
+        return best;
+    }
+
+    /**
+     * Horizons that fell due while the ticker had no trade for {@link #HALTED_AFTER}, at its last price. Flags still
+     * waiting on a later horizon stay open, so a ticker that resumes trading is measured normally from then on.
+     */
+    static KeyValue<State, List<FlagOutcome>> onHalt(State s, String ticker, long now) {
+        if (s.open().isEmpty() || s.lastMs() == Long.MIN_VALUE || now - s.lastMs() < HALTED_AFTER.toMillis())
+            return KeyValue.pair(s, List.of());
+        List<Open> open = new ArrayList<>();
+        List<FlagOutcome> out = new ArrayList<>();
+        double price = s.lastPrice();
+        for (Open o : s.open()) {
+            int done = o.done();
+            if (o.price() > 0) {
+                double base = o.price();
+                double peak = Math.max(o.peak(), price);
+                while (done < HORIZONS.size() && now >= o.raisedMs() + HORIZONS.get(done).toMillis()) {
+                    Instant due = Instant.ofEpochMilli(o.raisedMs()).plus(HORIZONS.get(done));
+                    double drawdown = price / peak - 1;
+                    out.add(new FlagOutcome(FlagOutcome.VERSION, due, ticker, Instant.ofEpochMilli(o.raisedMs()),
+                            (int) HORIZONS.get(done).toMinutes(), o.score(), o.model(), base, price, price / base - 1,
+                            peak / base - 1, drawdown, drawdown <= FlagOutcome.DUMP_DRAWDOWN, true));
+                    done++;
+                }
+            }
+            // a flag with no price yet never had a trade to measure from; it stays until one arrives or it is evicted
+            if (done < HORIZONS.size()) open.add(done == o.done() ? o : new Open(o.raisedMs(), o.score(), o.model(),
+                    o.price(), Math.max(o.peak(), price), done));
+        }
+        return KeyValue.pair(new State(s.lastMs(), s.lastPrice(), open), out);
     }
 }
