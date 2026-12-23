@@ -6,14 +6,13 @@ import styles from "./hero.module.css";
 export function DemoFilm() {
   const video = useRef<HTMLVideoElement>(null);
   const [started, setStarted] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   function play() {
     const player = video.current;
     if (!player) return;
     player.focus();
-    void player.play().catch(() => {
-      // The native controls stay available if the browser declines programmatic playback.
-    });
+    void player.play().catch(() => setFailed(true));
   }
 
   return (
@@ -21,7 +20,7 @@ export function DemoFilm() {
       <video
         ref={video}
         className={styles.video}
-        controls
+        controls={started || failed}
         playsInline
         preload="none"
         width={1280}
@@ -31,12 +30,13 @@ export function DemoFilm() {
         aria-describedby="demo-description"
         tabIndex={0}
         onPlay={() => setStarted(true)}
+        onError={() => setFailed(true)}
       >
         <source src="/demo/pumpwatch-demo.mp4" type="video/mp4" />
         <track kind="captions" src="/demo/pumpwatch-demo.vtt" srcLang="en" label="English" />
         <a href="/demo/pumpwatch-demo.mp4">Download the product demo</a>
       </video>
-      {!started && (
+      {!started && !failed && (
         <button type="button" className={styles.play} onClick={play}>
           <svg width="13" height="13" viewBox="0 0 12 12" aria-hidden="true">
             <path d="M2 1v10l9-5z" fill="currentColor" />
@@ -44,6 +44,9 @@ export function DemoFilm() {
           Play demo
           <span className={styles.duration}>0:16</span>
         </button>
+      )}
+      {failed && !started && (
+        <a className={styles.play} href="/demo/pumpwatch-demo.mp4">Download demo</a>
       )}
       <span aria-hidden="true" className={styles.scan} />
     </div>
