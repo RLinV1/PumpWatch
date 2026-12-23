@@ -1,9 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { get, type DataMode } from "./api";
 
 type State<T> = { path?: string; data?: T; notice?: string; mode?: DataMode; failed: boolean; done: boolean };
+
+// False inside a panel the workspace hides: it keeps its last data and fetches again as soon as it is shown.
+export const PanelShown = createContext(true);
 
 const hidden = () => typeof document !== "undefined" && document.visibilityState === "hidden";
 
@@ -14,8 +17,9 @@ export function useApi<T>(path: string, ms: number, nonce = 0, windowH?: number,
   const refresh = useRef<() => void>(() => {});
   const requestedRefresh = useRef(refreshKey);
   const retry = useCallback(() => refresh.current(), []);
+  const shown = useContext(PanelShown);
   useEffect(() => {
-    if (!path) return; // an empty path means nothing to fetch yet
+    if (!path || !shown) return; // an empty path means nothing to fetch yet; a hidden panel waits
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     let pending = false;
@@ -55,7 +59,7 @@ export function useApi<T>(path: string, ms: number, nonce = 0, windowH?: number,
       clearTimeout(timer);
       if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [path, ms, nonce, windowH]);
+  }, [path, ms, nonce, windowH, shown]);
   useEffect(() => {
     if (requestedRefresh.current === refreshKey) return;
     requestedRefresh.current = refreshKey;

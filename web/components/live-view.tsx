@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { useApi } from "@/lib/use-api";
+import { PanelShown, useApi } from "@/lib/use-api";
 import { sentimentSummary } from "@/lib/sentiment-summary";
 import { LiveChart } from "@/components/live-chart";
 import { FlagRules } from "@/components/flag-rules";
@@ -558,6 +558,7 @@ export function LiveView() {
       <main aria-label={`${workspace.name} workspace`} className={`workspace-grid grid flex-1 auto-rows-[minmax(300px,1fr)] gap-px overflow-y-auto bg-line p-px lg:min-h-0 ${workspace.panels.length === 1 ? "lg:grid-cols-1" : workspace.panels.length === 2 || workspace.panels.length === 4 ? "lg:grid-cols-2" : "lg:grid-cols-3"}`}>
         {[...workspace.panels, ...PANELS.map((p) => p.id).filter((id) => !workspace.panels.includes(id))].map((id) => (
           <div key={id} hidden={!workspace.panels.includes(id)} className="min-h-0 [&>section]:h-full">
+            <PanelShown.Provider value={workspace.panels.includes(id)}>
             {id === "watchlist" && <Watchlist w={w} q={q} ticker={ticker} onPick={setPick} symbols={symbols} onAdd={add} onRemove={remove} active={active === id} />}
             {id === "chart" && (ticker ? (
               <ChartPanel key={ticker} ticker={ticker} nonce={nonce} stale={stale} refreshKey={refreshKey} quote={quote} swing={row?.swing} active={active === id} />
@@ -575,6 +576,7 @@ export function LiveView() {
             ))}
             {id === "movers" && <MoversPanel state={movers} selectedTicker={ticker} active={active === id} onPick={setPick} />}
             {id === "lookup" && <LookupPanel state={lookup.state} onRetry={(t) => void lookup.look(t)} active={active === id} />}
+            </PanelShown.Provider>
           </div>
         ))}
       </main>
