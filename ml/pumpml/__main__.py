@@ -19,6 +19,8 @@ def main(argv=None):
         s.add_argument("--version", default="dev")
         if name == "evaluate":
             s.add_argument("--current", help="model dir of the currently promoted model")
+        else:
+            s.add_argument("--episode-balanced", action="store_true", help="give each training episode equal weight")
     pr = sub.add_parser("promo-train", help="promotional-language classifier; default and --finetune need requirements-embed.txt, --tfidf needs only requirements.txt")
     pr.add_argument("--data", required=True, help="folder of PumpSense chat_data CSVs (date, text, Pump); stays local")
     pr.add_argument("--out", default="models")
@@ -211,7 +213,7 @@ def main(argv=None):
     note = "SYNTHETIC FIXTURE: not a real model." if a.synthetic else f"Data file: {a.data}"
     d = Path(a.out) / a.version
     if a.cmd == "train":
-        info = M.train(df, d)
+        info = M.train(df, d, episode_balanced=a.episode_balanced)
         print(f"trained {d}: flag level {info['flag_level']}, time-CV PR-AUC {info['cv_pr_auc']}")
     else:
         r = E.evaluate(df, d, note, Path(a.current) if a.current else None)

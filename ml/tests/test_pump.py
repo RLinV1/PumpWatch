@@ -38,6 +38,24 @@ def test_split_is_time_ordered_and_keeps_episodes_whole(df):
         assert t["window_end"].max() < v["window_end"].min()
 
 
+def test_episode_weights_keep_repeated_windows_from_overweighting_one_event(df):
+    import pandas as pd
+
+    three = df[df["episode_id"].isin([0, 1, 2])]
+    long_episode = three[three["episode_id"] == 0]
+    sample = pd.concat([three, long_episode, long_episode], ignore_index=True)
+    weights = sample.assign(weight=M.episode_weights(sample)).groupby("episode_id")["weight"].sum()
+    np.testing.assert_allclose(weights, len(sample) / 3)
+
+
+def test_episode_metrics_count_each_event_once(df):
+    subset = df.groupby("label").head(2)
+    scores = np.where(subset["label"] == 1, 80, 30)
+    got = E.metrics(subset, scores, 60)
+    assert got["pump_episode_recall"] == 1
+    assert got["negative_episode_flag_rate"] == 0
+
+
 def test_train_refuses_tiny_dataset(df, tmp_path):
     few = df[(df["label"] == 0) | (df["episode_id"].isin(df.loc[df["label"] == 1, "episode_id"].unique()[:3]))]
     with pytest.raises(SystemExit):
@@ -159,6 +177,7 @@ def test_current_model_is_scored_on_the_new_test_split(df, trained, tmp_path):
     r = E.evaluate(df, new, "SYNTHETIC", current_dir=cur, n_boot=5)
     assert not r["gate"]["promoted"]
     assert any("does not beat current model" in x for x in r["gate"]["reasons"])
+    assert r["model"]["pump_episode_recall"] == r["current"]["pump_episode_recall"]
 
 
 def test_unloadable_current_model_means_no_current_model(df, trained, tmp_path, caplog):

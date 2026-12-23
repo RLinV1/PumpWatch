@@ -17,25 +17,35 @@ MIN_PUMP_EPISODES = 20  # shortcut: placeholder until the dataset gate (#34, 4.4
 TARGET_PRECISION = 0.6
 
 
-def _fit(train: pd.DataFrame) -> lgb.Booster:
+def episode_weights(windows: pd.DataFrame) -> np.ndarray:
+    """Give each episode the same total weight even when it emits many more windows."""
+    weights = 1.0 / windows.groupby("episode_id")["episode_id"].transform("size").to_numpy()
+    return weights / weights.mean()
+
+
+def _fit(train: pd.DataFrame, *, episode_balanced: bool = False) -> lgb.Booster:
     y = train["label"].to_numpy()
+    weights = episode_weights(train) if episode_balanced else np.ones(len(train))
+    negative = weights[y == 0].sum()
+    positive = weights[y == 1].sum()
     clf = lgb.LGBMClassifier(
         n_estimators=150, learning_rate=0.05, num_leaves=8, min_child_samples=5,
-        scale_pos_weight=(y == 0).sum() / max((y == 1).sum(), 1),  # class weight: pumps are rare
+        scale_pos_weight=negative / positive if positive else 1.0,  # class weight: pumps are rare
         monotone_constraints=[-1 if f in CATALYST else 0 for f in FEATURES],
         random_state=SEED, deterministic=True, force_row_wise=True, n_jobs=1, verbose=-1,
     )
-    clf.fit(train[FEATURES], y)
+    clf.fit(train[FEATURES], y, sample_weight=weights if episode_balanced else None)
     return clf.booster_
 
 
-def cv_pr_auc(train: pd.DataFrame, k: int = 3) -> list[float]:
+def cv_pr_auc(train: pd.DataFrame, k: int = 3, *, episode_balanced: bool = False) -> list[float]:
     """PR-AUC on each expanding-window fold; shows how the model decays going forward in time."""
     out = []
     for tr, va in time_folds(train, k):
         if tr["label"].nunique() < 2 or va["label"].nunique() < 2:
             continue
-        out.append(float(average_precision_score(va["label"], _fit(tr).predict(va[FEATURES]))))
+        prediction = _fit(tr, episode_balanced=episode_balanced).predict(va[FEATURES])
+        out.append(float(average_precision_score(va["label"], prediction)))
     return out
 
 
@@ -53,15 +63,17 @@ def score(booster, iso, X: pd.DataFrame) -> np.ndarray:
     return 100 * iso.predict(booster.predict(X[FEATURES]))
 
 
-def train(df: pd.DataFrame, out_dir: Path) -> dict:
+def train(df: pd.DataFrame, out_dir: Path, *, episode_balanced: bool = False) -> dict:
     """Fit on the train split, calibrate and pick the flag level on the calibration split, write artifacts."""
     n_pump = df.loc[df["label"] == 1, "episode_id"].nunique()
     if n_pump < MIN_PUMP_EPISODES:
         raise SystemExit(f"refusing to train: {n_pump} pump episodes, minimum is {MIN_PUMP_EPISODES}")
     tr, cal, _ = three_way(df)
-    booster = _fit(tr)
-    iso = IsotonicRegression(y_min=0, y_max=1, out_of_bounds="clip").fit(booster.predict(cal[FEATURES]), cal["label"])
-    level = flag_level(100 * iso.predict(booster.predict(cal[FEATURES])), cal["label"])
+    booster = _fit(tr, episode_balanced=episode_balanced)
+    # Calibration and threshold selection still observe the natural window distribution.
+    cal_scores = booster.predict(cal[FEATURES])
+    iso = IsotonicRegression(y_min=0, y_max=1, out_of_bounds="clip").fit(cal_scores, cal["label"])
+    level = flag_level(100 * iso.predict(cal_scores), cal["label"])
     out_dir.mkdir(parents=True, exist_ok=True)
     booster.save_model(str(out_dir / "model.txt"))
     info = {
@@ -69,7 +81,8 @@ def train(df: pd.DataFrame, out_dir: Path) -> dict:
         "calibration": {"x": iso.X_thresholds_.tolist(), "y": iso.y_thresholds_.tolist()},
         "calibrated_on": {"date": datetime.date.today().isoformat(), "windows": len(cal),
                           "pump_episodes": int(cal.loc[cal["label"] == 1, "episode_id"].nunique())},
-        "cv_pr_auc": cv_pr_auc(tr),
+        "episode_balanced": episode_balanced,
+        "cv_pr_auc": cv_pr_auc(tr, episode_balanced=episode_balanced),
     }
     (out_dir / "model.json").write_text(json.dumps(info, indent=2))
     export_onnx(booster, iso, cal, out_dir)

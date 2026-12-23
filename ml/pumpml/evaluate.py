@@ -23,13 +23,21 @@ def metrics(df: pd.DataFrame, s: np.ndarray, level: float) -> dict:
     normal = d[~d["day"].isin(pump_days)]
     flagged_normal = normal[normal["score"] >= level]
     leads = []
+    detected = 0
     for _, ep in pumps.groupby("episode_id"):
         hit = ep[ep["score"] >= level]
         if len(hit):
+            detected += 1
             leads.append((hit["window_end"].min() - ep["peak_time"].iloc[0]) / pd.Timedelta(minutes=1))
+    pump_episodes = pumps["episode_id"].nunique()
+    negatives = d.loc[~d["episode_id"].isin(pumps["episode_id"])]
+    negative_episodes = negatives["episode_id"].nunique()
+    false_alarm_episodes = negatives.loc[negatives["score"] >= level, "episode_id"].nunique()
     return {
         "pr_auc": float(average_precision_score(d["label"], s)) if d["label"].any() else float("nan"),
         "precision_top_flags_per_day": float(top["label"].mean()),
+        "pump_episode_recall": detected / pump_episodes if pump_episodes else float("nan"),
+        "negative_episode_flag_rate": false_alarm_episodes / negative_episodes if negative_episodes else float("nan"),
         "false_flags_per_normal_day": float(len(flagged_normal) / max(normal["day"].nunique(), 1)),
         # negative = flag came before the peak
         "median_lead_minutes": float(-np.median(leads)) if leads else float("nan"),
@@ -89,8 +97,12 @@ def evaluate(df: pd.DataFrame, model_dir: Path, data_note: str, current_dir: Pat
     if current_dir and (current_dir / "model.json").exists():
         # score the current model on THIS test split; its old report.json came from a different period
         try:
-            cb, ci, _ = M.load(current_dir)
-            current_pr = float(average_precision_score(test["label"], M.score(cb, ci, test)))
+            cb, ci, current_info = M.load(current_dir)
+            current_level = current_info["flag_level"]
+            report["flag_levels"]["current"] = current_level
+            report["current"] = with_ci(test, M.score(cb, ci, test),
+                                        current_level if current_level is not None else float("inf"), n_boot)
+            current_pr = report["current"]["pr_auc"]["value"]
         except Exception as e:  # missing/corrupt files or a feature mismatch: treat as no current model
             log.warning("cannot score current model in %s, skipping the beats-current check: %s", current_dir, e)
     report["catalyst_violations"] = violations

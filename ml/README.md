@@ -55,6 +55,13 @@ Alpaca serves US-listed stocks only, so most SEC pump cases (OTC tickers, many f
 bars; `coverage.json` lists them. Bars carry no posts, so `bars-bench` measures the market half of the detector.
 
 `--synthetic` data is made up: it proves the code runs, not that a model works. Outputs go to `models/` (gitignored).
+For episodes with uneven window counts, train an experimental candidate with
+`--episode-balanced`. This gives each episode equal total influence during
+training. Calibration still uses the natural distribution of windows. Train
+both versions on the same labeled input and evaluate the candidate with
+`--current` pointing to the default model. Compare pump episode recall and
+the share of negative episodes flagged alongside PR-AUC before promoting it.
+
 The model card is written only when the promotion gate passes, and `report.json` is written last. The gate fails when no
 flag level reaches the target precision, and it scores the current model (`model.json` in the current directory) on the
 same test split as the candidate instead of trusting its old report.

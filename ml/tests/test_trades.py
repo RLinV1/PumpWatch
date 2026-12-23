@@ -92,6 +92,15 @@ def _minutes(ticker, day, closes, vols, bursts, start="14:30"):
                          "close": closes, "volume": vols, "trades": 10, "bursts": bursts})
 
 
+def test_volume_baseline_uses_completed_active_hours_within_seven_days():
+    old = _minutes("ABC", "2024-01-01", [10.0], [1200], [0], start="14:30")
+    recent = _minutes("ABC", "2024-01-05", [10.0], [2400], [0], start="14:30")
+    latest = _minutes("ABC", "2024-01-08", [10.0], [2400], [0], start="14:30")
+    ratios = T.windows(pd.concat([old, recent, latest]))["volumeRatio"]
+    # A quiet weekend adds no hours. The January 1 bucket is outside the January 8 window's seven-day lookback.
+    np.testing.assert_allclose(ratios, [1.0, 24.0, 12.0])
+
+
 def test_burst_ratio_follows_long_view():
     n = 90
     m = _minutes("ABC", "2024-01-05", [10.0] * n, [1000] * n, [1] * n)
