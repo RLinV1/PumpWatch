@@ -1,5 +1,6 @@
+import { SYMBOL as tickerPattern } from "./tickers.mjs";
+
 const ORIGIN = "https://data.alpaca.markets";
-const tickerPattern = /^[A-Z]{1,5}$/;
 const marketDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" });
 const positive = (value) => Number.isFinite(value) && value > 0;
 const unavailable = () => new Error("Quotes unavailable");
@@ -33,7 +34,7 @@ function quoteFor(ticker, snapshot) {
 }
 
 // Same shape as createMarketMoversLoader: one shared, cached, deadline-bound read per distinct symbol set.
-export function createQuotesLoader({ fetchImpl = fetch, keyId, secretKey, feed = "iex", now = Date.now } = {}) {
+export function createQuotesLoader({ fetchImpl = fetch, keyId, secretKey, feed = "iex", now = Date.now, budget = () => true, maxInFlight = 16 } = {}) {
   const cache = new Map();
   const inFlight = new Map();
   const failedUntil = new Map();
@@ -69,6 +70,7 @@ export function createQuotesLoader({ fetchImpl = fetch, keyId, secretKey, feed =
     if (hit && now() - hit.at < 15000) return Promise.resolve(hit.data);
     if (inFlight.has(key)) return inFlight.get(key);
     if (now() < (failedUntil.get(key) ?? 0)) return Promise.reject(unavailable());
+    if (inFlight.size >= maxInFlight || !budget()) return Promise.reject(unavailable());
     const pending = read(symbols).then((data) => {
       if (cache.size >= 50) cache.delete(cache.keys().next().value);
       cache.set(key, { at: now(), data });

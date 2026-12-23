@@ -35,16 +35,27 @@ test("inference errors preserve the headlines and report unavailable sentiment",
 });
 
 
-test("a transient failure retries the same snapshot and then caches success", async () => {
-  let loads = 0;
-  const load = createNewsSentimentLoader({ loadNews: async () => news, enabled: true, loadClassifier: async () => {
+test("a transient failure retries the same snapshot after the backoff and then caches success", async () => {
+  let loads = 0, clock = 0;
+  const load = createNewsSentimentLoader({ loadNews: async () => news, enabled: true, now: () => clock, retryMs: 1000, loadClassifier: async () => {
     loads++;
     return async () => { if (loads === 1) throw new Error("transient failure"); return [{ label: "positive" }]; };
   } });
   assert.equal((await load("GME")).sentimentStatus, "error");
+  assert.equal((await load("GME")).sentimentStatus, "error"); // inside the backoff: no new load
+  assert.equal(loads, 1);
+  clock = 1000;
   const [a, b] = await Promise.all([load("GME"), load("GME")]);
   assert.equal(a.sentimentStatus, "ready");
   assert.equal(b.items[0].sentiment, "positive");
   await load("GME");
   assert.equal(loads, 2);
+});
+
+test("a headline that never finishes times out instead of holding the queue", async () => {
+  let loads = 0;
+  const load = createNewsSentimentLoader({ loadNews: async () => news, enabled: true, inferenceTimeoutMs: 20, retryMs: 0,
+    loadClassifier: async () => { loads++; return loads === 1 ? () => new Promise(() => {}) : async () => [{ label: "positive" }]; } });
+  assert.equal((await load("GME")).sentimentStatus, "error");
+  assert.equal((await load("GME")).sentimentStatus, "ready");
 });
