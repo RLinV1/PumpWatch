@@ -58,6 +58,8 @@ class JdbcAlertStoreDbTest {
         assertThat(store.pendingFlags("webhook-2", T.minusSeconds(60), 10)).hasSize(1); // other channel still owed
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM alert_outbox", Integer.class)).isEqualTo(1);
         assertThat(store.lastAlerted("webhook-1")).containsKey("GME");
+        assertThat(store.lastAlerted("webhook-1", T.minusSeconds(60))).containsKey("GME");
+        assertThat(store.lastAlerted("webhook-1", T.plusSeconds(60))).doesNotContainKey("GME"); // too old to matter
     }
 
     @Test

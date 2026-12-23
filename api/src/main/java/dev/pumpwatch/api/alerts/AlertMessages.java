@@ -32,9 +32,16 @@ final class AlertMessages {
                 e.tradeCount(), catalyst, link(linkBase, f.ticker()), e.modelVersion(), Views.NOTICE);
     }
 
+    /** Tickers named in one digest; the rest are counted. Keeps a big burst under Discord's 2,000 characters. */
+    static final int DIGEST_LIST = 40;
+
     static String digest(List<FlagView> flags, String linkBase) {
-        String list = flags.stream().map(f -> String.format(Locale.ROOT, "%s %.0f", f.ticker(), f.evidence().score()))
+        String list = flags.stream()
+                .sorted(java.util.Comparator.comparingDouble((FlagView f) -> f.evidence().score()).reversed())
+                .limit(DIGEST_LIST)
+                .map(f -> String.format(Locale.ROOT, "%s %.0f", f.ticker(), f.evidence().score()))
                 .collect(Collectors.joining(", "));
+        if (flags.size() > DIGEST_LIST) list += String.format(Locale.ROOT, " and %d more", flags.size() - DIGEST_LIST);
         String models = flags.stream().map(f -> f.evidence().modelVersion()).distinct().sorted()
                 .collect(Collectors.joining(", "));
         return String.format(Locale.ROOT, "Pumpwatch digest: %d more flags: %s.%nDetails: %s/api/v1/flags%nModel: %s. %s",

@@ -243,4 +243,62 @@ class AlertServiceTest {
             logger.detachAppender(appender);
         }
     }
+
+    @Test
+    void aBigDigestNamesTheTopTickersAndCountsTheRest() {
+        var flags = new ArrayList<FlagView>();
+        for (int i = 0; i < 150; i++) flags.add(flag(i, "T" + i, T, 60 + (i % 40)));
+        flags.add(flag(999, "TOPX", T, 99));
+        String msg = AlertMessages.digest(flags, "http://localhost:3000/");
+        assertThat(msg).hasSizeLessThan(2000).contains("151 more flags").contains("TOPX 99")
+                .contains("and " + (151 - AlertMessages.DIGEST_LIST) + " more");
+    }
+
+    @Test
+    void aWebhookThatIsGoneIsNotRetried() {
+        var store = new FakeStore();
+        store.flags.add(flag(1, "GME", T, 72));
+        int[] calls = {0};
+        WebhookSender sender = (url, msg) -> { calls[0]++; return 404; };
+        var clock = new MutableClock();
+        var svc = new AlertService(store, sender, props(5), clock);
+        svc.tick();
+        clock.now = T.plusSeconds(3600);
+        svc.tick();
+        assertThat(calls[0]).isEqualTo(1);
+        assertThat(store.failed).hasSize(1);
+    }
+
+    @Test
+    void aRateLimitIsStillRetried() {
+        var store = new FakeStore();
+        store.flags.add(flag(1, "GME", T, 72));
+        int[] calls = {0};
+        WebhookSender sender = (url, msg) -> ++calls[0] == 1 ? 429 : 200;
+        var clock = new MutableClock();
+        var svc = new AlertService(store, sender, props(5), clock);
+        svc.tick();
+        clock.now = T.plusSeconds(6);
+        svc.tick();
+        assertThat(store.sent).hasSize(1);
+    }
+
+    @Test
+    void anUnreachableWebhookDefersItsOtherMessagesWithoutHoldingOtherChannels() {
+        var store = new FakeStore();
+        store.flags.add(flag(1, "GME", T, 80));
+        store.flags.add(flag(2, "AMC", T, 81));
+        var posts = new ArrayList<String>();
+        WebhookSender sender = (url, msg) -> {
+            posts.add(url);
+            if (url.equals(SECRET)) throw new java.net.http.HttpConnectTimeoutException("timed out");
+            return 200;
+        };
+        var svc = new AlertService(store, sender, props(5, List.of(SECRET, SECRET2), List.of()), new MutableClock());
+        svc.tick();
+        assertThat(posts.stream().filter(SECRET::equals).count()).isEqualTo(1); // the second waits for the next run
+        assertThat(posts.stream().filter(SECRET2::equals).count()).isEqualTo(2);
+        assertThat(store.attempts.values()).containsOnly(0, 1);
+        assertThat(store.attempts.values().stream().filter(a -> a == 1).count()).isEqualTo(1);
+    }
 }

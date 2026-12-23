@@ -36,13 +36,18 @@ class JdbcAlertStore implements AlertStore {
 
     @Override
     public Map<String, Instant> lastAlerted(String channel) {
+        return lastAlerted(channel, Instant.EPOCH);
+    }
+
+    @Override
+    public Map<String, Instant> lastAlerted(String channel, Instant since) {
         var out = new HashMap<String, Instant>();
         jdbc.query("""
                 SELECT ticker, MAX(raised_at) AS at FROM alert_flags
-                WHERE channel = ? AND outcome <> 'suppressed' GROUP BY ticker""",
+                WHERE channel = ? AND outcome <> 'suppressed' AND raised_at >= ? GROUP BY ticker""",
                 rs -> {
                     out.put(rs.getString("ticker"), rs.getTimestamp("at").toInstant());
-                }, channel);
+                }, channel, Timestamp.from(since));
         return out;
     }
 
