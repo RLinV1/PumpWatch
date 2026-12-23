@@ -276,3 +276,16 @@ test("one failed post is skipped, later posts still count, and success resets th
   assert.equal(calls, 10);
   service.stop();
 });
+
+test("an error state recovers on its own once the model answers again", async (t) => {
+  let calls = 0;
+  const { service } = make({ recoveryDelayMs: 10, classify: async () => { calls++; if (calls <= 5) throw new Error("cold model"); return "positive"; } });
+  t.after(service.stop);
+  await service.start();
+  for (let i = 0; i < 5; i++) service.ingest(event(`e${i}`));
+  await settle(() => service.snapshot("GME").modelStatus === "error");
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  await settle(() => service.snapshot("GME").modelStatus === "ready");
+  assert.equal(service.ingest(event("after")), true);
+  await settle(() => service.snapshot("GME").positive === 1);
+});

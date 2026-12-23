@@ -37,3 +37,16 @@ export function createRateLimiter({ perClient, all, windowMs = 60_000, now = Dat
   limiter.size = () => hits.size;
   return limiter;
 }
+
+// A fixed one-minute allowance shared by several callers, such as the Alpaca loaders on this host, so cache misses
+// from many clients cannot spend the key's whole per-minute quota.
+export function createBudget({ perMinute, now = Date.now }) {
+  let started = now(), used = 0;
+  return () => {
+    const t = now();
+    if (t < started || t - started >= 60_000) { started = t; used = 0; }
+    if (used >= perMinute) return false;
+    used++;
+    return true;
+  };
+}

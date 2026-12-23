@@ -208,9 +208,9 @@ function validPublicData(path: string, data: unknown): boolean {
   if (endpoint === "/api/v1/market-movers") return validMovers(data as MarketMovers);
   if (endpoint === "/api/v1/quotes") return validQuotes(data as Quotes);
   if (endpoint === "/api/v1/news") return validNews(data as StockNews, null);
-  const barsTicker = /^\/api\/v1\/tickers\/([A-Z]{1,5})\/bars$/.exec(endpoint)?.[1];
+  const barsTicker = /^\/api\/v1\/tickers\/([A-Z]{1,5}(?:\.[A-Z]{1,2})?)\/bars$/.exec(endpoint)?.[1];
   if (barsTicker) return validPriceBars(data as PriceBars, barsTicker);
-  const context = /^\/api\/v1\/tickers\/([A-Z]{1,5})\/(news|sentiment)$/.exec(endpoint);
+  const context = /^\/api\/v1\/tickers\/([A-Z]{1,5}(?:\.[A-Z]{1,2})?)\/(news|sentiment)$/.exec(endpoint);
   if (context) {
     if (context[2] === "news") return validNews(data as StockNews, context[1]);
     const sentiment = data as Sentiment;

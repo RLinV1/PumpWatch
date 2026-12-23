@@ -61,6 +61,10 @@ test("mock API rejects writes, invalid ranges, unknown symbols and replay mixing
     ["/flags?limit=0", {}, 400],
     ["/tickers/ZZZZZ/timeline", {}, 404],
     ["/tickers/GME/timeline?from=bad", {}, 400],
+    // the earliest valid Date: its default start is out of range, which used to throw and stop the server
+    ["/tickers/GME/timeline?to=-271821-04-20T00:00:00.000Z", {}, 400],
+    ["/tickers/GME/bars?to=-271821-04-20T00:00:00.000Z", {}, 400],
+    ["/tickers/GME/timeline?to=9999-01-01T00:00:00Z", {}, 400],
     ["/watchlist?runId=live", {}, 400],
   ]) assert.equal((await fetch(`${base}/api/v1${path}`, options)).status, status);
 });
@@ -127,4 +131,11 @@ test("mock flags carry labelled mock rules that add up to the flag score", async
   assert.ok(amc.rules.some((r) => r.name === "8-K filing" && r.points === -20));
   const watchlist = (await (await fetch(`${base}/api/v1/watchlist`)).json()).data;
   assert.deepEqual(watchlist.map((s) => s.score), [74, 66, 32]);
+});
+
+test("mock context routes accept a dotted ticker such as BRK.B", async () => {
+  const bars = await fetch(`${base}/api/v1/tickers/BRK.B/bars`);
+  assert.equal(bars.status, 200);
+  assert.equal((await bars.json()).data.ticker, "BRK.B");
+  assert.equal((await fetch(`${base}/api/v1/tickers/BRK.BBB/bars`)).status, 404);
 });

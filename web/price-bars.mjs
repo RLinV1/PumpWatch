@@ -1,17 +1,26 @@
+import { SYMBOL as tickerPattern } from "./tickers.mjs";
+
 const ORIGIN = "https://data.alpaca.markets";
-const tickerPattern = /^[A-Z]{1,5}$/;
 const unavailable = () => new Error("Price bars unavailable");
 const invalid = () => new Error("Invalid bars request");
 const BUCKET_MS = 300000;
 
 export const MAX_BARS_WINDOW_MS = 21600000;
+const DAY_MS = 86400000;
+
+// Same bounds as the Java API: from 1970 to tomorrow. A year like -271821 still parses, but turning it back
+// into an ISO string throws, and in mock mode that would happen inside the request handler.
+export function inTimeBounds(from, to, now) {
+  return from >= 0 && to <= now + DAY_MS;
+}
 
 export function parseBarsWindow(params, now) {
   const rawTo = params.get("to");
   const rawFrom = params.get("from");
   const to = rawTo === null ? now : Date.parse(rawTo);
   const from = rawFrom === null ? to - MAX_BARS_WINDOW_MS : Date.parse(rawFrom);
-  if (!Number.isFinite(from) || !Number.isFinite(to) || from >= to || to - from > MAX_BARS_WINDOW_MS) return null;
+  if (!Number.isFinite(from) || !Number.isFinite(to) || from >= to || to - from > MAX_BARS_WINDOW_MS
+    || !inTimeBounds(from, to, now)) return null;
   return { from, to };
 }
 
@@ -25,7 +34,7 @@ function toBars(list, from, to) {
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
 
-export function createBarsLoader({ fetchImpl = fetch, keyId, secretKey, feed = "iex", now = Date.now } = {}) {
+export function createBarsLoader({ fetchImpl = fetch, keyId, secretKey, feed = "iex", now = Date.now, budget = () => true, maxInFlight = 16 } = {}) {
   const cache = new Map();
   const inFlight = new Map();
   const failedUntil = new Map();
@@ -65,6 +74,7 @@ export function createBarsLoader({ fetchImpl = fetch, keyId, secretKey, feed = "
     if (hit && now() - hit.at < 60000) return Promise.resolve(hit.data);
     if (inFlight.has(key)) return inFlight.get(key);
     if (now() < (failedUntil.get(key) ?? 0)) return Promise.reject(unavailable());
+    if (inFlight.size >= maxInFlight || !budget()) return Promise.reject(unavailable());
     const pending = read(ticker, from, to).then((data) => {
       if (cache.size >= 50) cache.delete(cache.keys().next().value);
       cache.set(key, { at: now(), data });

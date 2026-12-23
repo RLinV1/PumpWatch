@@ -1,15 +1,25 @@
 import { NEWS_MODEL, loadTextClassifier, sentimentLabel } from "./text-models.mjs";
 import { MODEL_CACHE_DIR } from "./bluesky-sentiment.mjs";
 
-export function createNewsSentimentLoader({ loadNews, enabled = false, loadClassifier = () => loadTextClassifier(NEWS_MODEL, MODEL_CACHE_DIR) }) {
+// After a failure the model is reloaded no sooner than retryMs later, so every visitor does not start a new load,
+// and one headline that never finishes cannot hold the four pending slots until restart.
+export function createNewsSentimentLoader({ loadNews, enabled = false, loadClassifier = () => loadTextClassifier(NEWS_MODEL, MODEL_CACHE_DIR),
+  now = Date.now, retryMs = 60000, inferenceTimeoutMs = 10000 }) {
   const cache = new Map(), pending = new Map();
-  let classifier, inference = Promise.resolve();
+  let classifier, inference = Promise.resolve(), failedUntil = 0;
+  const withTimeout = (work) => {
+    let timer;
+    return Promise.race([work, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("News sentiment timed out")), inferenceTimeoutMs);
+    })]).finally(() => clearTimeout(timer));
+  };
   return async function load(ticker = null) {
     const data = await loadNews(ticker);
     if (!enabled) return data;
     const key = `${ticker ?? "market"}:${data.asOf}`;
     if (cache.has(key)) return cache.get(key);
     if (pending.has(key)) return pending.get(key);
+    if (now() < failedUntil) return { ...data, sentimentModel: NEWS_MODEL.name, sentimentStatus: "error" };
     if (pending.size >= 4) return { ...data, sentimentModel: NEWS_MODEL.name, sentimentStatus: "busy" };
     const work = (async () => {
       try {
@@ -17,7 +27,7 @@ export function createNewsSentimentLoader({ loadNews, enabled = false, loadClass
         const classify = await classifier;
         const items = [];
         for (const item of data.items) {
-          const next = inference.then(() => classify(item.title));
+          const next = inference.then(() => withTimeout(Promise.resolve().then(() => classify(item.title))));
           inference = next.catch(() => {});
           const result = [].concat(await next)[0];
           items.push({ ...item, sentiment: sentimentLabel(result?.label) });
@@ -25,6 +35,7 @@ export function createNewsSentimentLoader({ loadNews, enabled = false, loadClass
         return { ...data, items, sentimentModel: NEWS_MODEL.name, sentimentStatus: "ready" };
       } catch {
         classifier = undefined;
+        failedUntil = now() + retryMs;
         return { ...data, sentimentModel: NEWS_MODEL.name, sentimentStatus: "error" };
       }
     })().then((result) => {
