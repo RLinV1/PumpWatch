@@ -48,6 +48,10 @@ a month cannot fire in a two-day replay either.
 Fresh seeds 2 to 4, 10 episodes per scenario each, so 30 per row. Counts are episodes where the signal fired at least
 once on day 1.
 
+These counts were measured before a Dec 23, 2026 fix: the hour's dollar volume summed every overlapping 5 minute
+window (they hop every 15 seconds), so it counted each dollar about 20 times. The `unusual-volume` column may be
+lower once the replay is run again; the other columns are unaffected.
+
 | Scenario | n | hype | unusual-volume | block-trade | run-up-day |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Fast pump | 30 | 0 | 30 | 27 | 30 |

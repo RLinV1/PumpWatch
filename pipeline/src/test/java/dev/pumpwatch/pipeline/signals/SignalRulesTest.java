@@ -192,4 +192,31 @@ class SignalRulesTest {
         Map<String, Double> none = new HashMap<>();
         assertThat(SignalRules.onFeatures(C, s, features(T, none)).signals()).isEmpty();
     }
+
+    @Test
+    void hoppingWindowsCountEachDollarOnce() {
+        // 5 minute windows every 15 seconds, as FeatureStage emits them: $25K per window is $300K in the hour
+        var s = SignalRules.State.EMPTY;
+        List<Signal> out = new java.util.ArrayList<>();
+        for (int k = 0; k < 240; k++) {
+            var step = SignalRules.onFeatures(C, s, features(T.plusSeconds(15L * k),
+                    Map.of("volumeRatio60", 6.5, "dollarVolume", 25_000.0, "return60", 0.03)));
+            s = step.state();
+            out.addAll(step.signals());
+        }
+        var last = SignalRules.onFeatures(C, new SignalRules.State(s.days(), s.hour(), Map.of()), features(T.plusSeconds(15L * 240),
+                Map.of("volumeRatio60", 6.5, "dollarVolume", 25_000.0, "return60", 0.03)));
+        assertThat(last.signals()).hasSize(1);
+        assertThat(last.signals().get(0).measures().get("dollarVolume60")).isEqualTo(300_000.0);
+
+        var small = SignalRules.State.EMPTY; // $5K windows: $60K in the hour, under the $100K floor
+        List<Signal> none = new java.util.ArrayList<>();
+        for (int k = 0; k <= 240; k++) {
+            var step = SignalRules.onFeatures(C, small, features(T.plusSeconds(15L * k),
+                    Map.of("volumeRatio60", 6.5, "dollarVolume", 5_000.0, "return60", 0.03)));
+            small = step.state();
+            none.addAll(step.signals());
+        }
+        assertThat(none).as("$60K an hour must not pass a $100K floor").isEmpty();
+    }
 }

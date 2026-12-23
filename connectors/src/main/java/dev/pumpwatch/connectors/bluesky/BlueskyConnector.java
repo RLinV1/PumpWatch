@@ -217,8 +217,13 @@ public class BlueskyConnector implements Connector {
         if (postId != null && seen.isSeen(SOURCE, postId)) return;
         var tickers = TickerLinker.link(text, symbols, watchlist);
         if (tickers.isEmpty()) return; // nothing derived to keep
-        var created = parseTime(record.path("createdAt").asText(null));
-        var post = new PostRecord(SchemaVersions.POST, created, clock.instant(), SOURCE, postId,
+        var now = clock.instant();
+        // createdAt is whatever the posting app claims. A post dated in the future (a fast phone clock, or on purpose)
+        // would push the feature stage's stream time ahead and close every ticker's open windows early, so a later
+        // time is taken as now. An unreadable createdAt stays null and is dead-lettered.
+        var claimed = parseTime(record.path("createdAt").asText(null));
+        var created = claimed != null && claimed.isAfter(now) ? now : claimed;
+        var post = new PostRecord(SchemaVersions.POST, created, now, SOURCE, postId,
                 did == null ? null : Keys.authorKey(did), accountCreatedAt(did), List.copyOf(tickers), SimHash.of(text),
                 props.retainText() ? text : null, promo == null ? null : promo.score(text));
         if (publish(Keys.postKey(SOURCE, postId), post) && postId != null) seen.markNew(SOURCE, postId);

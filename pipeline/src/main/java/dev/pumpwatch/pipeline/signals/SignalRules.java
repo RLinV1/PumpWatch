@@ -27,6 +27,7 @@ public final class SignalRules {
     /** Past days needed before a normal day's dollar volume is trusted. */
     static final int MIN_HISTORY_DAYS = 5;
     static final long HOUR_SECONDS = 3600;
+    static final long WINDOW_SECONDS = 300;
 
     private SignalRules() {}
 
@@ -60,7 +61,11 @@ public final class SignalRules {
         List<Win> hour = new ArrayList<>();
         for (Win w : s.hour()) if (w.endSecond() > end - HOUR_SECONDS && w.endSecond() < end) hour.add(w);
         hour.add(new Win(end, val(v, "dollarVolume", 0)));
-        double hourDollars = hour.stream().mapToDouble(Win::dollars).sum();
+        // Feature windows are 5 minutes long but hop every 15 seconds, so each trade sits in 20 of them. Only the
+        // windows a whole number of 5 minutes before this one tile the hour without overlap; summing all of them
+        // counted every dollar about 20 times.
+        double hourDollars = hour.stream().filter(w -> (end - w.endSecond()) % WINDOW_SECONDS == 0)
+                .mapToDouble(Win::dollars).sum();
         State next = new State(s.days(), hour, s.fired());
         List<Signal> out = new ArrayList<>();
         Instant at = f.windowEnd();
