@@ -13,6 +13,11 @@ interface AlertStore {
 
     Map<String, Instant> lastAlerted(String channel);
 
+    /** As {@link #lastAlerted(String)}, reading only alerts at or after since: older ones cannot affect a cooldown. */
+    default Map<String, Instant> lastAlerted(String channel, Instant since) {
+        return lastAlerted(channel);
+    }
+
     int singlesSince(String channel, Instant since);
 
     /** Records the flag and queues one message, atomically. False if the flag was already decided on this channel. */

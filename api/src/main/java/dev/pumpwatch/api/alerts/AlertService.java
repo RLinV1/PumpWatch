@@ -62,7 +62,7 @@ public class AlertService {
             String ch = AlertProperties.channel(i);
             List<FlagView> pending = store.pendingFlags(ch, now.minus(props.maxFlagAge()), BATCH);
             if (pending.isEmpty()) continue;
-            var plan = AlertPlanner.plan(pending, props.filter(i), store.lastAlerted(ch),
+            var plan = AlertPlanner.plan(pending, props.filter(i), store.lastAlerted(ch, now.minus(props.maxFlagAge()).minus(props.cooldown())),
                     store.singlesSince(ch, now.minusSeconds(60)), props.cooldown(), props.maxPerMinute());
             plan.singles().forEach(f -> store.enqueueSingle(ch, f, AlertMessages.single(f, props.linkBase()), now));
             if (!plan.digest().isEmpty())
@@ -73,27 +73,36 @@ public class AlertService {
 
     void deliver() {
         Instant now = clock.instant();
+        var unreachable = new java.util.HashSet<String>();
         for (var d : store.due(now, 50)) {
+            // After a transport error (connect or read timeout) the channel's other messages wait for the next run
+            // with no attempt counted, so one dead host does not hold every channel for minutes.
+            if (unreachable.contains(d.channel())) continue;
             String url = urlOf(d.channel());
             if (url == null) {
                 store.markFailed(d.id(), "channel no longer configured", null);
                 continue;
             }
             String error;
+            boolean permanent = false;
             try {
                 int status = sender.post(url, d.payload());
                 error = status / 100 == 2 ? null : "HTTP " + status;
+                // a 4xx other than a timeout or rate limit (a deleted or malformed webhook) will not pass on a retry
+                permanent = status / 100 == 4 && status != 408 && status != 429;
             } catch (InterruptedException e) { // shutting down: leave this and the rest due for the next run
                 Thread.currentThread().interrupt();
                 return;
             } catch (Exception e) {
                 error = e.getClass().getSimpleName(); // messages of URI/IO errors can contain the URL
+                if (e instanceof java.io.IOException) unreachable.add(d.channel());
             }
             if (error == null) {
                 store.markSent(d.id(), clock.instant());
             } else {
-                boolean last = d.attempts() + 1 >= props.maxAttempts();
-                store.markFailed(d.id(), error, last ? null : now.plus(backoff(d.attempts())));
+                boolean last = permanent || d.attempts() + 1 >= props.maxAttempts();
+                // from the time of this attempt: earlier sends in this run may have taken a while
+                store.markFailed(d.id(), error, last ? null : clock.instant().plus(backoff(d.attempts())));
                 log.warn("alert {} on {} failed ({}), attempt {}", d.id(), d.channel(), error, d.attempts() + 1);
             }
         }
