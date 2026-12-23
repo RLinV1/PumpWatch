@@ -93,7 +93,23 @@ def main(argv=None):
     cb.add_argument("--chunk", default="25S", choices=["5S", "15S", "25S"])
     cb.add_argument("--seeds", type=int, default=3, help="seeds for the learned models")
     cb.add_argument("--out", default="data/crypto-bench.json")
+    sh = sub.add_parser("shadow-eval", help="compare saved pump scores without publishing alerts")
+    sh.add_argument("--calibration", type=Path, required=True, help="earlier labeled windows CSV")
+    sh.add_argument("--data", type=Path, required=True, help="held-out windows CSV")
+    sh.add_argument("--candidate", type=Path, required=True, help="trained pump model directory")
+    sh.add_argument("--false-alerts", type=float, default=0.25, help="calibration budget per negative ticker-day")
+    sh.add_argument("--out", type=Path, default=Path("data/shadow"), help="local report and score export folder")
     a = p.parse_args(argv)
+
+    if a.cmd == "shadow-eval":
+        from . import shadow
+
+        try:
+            result = shadow.run(a.calibration, a.data, a.candidate, a.out, a.false_alerts)
+        except ValueError as error:
+            p.error(str(error))
+        print(json.dumps({arm: item["evaluation"] for arm, item in result["arms"].items()}, indent=2))
+        return
 
     if a.cmd in ("crypto-fetch", "crypto-bench"):
         from . import crypto_bench as C

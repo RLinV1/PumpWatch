@@ -62,6 +62,21 @@ both versions on the same labeled input and evaluate the candidate with
 `--current` pointing to the default model. Compare pump episode recall and
 the share of negative episodes flagged alongside PR-AUC before promoting it.
 
+For a read-only shadow comparison, run:
+
+```sh
+python -m pumpml shadow-eval --calibration data/calibration.csv --data data/holdout.csv \
+  --candidate models/episode-balanced --false-alerts 0.25 --out data/shadow
+```
+
+Use earlier labeled calibration windows and later, disjoint held-out episodes.
+The runner applies the flagger's cooldown to the rules and candidate. It
+selects both thresholds against the same calibration budget and saves paired
+scores and flags locally. Include both sets of longer views for the full rule
+baseline. Supply optional `liquidity`, `session` and `feed_coverage` columns
+from the data export. Missing classifications are reported as unknown, and
+small slices show their sample sizes.
+
 The model card is written only when the promotion gate passes, and `report.json` is written last. The gate fails when no
 flag level reaches the target precision, and it scores the current model (`model.json` in the current directory) on the
 same test split as the candidate instead of trusting its old report.
