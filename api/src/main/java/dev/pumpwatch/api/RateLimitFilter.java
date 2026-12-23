@@ -18,7 +18,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class RateLimitFilter extends OncePerRequestFilter {
-    private static final int MAX_CLIENTS = 10_000;
+    static final int MAX_CLIENTS = 10_000;
     private static final String TOO_MANY = "{\"notice\":\"" + Views.NOTICE + "\",\"error\":\"rate limit exceeded\"}";
 
     private static final class Bucket {
@@ -71,10 +71,28 @@ public class RateLimitFilter extends OncePerRequestFilter {
         }
     }
 
+    /**
+     * Drops buckets that have refilled to a full burst: a new bucket starts full, so forgetting them changes nothing.
+     * Only when every client is still mid-burst (a flood of distinct addresses) is the table cleared outright.
+     */
+    private void evict(Instant now) {
+        buckets.values().removeIf(b -> {
+            synchronized (b) {
+                double elapsed = (now.toEpochMilli() - b.last.toEpochMilli()) / 1000.0;
+                return b.tokens + elapsed * perSecond >= burst;
+            }
+        });
+        if (buckets.size() > MAX_CLIENTS) buckets.clear();
+    }
+
+    int trackedClients() {
+        return buckets.size();
+    }
+
     /** 0 when a token was taken, otherwise whole seconds until one is available. */
-    private long take(String client) {
-        if (buckets.size() > MAX_CLIENTS) buckets.clear(); // shortcut: crude eviction, a reset only grants one burst
+    long take(String client) {
         Instant now = clock.instant();
+        if (buckets.size() > MAX_CLIENTS) evict(now);
         Bucket b = buckets.computeIfAbsent(client, k -> {
             var nb = new Bucket();
             nb.tokens = burst;

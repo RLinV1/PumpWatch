@@ -71,11 +71,16 @@ public class SseHub implements AutoCloseable {
                 new SynchronousQueue<>(), Thread.ofVirtual().name("sse-writer-", 0).factory());
     }
 
-    /** lastEventId null means "from now". owner is the rate-limit client key, so one client cannot fill every slot. */
+    /**
+     * lastEventId null means "from now". An id past the run's newest flag (a cursor from a reset database or another
+     * deployment) is clamped to the newest flag, or the client would wait silently until ids caught up; a negative id
+     * means "from the start". owner is the rate-limit client key, so one client cannot fill every slot.
+     */
     public SseEmitter subscribe(String runId, Long lastEventId, String owner) {
         if (full(owner)) throw new TooManyStreams();
         var emitter = new SseEmitter(30 * 60 * 1000L); // browsers reconnect with Last-Event-ID
-        long cursor = lastEventId != null ? lastEventId : repo.maxFlagId(runId);
+        long newest = repo.maxFlagId(runId);
+        long cursor = lastEventId == null ? newest : Math.max(0, Math.min(lastEventId, newest));
         var client = new Client(emitter, runId, owner, cursor, clock.instant());
         synchronized (clients) {
             if (writers.isShutdown() || full(owner)) throw new TooManyStreams();
