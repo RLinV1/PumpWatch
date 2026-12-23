@@ -15,6 +15,13 @@ for want in POSTGRES_PASSWORD=pw WATCHLIST=GME BLUESKY_ENABLED=false SEC_ENABLED
   grep -qxF -- "$want" <<<"$out" || fail "missing $want"
 done
 [ "$(DEPLOY_DATA_MODE=live bash deploy/vm-env.sh </dev/null | grep -c '^DATA_MODE=live$')" = 1 ] || fail "DEPLOY_DATA_MODE=live"
+for weak in '' 'POSTGRES_PASSWORD=' 'POSTGRES_PASSWORD=pumpwatch' 'POSTGRES_PASSWORD="pumpwatch"' 'POSTGRES_PASSWORD=short' \
+  $'POSTGRES_PASSWORD=a-long-enough-one\nPOSTGRES_PASSWORD=pumpwatch'; do
+  ! printf '%s\n' "$weak" | bash deploy/db-password-check.sh 2>/dev/null || fail "weak password accepted: $weak"
+done
+for strong in 'POSTGRES_PASSWORD=correct-horse-battery' "export POSTGRES_PASSWORD='correct-horse-battery'"; do
+  printf '%s\n' "$strong" | bash deploy/db-password-check.sh || fail "strong password refused: $strong"
+done
 export MSYS_NO_PATHCONV=1
 for mode in mock live; do
   [ "$(DATA_MODE=$mode docker compose --profile apps config --format json | node -e \
