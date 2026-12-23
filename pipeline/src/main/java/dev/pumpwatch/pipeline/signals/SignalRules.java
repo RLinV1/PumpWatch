@@ -42,8 +42,11 @@ public final class SignalRules {
         }
     }
 
-    /** A trading day. {@code bar} is true once a provider bar set it; then trades no longer change it. */
-    public record Day(String day, double close, double dollars, boolean bar) {}
+    /**
+     * A trading day. {@code bar} is true once a provider bar set it; then trades no longer change it. {@code high} is 0
+     * in state written before it was kept, which reads as unknown.
+     */
+    public record Day(String day, double close, double dollars, boolean bar, double high) {}
 
     public record Win(long endSecond, double dollars) {}
 
@@ -117,6 +120,20 @@ public final class SignalRules {
             }
         }
 
+        if (c.dumpEnabled() && notional >= c.runUpMinTradeDollars() && !prior.isEmpty() && prior.get(0).close() > 0) {
+            Day now = next.days().stream().filter(d -> d.day().equals(today)).findFirst().orElse(null);
+            double high = now == null ? 0 : now.high();
+            double ref = prior.get(0).close();
+            double rose = high / ref - 1, fell = price / high - 1;
+            if (high > 0 && rose >= c.dumpRunUp() && fell <= -c.dumpDrawdown() && allowed(c, next, Signal.DUMP, at, true)) {
+                next = fire(c, next, Signal.DUMP, at);
+                out.add(signal(t.ticker(), at, Signal.DUMP, String.format(Locale.ROOT,
+                        "Down %.0f%% from today's high of %s after rising %.0f%% from the last close (%s %s, now %s)",
+                        -100 * fell, price(high), 100 * rose, prior.get(0).day(), price(ref), price(price)),
+                        measures("fromHigh", fell, "highOverClose", rose, "high", high, "price", price, "referenceClose", ref)));
+            }
+        }
+
         if (notional >= c.blockDollars()) {
             double normalDay = normalDay(prior);
             boolean big = normalDay > 0 ? notional >= c.blockShareOfDay() * normalDay : notional >= c.blockDollarsNoHistory();
@@ -138,7 +155,7 @@ public final class SignalRules {
     public static Step onBar(State s, DailyBar b) {
         List<Day> days = new ArrayList<>();
         for (Day d : s.days()) if (!d.day().equals(b.day())) days.add(d);
-        days.add(new Day(b.day(), b.close(), b.close() * b.volume(), true));
+        days.add(new Day(b.day(), b.close(), b.close() * b.volume(), true, b.high()));
         return new Step(new State(trim(days), s.hour(), s.fired()), List.of());
     }
 
@@ -190,10 +207,10 @@ public final class SignalRules {
         for (int i = 0; i < out.size(); i++) {
             Day d = out.get(i);
             if (!d.day().equals(today)) continue;
-            if (!d.bar()) out.set(i, new Day(today, price, d.dollars() + notional, false));
+            if (!d.bar()) out.set(i, new Day(today, price, d.dollars() + notional, false, Math.max(d.high(), price)));
             return out;
         }
-        out.add(new Day(today, price, notional, false));
+        out.add(new Day(today, price, notional, false, price));
         return trim(out);
     }
 

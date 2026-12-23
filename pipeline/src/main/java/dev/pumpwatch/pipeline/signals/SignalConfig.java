@@ -20,9 +20,13 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  *   <li>Unusual options: calls traded {@code callVolumeJump} times the previous session (and {@code minCallVolume}
  *       or more), one contract traded {@code contractVolumeOverOi} times its open interest ({@code minContractVolume}
  *       or more), or calls outnumber puts {@code callPutRatio} to 1 ({@code minCallsForRatio} calls or more).</li>
+ *   <li>Dump (opt-in, {@code dumpEnabled}): today's high was {@code dumpRunUp} or more above the last close, and a trade
+ *       of {@code runUpMinTradeDollars} or more is now {@code dumpDrawdown} or more below that high. It is the second half of
+ *       a pump and dump, the moment holders are left with the loss. Off until real data shows how often normal stocks
+ *       do this.</li>
  * </ul>
- * Hype, unusual volume and block trades wait {@code cooldown} before firing again for a ticker; run-ups and options
- * fire at most once per kind per New York trading day.
+ * Hype, unusual volume and block trades wait {@code cooldown} before firing again for a ticker; run-ups, options and
+ * dumps fire at most once per kind per New York trading day.
  */
 @ConfigurationProperties("pipeline.signals")
 public record SignalConfig(@DefaultValue("true") boolean enabled,
@@ -44,12 +48,15 @@ public record SignalConfig(@DefaultValue("true") boolean enabled,
                            @DefaultValue("4") double callPutRatio,
                            @DefaultValue("2000") double minCallsForRatio,
                            @DefaultValue("PT1H") Duration cooldown,
-                           @DefaultValue("America/New_York") String marketZone) {
+                           @DefaultValue("America/New_York") String marketZone,
+                           @DefaultValue("false") boolean dumpEnabled,
+                           @DefaultValue("0.30") double dumpRunUp,
+                           @DefaultValue("0.25") double dumpDrawdown) {
 
     /** The same values as the {@code @DefaultValue}s, for tests and callers without Spring. */
     public static SignalConfig defaults() {
         return new SignalConfig(true, 5, 0.10, 5, 100_000, 500_000, 0.01, 1_000_000, 0.15, 0.30, 0.50, 2000, 3, 1000,
-                2, 500, 4, 2000, Duration.ofHours(1), "America/New_York");
+                2, 500, 4, 2000, Duration.ofHours(1), "America/New_York", false, 0.30, 0.25);
     }
 
     public static SignalConfig off() {
@@ -57,6 +64,15 @@ public record SignalConfig(@DefaultValue("true") boolean enabled,
         return new SignalConfig(false, d.hypeCrowd, d.hypeReturn, d.volumeRatio, d.volumeDollars, d.blockDollars,
                 d.blockShareOfDay, d.blockDollarsNoHistory, d.runUpDay, d.runUpWeek, d.runUpMonth,
                 d.runUpMinTradeDollars, d.callVolumeJump, d.minCallVolume, d.contractVolumeOverOi,
-                d.minContractVolume, d.callPutRatio, d.minCallsForRatio, d.cooldown, d.marketZone);
+                d.minContractVolume, d.callPutRatio, d.minCallsForRatio, d.cooldown, d.marketZone, d.dumpEnabled,
+                d.dumpRunUp, d.dumpDrawdown);
+    }
+
+    /** This configuration with the opt-in dump signal switched on. */
+    public SignalConfig withDump() {
+        return new SignalConfig(enabled, hypeCrowd, hypeReturn, volumeRatio, volumeDollars, blockDollars, blockShareOfDay,
+                blockDollarsNoHistory, runUpDay, runUpWeek, runUpMonth, runUpMinTradeDollars, callVolumeJump,
+                minCallVolume, contractVolumeOverOi, minContractVolume, callPutRatio, minCallsForRatio, cooldown,
+                marketZone, true, dumpRunUp, dumpDrawdown);
     }
 }
