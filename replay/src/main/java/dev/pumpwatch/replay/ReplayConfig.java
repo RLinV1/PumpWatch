@@ -1,7 +1,9 @@
 package dev.pumpwatch.replay;
 
 import java.util.concurrent.Executor;
-import java.util.concurrent.Executors;
+import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -10,9 +12,12 @@ import org.springframework.util.backoff.ExponentialBackOff;
 
 @Configuration
 public class ReplayConfig {
+    /** Replays at once; one more is refused (HTTP 429) instead of starting yet another long-lived thread. */
+    static final int MAX_REPLAYS = 4;
+
     @Bean
     Executor replayExecutor() {
-        return Executors.newCachedThreadPool(r -> {
+        return new ThreadPoolExecutor(0, MAX_REPLAYS, 60, TimeUnit.SECONDS, new SynchronousQueue<>(), r -> {
             Thread t = new Thread(r, "replay");
             t.setDaemon(true);
             return t;

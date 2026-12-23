@@ -16,7 +16,8 @@ import org.springframework.stereotype.Component;
 @Component
 public class Replayer {
     static final int PAGE = 500;
-    static final java.util.Set<String> DERIVED = java.util.Set.of(Topics.MENTIONS, Topics.FEATURES, Topics.SCORES, Topics.FLAGS);
+    static final java.util.Set<String> DERIVED = java.util.Set.of(Topics.MENTIONS, Topics.FEATURES, Topics.SCORES, Topics.FLAGS,
+            Topics.SIGNALS); // the pipeline's SignalStage makes signals again from the replayed inputs
     /** Gaps below this are accumulated instead of slept, so tiny sleeps do not distort the pace. */
     static final Duration MIN_SLEEP = Duration.ofMillis(5);
     private static final Logger log = LoggerFactory.getLogger(Replayer.class);

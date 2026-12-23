@@ -11,6 +11,7 @@ import java.util.List;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
@@ -18,6 +19,8 @@ import org.springframework.stereotype.Component;
 public class Recorder {
     private static final Logger log = LoggerFactory.getLogger(Recorder.class);
     private static final ObjectMapper MAPPER = Json.newMapper();
+    /** Postgres timestamps end long before Instant does; an eventTime past this is refused before the insert. */
+    static final Instant LATEST = Instant.parse("9999-12-31T23:59:59Z");
     private final EventStore store;
 
     public Recorder(EventStore store) {
@@ -32,10 +35,31 @@ public class Recorder {
         List<ConsumerRecord<String, String>> deletions = records.stream().filter(Recorder::isDeletion).toList();
         List<RecordedEvent> events = toEvents(records.stream().filter(r -> !isDeletion(r)).toList());
         if (!events.isEmpty()) {
-            store.insertAll(events);
+            insert(events);
         }
         // after the insert, so a post created and deleted in one batch is gone too
         deletions.forEach(r -> store.deleteByKey(r.topic(), r.key()));
+    }
+
+    /**
+     * One batch insert; if the database refuses the batch's content, each row is tried on its own and the refused ones
+     * are logged and skipped. The error handler retries forever, so one bad row would otherwise stop all recording.
+     * Transient errors (connection, timeout) are not data errors and still propagate to be retried.
+     */
+    private void insert(List<RecordedEvent> events) {
+        try {
+            store.insertAll(events);
+        } catch (DataIntegrityViolationException batch) {
+            for (RecordedEvent e : events) {
+                try {
+                    store.insertAll(List.of(e));
+                } catch (DataIntegrityViolationException row) {
+                    // the cause class only: the message can echo the payload
+                    log.warn("not recording {}-{}@{}: the database rejected it ({})", e.topic(), e.partition(),
+                            e.offset(), row.getMostSpecificCause().getClass().getSimpleName());
+                }
+            }
+        }
     }
 
     /** A source-reported deletion marker ({@code "deleted":true}): purge the post instead of recording it. */
@@ -57,8 +81,10 @@ public class Recorder {
             }
             try {
                 JsonNode t = MAPPER.readTree(r.value()).get("eventTime");
+                Instant at = Instant.parse(t.asText());
+                if (at.isBefore(Instant.EPOCH) || at.isAfter(LATEST)) throw new IllegalArgumentException("out of range");
                 out.add(new RecordedEvent(0, r.topic(), r.key() == null ? "" : r.key(),
-                        Instant.parse(t.asText()), r.value(), r.partition(), r.offset()));
+                        at, r.value(), r.partition(), r.offset()));
             } catch (Exception e) {
                 log.warn("not recording {}-{}@{}: no usable eventTime", r.topic(), r.partition(), r.offset());
             }

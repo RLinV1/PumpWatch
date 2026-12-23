@@ -13,4 +13,24 @@ class ReplayConfigTest {
             assertThat(exec.nextBackOff()).isNotEqualTo(BackOffExecution.STOP);
         }
     }
+
+    @Test
+    void theReplayPoolRefusesMoreThanItsLimit() throws Exception {
+        var pool = (java.util.concurrent.ThreadPoolExecutor) new ReplayConfig().replayExecutor();
+        var hold = new java.util.concurrent.CountDownLatch(1);
+        try {
+            for (int i = 0; i < ReplayConfig.MAX_REPLAYS; i++) pool.execute(() -> {
+                try {
+                    hold.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+            org.junit.jupiter.api.Assertions.assertThrows(java.util.concurrent.RejectedExecutionException.class,
+                    () -> pool.execute(() -> {}));
+        } finally {
+            hold.countDown();
+            pool.shutdown();
+        }
+    }
 }

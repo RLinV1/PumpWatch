@@ -75,6 +75,7 @@ class ReplayerTest {
         add(3, "scores", 2);
         add(4, "flags", 3);
         add(5, "raw-posts", 4);
+        add(6, "signals", 5);
         long n = replayer.run("run-1", T0, T0.plusSeconds(60), 1000, false);
         assertThat(n).isEqualTo(2);
         assertThat(sent).extracting(ProducerRecord::topic).containsExactly("ticks", "raw-posts");
