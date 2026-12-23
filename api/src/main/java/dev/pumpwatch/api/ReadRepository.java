@@ -97,6 +97,12 @@ public class ReadRepository {
                 FLAG, runId, ticker, Timestamp.from(from), Timestamp.from(to));
     }
 
+    public java.util.Optional<FlagView> flag(String runId, long id) {
+        return jdbc.query("""
+                SELECT id, ticker, raised_at, evidence, (SELECT s.swing FROM api_scores s WHERE s.run_id = api_flags.run_id AND s.ticker = api_flags.ticker AND s.window_end <= api_flags.raised_at ORDER BY s.window_end DESC, s.id DESC LIMIT 1) AS swing
+                FROM api_flags WHERE run_id = ? AND id = ?""", FLAG, runId, id).stream().findFirst();
+    }
+
     /** Newest first. */
     public List<FlagView> recentFlags(String runId, int limit) {
         return jdbc.query("""

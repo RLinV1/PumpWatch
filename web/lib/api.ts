@@ -27,7 +27,7 @@ export type Flag = {
     topContributors: Contributor[];
     postCount: number;
     tradeCount: number;
-    catalyst: { found: boolean; items: string[] } | null;
+    catalyst: { found: boolean; items: string[]; lookbackStart?: string | null; lookbackEnd?: string | null } | null;
     rules?: FiredRule[];
   };
 };
@@ -37,6 +37,13 @@ export type Timeline = {
   to: string;
   scores: { at: string; score: number; modelVersion: string }[];
   flags: { id: number; at: string; score: number }[];
+};
+
+export type FlagDetail = {
+  flag: Flag;
+  timeline: Timeline;
+  staleSources: string[] | null;
+  computedAt: string | null;
 };
 
 export type MarketMover = { ticker: string; price: number; changePct: number };
@@ -124,7 +131,9 @@ function validFlag(f: Flag): boolean {
     && Array.isArray(f.evidence.topContributors) && f.evidence.topContributors.every((c) => c
       && typeof c.featureGroup === "string" && Number.isFinite(c.delta))
     && (f.evidence.catalyst === null || (f.evidence.catalyst && typeof f.evidence.catalyst.found === "boolean"
-      && strings(f.evidence.catalyst.items))));
+      && strings(f.evidence.catalyst.items)
+      && (f.evidence.catalyst.lookbackStart === undefined || f.evidence.catalyst.lookbackStart === null || validDate(f.evidence.catalyst.lookbackStart))
+      && (f.evidence.catalyst.lookbackEnd === undefined || f.evidence.catalyst.lookbackEnd === null || validDate(f.evidence.catalyst.lookbackEnd)))));
 }
 
 function validTimeline(t: Timeline): boolean {
@@ -203,6 +212,16 @@ function validSentiment(data: Sentiment, ticker: string): boolean {
       && validCount(data.sample.examined) && data.sample.examined <= 50 && data.total <= Math.min(25, data.sample.examined) && data.windowMinutes === 1440));
 }
 
+function validFlagDetail(data: FlagDetail, id: number): boolean {
+  return !!data && !hasRawContent(data) && validFlag(data.flag) && data.flag.id === id
+    && validTimeline(data.timeline) && data.timeline.ticker === data.flag.ticker
+    && data.timeline.to === data.flag.raisedAt
+    && data.timeline.flags.length === 1 && data.timeline.flags[0].id === id
+    && data.timeline.flags[0].at === data.flag.raisedAt
+    && (data.staleSources === null || strings(data.staleSources))
+    && (data.computedAt === null || validDate(data.computedAt));
+}
+
 function validPublicData(path: string, data: unknown): boolean {
   const endpoint = path.split("?")[0];
   if (endpoint === "/api/v1/market-movers") return validMovers(data as MarketMovers);
@@ -219,6 +238,8 @@ function validPublicData(path: string, data: unknown): boolean {
   }
   if (endpoint === "/api/v1/watchlist") return Array.isArray(data) && (data as Score[]).every(validScoreView);
   if (endpoint === "/api/v1/flags") return Array.isArray(data) && (data as Flag[]).every(validFlag);
+  const flagId = /^\/api\/v1\/flags\/(\d+)$/.exec(endpoint)?.[1];
+  if (flagId) return validFlagDetail(data as FlagDetail, Number(flagId));
   const ticker = /^\/api\/v1\/tickers\/([A-Z.]{1,10})\/timeline$/.exec(endpoint)?.[1];
   return !!ticker && validTimeline(data as Timeline) && (data as Timeline).ticker === ticker;
 }

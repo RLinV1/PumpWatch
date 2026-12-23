@@ -1,6 +1,7 @@
 package dev.pumpwatch.api;
 
 import dev.pumpwatch.api.Views.Envelope;
+import dev.pumpwatch.api.Views.FlagDetail;
 import dev.pumpwatch.api.Views.FlagMarker;
 import dev.pumpwatch.api.Views.FlagView;
 import dev.pumpwatch.api.Views.ScorePoint;
@@ -86,6 +87,26 @@ public class ApiController {
         String t = ticker == null ? null : ticker.trim().toUpperCase(java.util.Locale.ROOT);
         if (t != null && !TICKER.matcher(t).matches()) throw new BadRequest("invalid ticker");
         return Envelope.of(repo.recentSignals(run(runId), t, kind, limit));
+    }
+
+    @GetMapping("/api/v1/flags/{id}")
+    ResponseEntity<Envelope<FlagDetail>> flag(@PathVariable long id, @RequestParam(required = false) String runId) {
+        if (id <= 0) throw new BadRequest("flag id must be positive");
+        String run = run(runId);
+        var found = repo.flag(run, id);
+        if (found.isEmpty()) return ResponseEntity.notFound().build();
+        var flag = found.get();
+        Instant to = flag.raisedAt();
+        Instant from = to.minus(Duration.ofHours(1));
+        var scores = repo.scores(run, flag.ticker(), from, to);
+        var recorded = scores.stream()
+                .filter(s -> s.windowEnd().equals(to) && s.modelVersion().equals(flag.evidence().modelVersion())
+                        && s.score() == flag.evidence().score())
+                .reduce((first, last) -> last).orElse(null);
+        var points = scores.stream().map(s -> new ScorePoint(s.windowEnd(), s.score(), s.modelVersion())).toList();
+        var timeline = new Timeline(flag.ticker(), from, to, points, List.of(new FlagMarker(id, to, flag.evidence().score())));
+        return ResponseEntity.ok(Envelope.of(new FlagDetail(flag, timeline,
+                recorded == null ? null : recorded.staleSources(), recorded == null ? null : recorded.computedAt())));
     }
 
     @GetMapping("/api/v1/flags/stream")
