@@ -1,7 +1,15 @@
 name: pumpwatch
 
+# Every container keeps at most 3 log files of 10 MB, so logs cannot fill the VM disk (the default has no cap).
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   kafka:
+    logging: *default-logging
     image: apache/kafka:3.9.1
     restart: unless-stopped
     ports:
@@ -30,6 +38,7 @@ services:
       start_period: 15s
 
   kafka-init:
+    logging: *default-logging
     image: apache/kafka:3.9.1
     depends_on:
       kafka:
@@ -47,6 +56,7 @@ services:
         done
 
   postgres:
+    logging: *default-logging
     image: postgres:17
     restart: unless-stopped
     ports:
@@ -64,6 +74,7 @@ services:
       retries: 10
 
   connectors:
+    logging: *default-logging
     profiles: ["apps"]
     build:
       context: .
@@ -94,6 +105,7 @@ services:
       start_period: 40s
 
   replay:
+    logging: *default-logging
     profiles: ["apps"]
     build:
       context: .
@@ -125,6 +137,7 @@ services:
       start_period: 40s
 
   pipeline:
+    logging: *default-logging
     profiles: ["apps"]
     build:
       context: .
@@ -153,6 +166,7 @@ services:
       start_period: 40s
 
   api:
+    logging: *default-logging
     profiles: ["apps"]
     build:
       context: .
@@ -186,6 +200,7 @@ services:
       start_period: 40s
 
   web:
+    logging: *default-logging
     profiles: ["apps"]
     build:
       context: ./web
@@ -204,6 +219,7 @@ services:
   # Stock lookup and the flag assistant (Research). Private: only web talks to it, and it publishes no port.
   # deploy/up.sh pins it to mock data on the public VM.
   research:
+    logging: *default-logging
     profiles: ["apps"]
     build:
       context: ./research
@@ -223,6 +239,7 @@ services:
       start_period: 20s
 
   proxy:
+    logging: *default-logging
     profiles: ["apps"]
     image: caddy:2-alpine
     environment:
@@ -239,6 +256,7 @@ services:
     restart: unless-stopped
 
   prometheus:
+    logging: *default-logging
     profiles: ["observability"]
     image: prom/prometheus:v3.5.0
     command:
@@ -253,6 +271,7 @@ services:
     restart: unless-stopped
 
   blackbox:
+    logging: *default-logging
     profiles: ["observability"]
     image: prom/blackbox-exporter:v0.27.0
     command: ["--config.file=/etc/blackbox/blackbox.yml"]
@@ -261,6 +280,7 @@ services:
     restart: unless-stopped
 
   cadvisor:
+    logging: *default-logging
     profiles: ["observability"]
     image: gcr.io/cadvisor/cadvisor:v0.52.1
     command: ["--docker=unix:///nonexistent.sock", "--containerd=/var/run/containerd/containerd.sock", "--containerd-namespace=moby", "--docker_only=false", "--store_container_labels=false", "--housekeeping_interval=15s"]
@@ -275,6 +295,7 @@ services:
     restart: unless-stopped
 
   loki:
+    logging: *default-logging
     profiles: ["observability"]
     image: grafana/loki:3.5.3
     command: ["-config.file=/etc/loki/loki.yml"]
@@ -284,6 +305,7 @@ services:
     restart: unless-stopped
 
   alloy:
+    logging: *default-logging
     profiles: ["observability"]
     image: grafana/alloy:v1.10.0
     command: ["run", "--storage.path=/var/lib/alloy/data", "/etc/alloy/config.alloy"]
@@ -295,6 +317,7 @@ services:
     restart: unless-stopped
 
   grafana:
+    logging: *default-logging
     profiles: ["observability"]
     image: grafana/grafana:12.1.0
     ports:
