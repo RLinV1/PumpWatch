@@ -37,16 +37,17 @@ def _sensitivity(b: float) -> str:
 
 
 def _num(x, digits: int = 4):
-    """Float rounded for JSON, NaN and None mapped to None."""
+    """Float rounded for JSON; None, NaN and infinity map to None (the JSON encoder rejects the last two)."""
     if x is None:
         return None
     f = float(x)
-    return None if math.isnan(f) else round(f, digits)
+    return round(f, digits) if math.isfinite(f) else None
 
 
 def _prices(ticker: str, lookback_days: int) -> pd.Series:
     df = get_prices([ticker], lookback_days=lookback_days)
     series = df[ticker].dropna() if ticker in df.columns else pd.Series(dtype=float)
+    series = series[series > 0]  # a 0 close (common on thin OTC data) would make every return infinite
     if series.empty:
         raise ValueError(f"No price data available for {ticker}.")
     return series
@@ -87,7 +88,7 @@ def lookup(ticker: str) -> dict:
         "name": info.get("name", t),
         "sector": info.get("sector", "Unknown"),
         "price": round(price, 2),
-        "changePct": round(change * 100.0, 2),
+        "changePct": _num(change * 100.0, 2),
         "marketCap": _num(info.get("market_cap"), 0),
         "peRatio": _num(info.get("pe_ratio"), 2),
         "performance": performance,

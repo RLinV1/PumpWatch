@@ -16,3 +16,26 @@ def test_lookup_route(client):
     assert ok.status_code == 200 and ok.json()["dataMode"] == "mock"
     assert client.get("/lookup/aapl").status_code == 400
     assert client.get("/healthz").json() == {"ok": True}
+
+
+def test_an_unknown_ticker_is_remembered_and_not_looked_up_again(client, monkeypatch):
+    calls = []
+
+    def missing(ticker):
+        calls.append(ticker)
+        raise ValueError("no data")
+
+    monkeypatch.setattr(service, "lookup", missing)
+    monkeypatch.setattr(service, "_misses", {})
+    assert client.get("/lookup/QQQQX").status_code == 404
+    assert client.get("/lookup/QQQQX").status_code == 404
+    assert calls == ["QQQQX"]
+
+
+def test_lookups_past_the_concurrency_cap_are_told_to_retry(client, monkeypatch):
+    monkeypatch.setattr(service, "_lookup_slots", __import__("threading").BoundedSemaphore(1))
+    service._lookup_slots.acquire()  # one lookup already running
+    try:
+        assert client.get("/lookup/AAPL").status_code == 429
+    finally:
+        service._lookup_slots.release()
