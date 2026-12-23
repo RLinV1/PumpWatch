@@ -13,6 +13,7 @@ import { AssistantWidget } from "@/components/assistant-widget";
 import { LookupPanel, useLookup } from "@/components/lookup-panel";
 import { flagContext } from "@/lib/flag-context";
 import { Message, Panel, Skeleton, Stale, Swing, Verdict, dirTone, modeTag, money, signed } from "@/components/term-panel";
+import { openFlagStream } from "@/lib/stream";
 import { NOTICE, STREAM_URL, age, clock, compareFlags, parseFlagEvent, type Flag, type MarketMovers, type Quote, type Quotes, type Score, type Sentiment, type Timeline } from "@/lib/api";
 import { PANELS, parseCommand, type Panel as PanelId } from "@/lib/commands";
 import { btnGhost } from "@/lib/ui";
@@ -198,19 +199,18 @@ function FlagFeed({ onPick, onAsk, symbols, extra, setExtra, refreshKey, onStrea
   const alerts = useFlagAlerts(symbols, mode, onPick);
   const [open, setOpen] = useState(false);
 
-  // EventSource reconnects by itself and resends Last-Event-ID, so a dropped stream resumes without gaps.
-  useEffect(() => {
-    const es = new EventSource(STREAM_URL);
-    es.onopen = () => { alerts.open(); setOpen(true); onStream(true); retry(); };
-    es.onerror = () => { setOpen(false); onStream(false); };
-    es.addEventListener("flag", (e) => {
-      const f = parseFlagEvent((e as MessageEvent).data);
+  // EventSource reconnects by itself and resends Last-Event-ID, so a dropped stream resumes without gaps. After an
+  // HTTP error the browser gives up, so openFlagStream opens a new stream; the refetch on open fills any gap.
+  useEffect(() => openFlagStream(STREAM_URL, {
+    open: () => { alerts.open(); setOpen(true); onStream(true); retry(); },
+    error: () => { setOpen(false); onStream(false); },
+    flag: (data) => {
+      const f = parseFlagEvent(data);
       if (!f) return;
       alerts.flag(f);
       setExtra((o) => (o.some((x) => x.id === f.id) ? o : [f, ...o].slice(0, 50)));
-    });
-    return () => es.close();
-  }, [setExtra, retry, onStream, alerts]);
+    },
+  }), [setExtra, retry, onStream, alerts]);
 
   const flags = useMemo(() => {
     const seen = new Set<number>();
@@ -458,12 +458,13 @@ export function LiveView() {
               aria-controls="palette-list"
               aria-autocomplete="list"
               aria-activedescendant={sel >= 0 ? `palette-${items[sel].id}` : undefined}
-              onChange={(event) => { setCommand(event.target.value); setHighlight(-1); }}
+              onChange={(event) => { setCommand(event.target.value); setHighlight(-1); cursor.current = -1; }}
               onFocus={() => setFocused(true)}
               onBlur={() => setFocused(false)}
               onKeyDown={(event) => {
                 if (event.key === "Escape") { setCommand(""); setHighlight(-1); setOut((o) => (o?.kind === "help" ? undefined : o)); }
-                else if (listOpen && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+                // once Up has recalled a command, Up and Down keep walking the history instead of the suggestions
+                else if (listOpen && cursor.current < 0 && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
                   event.preventDefault();
                   const step = event.key === "ArrowDown" ? 1 : -1;
                   setHighlight(sel < 0 ? (step > 0 ? 0 : items.length - 1) : (sel + step + items.length) % items.length);

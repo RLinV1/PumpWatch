@@ -298,8 +298,20 @@ async function send<T>(path: string, init: RequestInit, signal: AbortSignal | un
   return body;
 }
 
-export const getLookup = (ticker: string, signal?: AbortSignal) => send<Lookup>(`/api/v1/lookup/${ticker}`, {}, signal, (d) =>
-  d.ticker === ticker && num(d.price) && num(d.changePct) && typeof d.name === "string" && !!d.performance && !!d.indicators && !!d.risk && nullNum(d.marketCap) && nullNum(d.peRatio));
+// Every field the panel renders is checked: one string where a number belongs would otherwise throw while rendering.
+export function validLookup(d: Lookup, ticker: string): boolean {
+  const obj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+  if (!obj(d) || !obj(d.performance) || !obj(d.indicators) || !obj(d.risk)) return false;
+  const i = d.indicators, r = d.risk;
+  return d.ticker === ticker && num(d.price) && num(d.changePct) && typeof d.name === "string" && typeof d.sector === "string"
+    && nullNum(d.marketCap) && nullNum(d.peRatio) && Object.values(d.performance).every(nullNum)
+    && [i.sma50, i.sma200, i.rsi, i.low52w, i.high52w, i.rangePosition].every(nullNum)
+    && (i.trend === null || i.trend === "above" || i.trend === "below")
+    && nullNum(r.beta) && nullNum(r.volatilityPct)
+    && typeof r.movement === "string" && typeof r.sensitivity === "string" && typeof r.benchmark === "string";
+}
+
+export const getLookup = (ticker: string, signal?: AbortSignal) => send<Lookup>(`/api/v1/lookup/${ticker}`, {}, signal, (d) => validLookup(d, ticker));
 
 export type AssistantSource = { kind: string; title: string; url: string | null };
 export type AssistantAnswer = { answer: string; toolsUsed: string[]; sources: AssistantSource[]; llm: "mock" | "gemini"; note: string; dataMode: DataMode };
