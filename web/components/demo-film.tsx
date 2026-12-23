@@ -1,0 +1,51 @@
+"use client";
+
+import { useRef, useState } from "react";
+import styles from "./hero.module.css";
+
+export function DemoFilm() {
+  const video = useRef<HTMLVideoElement>(null);
+  const [started, setStarted] = useState(false);
+
+  function play() {
+    const player = video.current;
+    if (!player) return;
+    player.focus();
+    void player.play().catch(() => {
+      // The native controls stay available if the browser declines programmatic playback.
+    });
+  }
+
+  return (
+    <div className={styles.screen}>
+      <video
+        ref={video}
+        className={styles.video}
+        controls
+        playsInline
+        preload="none"
+        width={1280}
+        height={720}
+        poster="/demo/pumpwatch-demo.webp"
+        aria-label="Pumpwatch product demo using mock data"
+        aria-describedby="demo-description"
+        tabIndex={0}
+        onPlay={() => setStarted(true)}
+      >
+        <source src="/demo/pumpwatch-demo.mp4" type="video/mp4" />
+        <track kind="captions" src="/demo/pumpwatch-demo.vtt" srcLang="en" label="English" />
+        <a href="/demo/pumpwatch-demo.mp4">Download the product demo</a>
+      </video>
+      {!started && (
+        <button type="button" className={styles.play} onClick={play}>
+          <svg width="13" height="13" viewBox="0 0 12 12" aria-hidden="true">
+            <path d="M2 1v10l9-5z" fill="currentColor" />
+          </svg>
+          Play demo
+          <span className={styles.duration}>0:16</span>
+        </button>
+      )}
+      <span aria-hidden="true" className={styles.scan} />
+    </div>
+  );
+}

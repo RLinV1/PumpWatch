@@ -5,7 +5,7 @@ A market terminal: pure black ground, amber labels, white values, 1px rules and 
 
 Two surfaces share one world:
 - **`/live` is the terminal (Operate).** A command line, a ticker strip, numbered panels in a grid that fills the viewport, and a status line. Density is high (about 8): small mono type, tight rows, panels that scroll inside themselves. On a phone it becomes one stacked column and keeps the command line.
-- **`/` is the landing page (Persuade).** The same palette and type at poster scale: an uneven 7/5 split hero (headline left, live terminal panel right), then sections with deliberately different padding and layouts. No equal-card grids.
+- **`/` is the landing page (Persuade).** The same palette and type at poster scale: an uneven split hero with the headline at left and a wider product film at right. The interactive market panel sits immediately below. Later sections vary their padding and layouts. No equal-card grids.
 
 Amber is the terminal's text and label colour, not a button colour on a soft page. That is what keeps it from reading as a generic orange SaaS theme.
 
@@ -44,13 +44,13 @@ Verdicts: "Pump likely" is amber reverse video, "Watch" is a yellow outline, "Lo
 ## 5. Layout Principles
 - Terminal workspace: Default shows the six monitoring panels in a three-column grid; Monitor shows watchlist, chart and flags; Research shows lookup, news and sentiment. The flag assistant is not a panel: a floating chat at the bottom right (an amber "Ask" launcher, a 360px window up to 60vh tall, a full-width bottom sheet below 640px). Each flag in the Flags panel has an "Ask about this flag" action that opens it with that flag's score and evidence. Saved layouts that list ids that are not panels load with those ids dropped. One or two panels use one or two columns. Below lg the chosen panels stack in the user's order. Panel rows are at least 300px and the workspace scrolls when needed.
 - Workspace controls: an always-visible preset bar and an inline Customize workspace disclosure. Checkboxes show/hide panels; labelled Up/Down buttons reorder them; Restore default resets the layout. Selection and order save in this browser. Commands reveal hidden panels and preserve their state. DOM and visual order match.
-- Landing: 1500px container, 16px gutters on mobile and 32px from md. Hero is 7fr / 5fr. Sections vary on purpose: a sticky heading beside a numbered list, a pinned scroll story, a 5fr / 7fr detector, an unequal 7fr / 5fr comparison and a ruled status table.
+- Landing: 1500px container, 16px gutters on mobile and 32px from md. The hero stacks below 960px. Its video reserves a 16:9 area and waits for playback before loading. Sections vary on purpose: a sticky heading beside a numbered list, a pinned scroll story, a 5fr / 7fr detector, an unequal 7fr / 5fr comparison and a ruled status table.
 - Section padding is varied (about 40px to 112px), not one rhythm.
 - No grid of identical cards anywhere.
 
 ## 6. Motion & Interaction
 - The terminal is mostly still. The ticker strip scrolls slowly (60s per loop), pauses on hover or focus, and is static under `prefers-reduced-motion`.
-- The hero rises in with CSS only. The scroll story pins and scrubs with GSAP and is skipped under reduced motion. Reveals use `animation-timeline: view()` with a static fallback.
+- The hero locks its two headline lines into place as an amber scan crosses the video frame. The entrance plays once, uses CSS only and is skipped under reduced motion. The scroll story pins and scrubs with GSAP and is skipped under reduced motion. Reveals use `animation-timeline: view()` with a static fallback.
 - No smooth-scroll library, no parallax, no blur.
 - Animate transform and opacity only.
 
