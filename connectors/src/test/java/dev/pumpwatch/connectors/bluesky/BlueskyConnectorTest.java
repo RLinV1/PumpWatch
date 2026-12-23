@@ -304,4 +304,15 @@ class BlueskyConnectorTest {
         assertThat(c.accountCreatedAt("did:a")).isNull();
         assertThat(calls).hasValue(2); // no profile in a good response: not asked again
     }
+
+    @Test
+    void aPostDatedInTheFutureIsTakenAsNow() throws Exception {
+        String future = "{\"did\":\"did:plc:fff\",\"time_us\":1790000000000900,\"kind\":\"commit\",\"commit\":{\"rev\":\"r9\","
+                + "\"operation\":\"create\",\"collection\":\"app.bsky.feed.post\",\"rkey\":\"3kfut\",\"record\":{"
+                + "\"$type\":\"app.bsky.feed.post\",\"createdAt\":\"2026-10-27T12:09:00Z\",\"text\":\"Loading up on $GME now\"}}}";
+        run(List.of(List.of(future)));
+        await(() -> !sent.isEmpty());
+        var p = Json.fromJson(sent.get(0)[2], PostRecord.class);
+        assertThat(p.eventTime()).isEqualTo(CLOCK.instant()); // 4 minutes ahead of the connector's clock: clamped
+    }
 }
