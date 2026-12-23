@@ -6,8 +6,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.time.Clock;
-import java.time.Instant;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.HashMap;
+import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -23,13 +23,14 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     private static final class Bucket {
         double tokens;
-        Instant last;
+        long lastMs;
     }
 
     private final Clock clock;
     private final double perSecond;
     private final double burst;
-    private final ConcurrentHashMap<String, Bucket> buckets = new ConcurrentHashMap<>();
+    private final Map<String, Bucket> buckets = new HashMap<>();
+    private long nextSweepMs = Long.MIN_VALUE;
 
     @Autowired
     public RateLimitFilter(ApiProperties props) {
@@ -71,43 +72,38 @@ public class RateLimitFilter extends OncePerRequestFilter {
         }
     }
 
-    /**
-     * Drops buckets that have refilled to a full burst: a new bucket starts full, so forgetting them changes nothing.
-     * Only when every client is still mid-burst (a flood of distinct addresses) is the table cleared outright.
-     */
-    private void evict(Instant now) {
-        buckets.values().removeIf(b -> {
-            synchronized (b) {
-                double elapsed = (now.toEpochMilli() - b.last.toEpochMilli()) / 1000.0;
-                return b.tokens + elapsed * perSecond >= burst;
-            }
-        });
-        if (buckets.size() > MAX_CLIENTS) buckets.clear();
+    /** A full bucket can be forgotten because a new bucket starts with the same budget. */
+    private double available(Bucket bucket, long now) {
+        double elapsed = Math.max(0, now - bucket.lastMs) / 1000.0;
+        return Math.min(burst, bucket.tokens + elapsed * perSecond);
     }
 
-    int trackedClients() {
+    synchronized int trackedClients() {
         return buckets.size();
     }
 
     /** 0 when a token was taken, otherwise whole seconds until one is available. */
-    long take(String client) {
-        Instant now = clock.instant();
-        if (buckets.size() > MAX_CLIENTS) evict(now);
-        Bucket b = buckets.computeIfAbsent(client, k -> {
-            var nb = new Bucket();
-            nb.tokens = burst;
-            nb.last = now;
-            return nb;
-        });
-        synchronized (b) {
-            double elapsed = (now.toEpochMilli() - b.last.toEpochMilli()) / 1000.0;
-            b.tokens = Math.min(burst, b.tokens + elapsed * perSecond);
-            b.last = now;
-            if (b.tokens >= 1) {
-                b.tokens -= 1;
-                return 0;
+    synchronized long take(String client) {
+        long now = clock.millis();
+        Bucket bucket = buckets.get(client);
+        if (bucket == null) {
+            if (buckets.size() >= MAX_CLIENTS && now >= nextSweepMs) {
+                buckets.values().removeIf(candidate -> available(candidate, now) >= burst);
+                nextSweepMs = now + 1000;
             }
-            return Math.max(1, (long) Math.ceil((1 - b.tokens) / perSecond));
+            // Keep active clients' limits intact when there is no room for a new client.
+            if (buckets.size() >= MAX_CLIENTS) return 1;
+            bucket = new Bucket();
+            bucket.tokens = burst;
+            bucket.lastMs = now;
+            buckets.put(client, bucket);
         }
+        bucket.tokens = available(bucket, now);
+        bucket.lastMs = Math.max(now, bucket.lastMs);
+        if (bucket.tokens >= 1) {
+            bucket.tokens -= 1;
+            return 0;
+        }
+        return Math.max(1, (long) Math.ceil((1 - bucket.tokens) / perSecond));
     }
 }
