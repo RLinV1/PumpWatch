@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [ -f .env ] || { echo "missing .env: cp .env.example .env and fill it in" >&2; exit 1; }
+[ "${ALLOW_WEAK_DB_PASSWORD:-}" = 1 ] || deploy/db-password-check.sh < .env
 [ -z "$(git status --porcelain --untracked-files=no)" ] || echo "warning: uncommitted changes are not deployed (git archive HEAD)" >&2
 IP=$(terraform -chdir=infra output -raw url | sed 's|http://||')
 SSH="pumpwatch@$IP"
