@@ -1,6 +1,6 @@
+import { SYMBOL as tickerPattern } from "./tickers.mjs";
 const DAY = 24 * 3600e3;
 const MAX_KEYS = 31;
-const tickerPattern = /^[A-Z]{1,5}$/;
 const unavailable = () => new Error("News is temporarily unavailable.");
 
 function publicArticle(article, ticker, at) {

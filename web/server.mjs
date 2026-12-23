@@ -13,16 +13,20 @@ import { createContextApi } from "./context-api.mjs";
 import { createBlueskySearch } from "./bluesky-search.mjs";
 import { createLookupApi } from "./lookup-api.mjs";
 import { createAssistantApi } from "./assistant-api.mjs";
+import { createBudget } from "./rate-limit.mjs";
+import { SYMBOL } from "./tickers.mjs";
 
 loadRootEnv();
 const mode = process.env.DATA_MODE ?? "mock";
 if (mode !== "mock" && mode !== "live") throw new Error("DATA_MODE must be mock or live");
-const watchlist = (process.env.WATCHLIST ?? "GME,AMC,SNDL").split(",").map((t) => t.trim()).filter((t) => /^[A-Z]{1,5}$/.test(t));
+const watchlist = (process.env.WATCHLIST ?? "GME,AMC,SNDL").split(",").map((t) => t.trim()).filter((t) => SYMBOL.test(t));
 const credentials = { keyId: process.env.ALPACA_KEY_ID, secretKey: process.env.ALPACA_SECRET_KEY };
+// Bars and quotes share one Alpaca allowance; news keeps its own 90 a minute, under Alpaca's 200 for the key.
+const alpacaBudget = createBudget({ perMinute: 90 });
 const sentiment = createBlueskySentiment({ watchlist, enabled: mode === "live" && process.env.SENTIMENT_ENABLED === "true" });
-const loadQuotes = createQuotesLoader({ ...credentials, feed: process.env.ALPACA_FEED ?? "iex" });
+const loadQuotes = createQuotesLoader({ ...credentials, feed: process.env.ALPACA_FEED ?? "iex", budget: alpacaBudget });
 const contextApi = createContextApi({
-  loadBars: createBarsLoader({ ...credentials, feed: process.env.ALPACA_FEED ?? "iex" }),
+  loadBars: createBarsLoader({ ...credentials, feed: process.env.ALPACA_FEED ?? "iex", budget: alpacaBudget }),
   loadMovers: createMarketMoversLoader({ ...credentials, feed: process.env.ALPACA_FEED ?? "iex", watchlist }),
   loadNews: createNewsSentimentLoader({ loadNews: createStockNewsLoader(credentials), enabled: process.env.NEWS_SENTIMENT_ENABLED === "true" }), sentiment,
   loadQuotes,
@@ -50,7 +54,16 @@ const server = createServer((request, response) => {
     request.url = canonicalApiUrl(request.url);
     if (assistant(request, response)) return;
     if (lookup(request, response)) return; // before the mock branch: the service labels its own data mode
-    if (mode === "mock") return serveMockApi(request, response);
+    if (mode === "mock") {
+      try {
+        return serveMockApi(request, response);
+      } catch {
+        // A throw here is outside any promise, so without this one bad request would stop the whole server.
+        if (!response.headersSent) response.writeHead(500, { "Content-Type": "application/json" });
+        response.end();
+        return;
+      }
+    }
     response.setHeader("X-Pumpwatch-Data-Mode", "live");
     if (contextApi(request, response)) return;
   }

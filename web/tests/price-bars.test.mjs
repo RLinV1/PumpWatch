@@ -19,8 +19,10 @@ const loader = (fetchImpl, extra = {}) => createBarsLoader({ fetchImpl, keyId: "
 test("parses the chart window and caps it at six hours", () => {
   assert.equal(MAX_BARS_WINDOW_MS, 21600000);
   assert.deepEqual(parseBarsWindow(new URLSearchParams(""), TO), { from: FROM, to: TO });
-  assert.deepEqual(parseBarsWindow(new URLSearchParams({ from: iso(FROM), to: iso(TO) }), 0), { from: FROM, to: TO });
-  for (const q of [{ from: iso(FROM - 1), to: iso(TO) }, { from: iso(TO), to: iso(TO) }, { from: "nope" }, { to: "nope" }]) {
+  assert.deepEqual(parseBarsWindow(new URLSearchParams({ from: iso(FROM), to: iso(TO) }), TO + 3600000), { from: FROM, to: TO });
+  for (const q of [{ from: iso(FROM - 1), to: iso(TO) }, { from: iso(TO), to: iso(TO) }, { from: "nope" }, { to: "nope" },
+    { to: "-271821-04-20T00:00:00.000Z" }, { from: "1969-12-31T23:00:00Z", to: "1970-01-01T01:00:00Z" },
+    { from: iso(TO + 2 * 86400000), to: iso(TO + 2 * 86400000 + 60000) }]) {
     assert.equal(parseBarsWindow(new URLSearchParams(q), TO), null, JSON.stringify(q));
   }
 });
@@ -187,4 +189,44 @@ test("browser validator accepts mock bars and rejects bad ones", async () => {
       await assert.rejects(api.get(path), { message: "Invalid API data" });
     }
   } finally { globalThis.fetch = original; }
+});
+
+test("context routes accept a dotted ticker such as BRK.B", async () => {
+  const reads = [];
+  const handle = createContextApi({ loadBars: async (ticker, from, to) => { reads.push(ticker); return { ticker, from: iso(from), to: iso(to), timeframe: "5Min", feed: "iex", bars: [] }; } });
+  const ok = reply();
+  handle({ url: `/api/v1/tickers/BRK.B/bars?from=${iso(FROM)}&to=${iso(TO)}`, method: "GET" }, ok);
+  await flush();
+  assert.equal(ok.status, 200);
+  assert.deepEqual(reads, ["BRK.B"]);
+  for (const bad of ["BRK.", ".B", "BRK.BBB", "BRK..B"]) {
+    const r = reply();
+    handle({ url: `/api/v1/tickers/${bad}/bars`, method: "GET" }, r);
+    await flush();
+    assert.equal(r.status, 400, bad);
+  }
+});
+
+test("context routes rate-limit each client before any upstream read", async () => {
+  let reads = 0;
+  const allowed = (() => { let n = 0; return () => ++n <= 2; })();
+  const handle = createContextApi({ allowed, loadBars: async (ticker, from, to) => { reads++; return { ticker, from: iso(from), to: iso(to), timeframe: "5Min", feed: "iex", bars: [] }; } });
+  const statuses = [];
+  for (let i = 0; i < 3; i++) {
+    const r = reply();
+    handle({ url: `/api/v1/tickers/GME/bars?from=${iso(FROM)}&to=${iso(TO)}`, method: "GET", headers: { "x-forwarded-for": "1.2.3.4" } }, r);
+    await flush();
+    statuses.push(r.status);
+  }
+  assert.deepEqual(statuses, [200, 200, 429]);
+  assert.equal(reads, 2);
+});
+
+test("a spent Alpaca budget refuses new reads without calling upstream", async () => {
+  const { calls, fetchImpl } = upstream({ bars: [] });
+  let left = 1;
+  const load = loader(fetchImpl, { budget: () => left-- > 0 });
+  await load("GME", FROM, TO);
+  await assert.rejects(load("GME", FROM + 300000, TO + 300000), /unavailable/);
+  assert.equal(calls.length, 1);
 });

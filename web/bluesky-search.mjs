@@ -1,3 +1,4 @@
+import { SYMBOL } from "./tickers.mjs";
 import { mentionedTickers } from "./ticker-mentions.mjs";
 
 const DAY = 86400000;
@@ -11,7 +12,7 @@ export function createBlueskySearch({ sentiment, fetchImpl = fetch, now = Date.n
     if (cache.size > 64) cache.delete(cache.keys().next().value);
   };
   return async function load(ticker, sort = "top") {
-    if (!/^[A-Z]{1,5}$/.test(ticker) || !["top", "latest"].includes(sort)) throw new Error("Invalid sentiment search");
+    if (!SYMBOL.test(ticker) || !["top", "latest"].includes(sort)) throw new Error("Invalid sentiment search");
     const state = sentiment.snapshot(ticker);
     const base = { ...state, windowMinutes: 1440, positive: 0, neutral: 0, negative: 0, total: 0, irony: 0, lastPostAt: null, dropped: 0, posts: [], sample: { sort, examined: 0 } };
     if (!state.enabled || state.modelStatus !== "ready") return base;

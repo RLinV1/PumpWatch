@@ -34,3 +34,12 @@ test("blocked requests add no entries and expired clients are pruned", () => {
   assert.equal(allowed("1.1.1.3"), true);
   assert.equal(allowed.size(), 1);
 });
+
+test("a shared budget allows a fixed number per minute and then resets", async () => {
+  const { createBudget } = await import("../rate-limit.mjs");
+  let t = 0;
+  const take = createBudget({ perMinute: 2, now: () => t });
+  assert.deepEqual([take(), take(), take()], [true, true, false]);
+  t = 60_000;
+  assert.equal(take(), true);
+});

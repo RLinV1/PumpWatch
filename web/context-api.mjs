@@ -3,8 +3,14 @@ const NOTICE = "Risk signal only. Not investment advice. Pumpwatch is a non-comm
 // These reads stay on the web host so provider credentials never reach the browser.
 import { parseSymbols } from "./market-quotes.mjs";
 import { parseBarsWindow } from "./price-bars.mjs";
+import { SYMBOL } from "./tickers.mjs";
+import { createRateLimiter } from "./rate-limit.mjs";
 
-export function createContextApi({ loadMovers, loadNews, loadQuotes, loadBars, sentiment, loadRecentSentiment }) {
+// The dashboard polls about once a minute per panel; 120 a minute per client leaves room for several tabs.
+export const CONTEXT_LIMIT = { client: 120, all: 1200 };
+
+export function createContextApi({ loadMovers, loadNews, loadQuotes, loadBars, sentiment, loadRecentSentiment,
+  allowed = createRateLimiter({ perClient: CONTEXT_LIMIT.client, all: CONTEXT_LIMIT.all }) }) {
   return (request, response) => {
     const url = new URL(request.url, "http://localhost");
     const match = /^\/api\/v1\/tickers\/([^/]+)\/(news|sentiment|bars)$/.exec(url.pathname);
@@ -17,7 +23,13 @@ export function createContextApi({ loadMovers, loadNews, loadQuotes, loadBars, s
       response.end(JSON.stringify({ notice: NOTICE, mode: "live", ...(error ? { error } : { data }) }));
     };
     if (request.method !== "GET") { response.setHeader("Allow", "GET"); json(405, null, "Read-only API"); return true; }
-    if (url.searchParams.has("runId") || (match && !/^[A-Z]{1,5}$/.test(match[1]))) { json(400, null, "Invalid context request"); return true; }
+    // The server already replaced x-forwarded-for with the real peer (see server-headers.mjs).
+    if (!allowed(request.headers?.["x-forwarded-for"] ?? "unknown")) {
+      response.setHeader("Retry-After", "60");
+      json(429, null, "Too many requests. Try again in a minute.");
+      return true;
+    }
+    if (url.searchParams.has("runId") || (match && !SYMBOL.test(match[1]))) { json(400, null, "Invalid context request"); return true; }
     const symbols = url.pathname === "/api/v1/quotes" ? parseSymbols(url.searchParams.get("symbols")) : null;
     if (url.pathname === "/api/v1/quotes" && !symbols) { json(400, null, "Invalid symbols"); return true; }
     const sample = url.searchParams.get("sample") ?? "stream";

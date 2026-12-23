@@ -1,5 +1,5 @@
 import { parseSymbols } from "./market-quotes.mjs";
-import { parseBarsWindow } from "./price-bars.mjs";
+import { inTimeBounds, parseBarsWindow } from "./price-bars.mjs";
 import { clientKey } from "./rate-limit.mjs";
 
 const NOTICE = "Risk signal only. Not investment advice. Pumpwatch is a non-commercial project.";
@@ -66,7 +66,7 @@ export function serveMockApi(request, response, now = Date.now()) {
       return { ticker, price: Math.round(prevClose * (1 + changePct / 100) * 100) / 100, changePct, prevClose, at: iso(now) };
     }) });
   }
-  const context = /^\/api\/v1\/tickers\/([A-Z]{1,5})\/(news|sentiment)$/.exec(url.pathname);
+  const context = /^\/api\/v1\/tickers\/([A-Z]{1,5}(?:\.[A-Z]{1,2})?)\/(news|sentiment)$/.exec(url.pathname);
   if (context?.[2] === "sentiment") {
     const sample = url.searchParams.get("sample") ?? "stream";
     if (!["top", "latest", "stream"].includes(sample)) return json(400, null, "Invalid sentiment sample");
@@ -117,7 +117,7 @@ export function serveMockApi(request, response, now = Date.now()) {
     });
     return;
   }
-  const barsRoute = /^\/api\/v1\/tickers\/([A-Z]{1,5})\/bars$/.exec(url.pathname);
+  const barsRoute = /^\/api\/v1\/tickers\/([A-Z]{1,5}(?:\.[A-Z]{1,2})?)\/bars$/.exec(url.pathname);
   if (barsRoute) {
     const window = parseBarsWindow(url.searchParams, now);
     if (!window) return json(400, null, "invalid time range (maximum 6 hours)");
@@ -140,8 +140,8 @@ export function serveMockApi(request, response, now = Date.now()) {
     if (index < 0) return json(404, null, "ticker not in mock watchlist");
     const to = url.searchParams.has("to") ? Date.parse(url.searchParams.get("to")) : now;
     const from = url.searchParams.has("from") ? Date.parse(url.searchParams.get("from")) : to - 21600000;
-    if (!Number.isFinite(from) || !Number.isFinite(to) || from >= to || to - from > 172800000)
-      return json(400, null, "invalid time range (maximum 48 hours)");
+    if (!Number.isFinite(from) || !Number.isFinite(to) || from >= to || to - from > 172800000 || !inTimeBounds(from, to, now))
+      return json(400, null, "invalid time range (maximum 48 hours, between 1970 and tomorrow)");
     const count = 72;
     const scores = Array.from({ length: count + 1 }, (_, i) => ({
       at: iso(from + (to - from) * i / count),

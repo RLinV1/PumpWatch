@@ -1,3 +1,4 @@
+import { SYMBOL } from "./tickers.mjs";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { mentionedTickers } from "./ticker-mentions.mjs";
@@ -22,11 +23,11 @@ export function createBlueskySentiment({
   webSocketFactory = (url) => new WebSocket(url), now = Date.now,
   cacheDir = MODEL_CACHE_DIR,
   maxQueue = 64, maxSamples = 10000, inferenceTimeoutMs = 10000,
-  reconnectDelayMs = 1000,
+  reconnectDelayMs = 1000, recoveryDelayMs = 30000,
 } = {}) {
   const tickers = new Set(watchlist.filter((ticker) => typeof ticker === "string" && /^[A-Z]{1,5}$/.test(ticker)));
   const selectedTickers = new Map();
-  if (![maxQueue, maxSamples, inferenceTimeoutMs, reconnectDelayMs].every((n) => Number.isSafeInteger(n) && n > 0))
+  if (![maxQueue, maxSamples, inferenceTimeoutMs, reconnectDelayMs, recoveryDelayMs].every((n) => Number.isSafeInteger(n) && n > 0))
     throw new Error("Invalid sentiment limits");
   const records = new Map();
   const queue = [];
@@ -36,6 +37,24 @@ export function createBlueskySentiment({
   let socket, reconnectTimer, connectTimer, startPromise, cursor, reconnects = 0;
   let inference = Promise.resolve(), queuedInference = 0, failures = 0;
   let classifierBusy = false;
+  let recoveryTimer, recoveries = 0;
+
+  // An error is not final: a slow container or a cold model can trip it once. Restart with a growing delay
+  // (30 s, 60 s, ... up to ten times the base) until the model answers again.
+  function markError(epoch) {
+    if (!running || epoch !== generation) return;
+    modelStatus = "error";
+    if (recoveryTimer) return;
+    const delay = Math.min(recoveryDelayMs * 2 ** recoveries, recoveryDelayMs * 10);
+    recoveries++;
+    recoveryTimer = setTimeout(() => {
+      recoveryTimer = undefined;
+      if (!running || epoch !== generation || modelStatus !== "error") return;
+      stop();
+      void start();
+    }, delay);
+    recoveryTimer.unref?.();
+  }
 
   function prune() {
     const cutoff = now() - WINDOW;
@@ -74,7 +93,7 @@ export function createBlueskySentiment({
         const work = Promise.resolve().then(() => classifier(text)).finally(() => { classifierBusy = false; });
         const prediction = await Promise.race([work, new Promise((_, reject) => {
           timer = setTimeout(() => {
-            if (running && epoch === generation) modelStatus = "error";
+            markError(epoch);
             reject(new Error("Sentiment inference timed out"));
           }, inferenceTimeoutMs);
           timer.unref?.();
@@ -82,10 +101,10 @@ export function createBlueskySentiment({
         const result = Array.isArray(prediction) ? prediction[0] : prediction;
         const label = typeof result === "string" ? result.toLowerCase() : result?.label?.toLowerCase();
         if (!LABELS.has(label)) throw new Error("Invalid sentiment prediction");
-        failures = 0;
+        failures = 0; recoveries = 0;
         return { label, irony: result?.irony === true };
       } catch (error) {
-        if (running && epoch === generation && ++failures >= MAX_FAILURES) modelStatus = "error";
+        if (running && epoch === generation && ++failures >= MAX_FAILURES) markError(epoch);
         throw error;
       } finally { text = ""; queuedInference--; clearTimeout(timer); }
     });
@@ -222,7 +241,7 @@ export function createBlueskySentiment({
         modelStatus = "ready";
         connect();
       } catch {
-        if (running && epoch === generation) modelStatus = "error";
+        markError(epoch);
       }
     })();
     return startPromise;
@@ -230,7 +249,7 @@ export function createBlueskySentiment({
 
   function stop() {
     running = false; generation++; connected = false;
-    clearTimeout(reconnectTimer); clearTimeout(connectTimer);
+    clearTimeout(reconnectTimer); clearTimeout(connectTimer); clearTimeout(recoveryTimer); recoveryTimer = undefined;
     const current = socket; socket = undefined;
     try { current?.close(); } catch { /* Socket already closed. */ }
     for (const item of queue.splice(0)) {
@@ -241,7 +260,7 @@ export function createBlueskySentiment({
 
   function snapshot(ticker) {
     prune();
-    if (enabled && /^[A-Z]{1,5}$/.test(ticker) && !tickers.has(ticker)) {
+    if (enabled && SYMBOL.test(ticker) && !tickers.has(ticker)) {
       selectedTickers.delete(ticker);
       selectedTickers.set(ticker, now());
       if (selectedTickers.size > 64) selectedTickers.delete(selectedTickers.keys().next().value);
