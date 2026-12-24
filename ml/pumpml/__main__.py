@@ -1,4 +1,4 @@
-"""python -m pumpml train|evaluate|vol-baseline|vol-train|vol-evaluate|replay-bench|bars-fetch|bars-bench|dump-bench|trades-fetch|trades-bench|news-fetch|news-bench|real-fetch|real-bench|suspensions|crypto-fetch|crypto-bench|crypto-warn   (add --synthetic to use the fixture data)"""
+"""python -m pumpml train|evaluate|vol-baseline|vol-train|vol-evaluate|replay-bench|bars-fetch|bars-bench|dump-bench|trades-fetch|trades-bench|news-fetch|news-bench|real-fetch|real-bench|outcomes-report|suspensions|crypto-fetch|crypto-bench|crypto-warn   (add --synthetic to use the fixture data)"""
 import argparse
 import json
 from pathlib import Path
@@ -81,6 +81,13 @@ def main(argv=None):
     rf.add_argument("--trade-days", type=int, default=5, help="trade days per episode")
     rf.add_argument("--news-days", type=int, default=30, help="days of news to read, ending yesterday")
     rf.add_argument("--symbols", help="comma-separated news symbols (default WATCHLIST from the environment)")
+    orp = sub.add_parser("outcomes-report", help="the flags' live track record against ordinary stocks (your own API)")
+    orp.add_argument("--api", default="http://127.0.0.1", help="your PumpWatch address (default the local proxy)")
+    orp.add_argument("--days", type=int, default=90, help="flags raised in the last this many days")
+    orp.add_argument("--summary", help="read a saved /api/v1/outcomes/summary response instead of calling the API")
+    orp.add_argument("--bars", help="bars CSV for the ordinary-stock rates (default ml/data/bars/bars.csv)")
+    orp.add_argument("--labels", help="episodes CSV (default data/labels/episodes.csv)")
+    orp.add_argument("--out", default="data/outcomes-report.json")
     rx = sub.add_parser("real-bench", help="bars-, trades- and news-bench on what real-fetch saved, with one verdict each")
     rx.add_argument("--out", help="report folder (default ml/data/real-bench, gitignored)")
     su = sub.add_parser("suspensions", help="SEC trading suspensions not yet in the label set, for review")
@@ -133,6 +140,12 @@ def main(argv=None):
         out = S.write(rows, Path(a.out))
         new = [r for r in rows if r["in_labels"] == "no"]
         print(f"{len(rows)} suspensions in the feed, {len(new)} not in the label set; review {out}")
+        return
+
+    if a.cmd == "outcomes-report":
+        from . import bars, outcomes
+        eps = labels.load(Path(a.labels) if a.labels else None)
+        outcomes.run(a.api, a.days, Path(a.bars) if a.bars else bars.DEFAULT_OUT / "bars.csv", eps, a.out, a.summary)
         return
 
     if a.cmd == "dump-bench":

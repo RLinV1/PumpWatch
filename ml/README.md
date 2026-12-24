@@ -35,6 +35,8 @@ set -a; . ../.env; set +a
 # all three checks in two commands: fetch everything, then one report with a verdict per opt-in setting
 python -m pumpml real-fetch                  # bars, then trades (days picked from the bars), then watchlist news
 python -m pumpml real-bench                  # prints and writes data/real-bench/report.md and report.json
+# once PumpWatch has run live for a few weeks: the flags' track record against ordinary stocks (docs/ml/flag-outcomes.md)
+python -m pumpml outcomes-report             # reads /api/v1/outcomes/summary from the local proxy
 # or step by step:
 # Alpaca one-minute bars around every labeled episode, then the market-rule score per label class
 python -m pumpml bars-fetch                 # writes data/bars/bars.csv and data/bars/coverage.json
