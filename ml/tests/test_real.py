@@ -53,11 +53,28 @@ def test_bench_collects_each_check_and_its_verdict(tmp_path, monkeypatch):
     assert json.loads((tmp_path / "out" / "report.json").read_text(encoding="utf-8"))["verdicts"] == r["verdicts"]
 
 
-def test_fetch_needs_keys_before_anything_runs(monkeypatch, tmp_path):
+def test_the_alpaca_path_needs_keys_before_anything_runs(monkeypatch, tmp_path):
     monkeypatch.delenv("ALPACA_KEY_ID", raising=False)
     monkeypatch.delenv("ALPACA_SECRET_KEY", raising=False)
     with pytest.raises(SystemExit, match="ALPACA_KEY_ID"):
-        real.fetch(bars_dir=tmp_path, trades_dir=tmp_path, news_dir=tmp_path)
+        real.fetch(bars_dir=tmp_path, trades_dir=tmp_path, news_dir=tmp_path, source="alpaca")
+
+
+def test_the_default_fetch_needs_no_keys_and_skips_trades(monkeypatch, tmp_path):
+    from pumpml import yahoo
+    monkeypatch.delenv("ALPACA_KEY_ID", raising=False)
+    monkeypatch.delenv("ALPACA_SECRET_KEY", raising=False)
+    monkeypatch.setenv("WATCHLIST", "GME")
+    for name in ("fetch",):
+        monkeypatch.setattr(bars, name, lambda *a, **k: (_ for _ in ()).throw(AssertionError("alpaca bars called")))
+        monkeypatch.setattr(trades, name, lambda *a, **k: (_ for _ in ()).throw(AssertionError("alpaca trades called")))
+        monkeypatch.setattr(news, name, lambda *a, **k: (_ for _ in ()).throw(AssertionError("alpaca news called")))
+    monkeypatch.setattr(yahoo, "fetch_bars", lambda *a, **k: [{"bars": 0, "daily_bars": 30}, {"bars": 5, "daily_bars": 9}])
+    monkeypatch.setattr(yahoo, "fetch_news", lambda *a, **k: {"stories": 2, "days": [{"bars": 390}]})
+    done = real.fetch(bars_dir=tmp_path, trades_dir=tmp_path, news_dir=tmp_path, log=lambda m: None)
+    assert done["bars"] == "1 of 2 episodes returned minute bars, 2 daily bars"
+    assert done["trades"].startswith("skipped: no free keyless source")
+    assert done["news"] == "2 stories, bars for 1 news days"
 
 
 def test_a_failed_step_is_reported_and_the_next_one_still_runs(monkeypatch, tmp_path):
@@ -71,7 +88,7 @@ def test_a_failed_step_is_reported_and_the_next_one_still_runs(monkeypatch, tmp_
     monkeypatch.setattr(trades, "fetch", lambda *a, **k: [{"prints": 10}])
     monkeypatch.setattr(news, "fetch", lambda *a, **k: {"stories": 4, "days": [{"bars": 1}]})
     lines = []
-    done = real.fetch(bars_dir=tmp_path, trades_dir=tmp_path, news_dir=tmp_path, log=lines.append)
+    done = real.fetch(bars_dir=tmp_path, trades_dir=tmp_path, news_dir=tmp_path, log=lines.append, source="alpaca")
     assert done == {"bars": "failed: OSError", "trades": "1 of 1 episodes returned trades",
                     "news": "4 stories, bars for 1 news days"}
     assert all("k" != line and "s" != line for line in lines)

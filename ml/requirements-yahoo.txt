@@ -1,0 +1,4 @@
+# Keyless market data for the real-data checks (pumpml/yahoo.py, the default source of bars-fetch, news-fetch and
+# real-fetch). yfinance is Apache-2.0; the data is Yahoo's, for personal non-commercial use under Yahoo's terms.
+# Not needed to serve the scorer, and not in the CI install.
+yfinance==1.9.0

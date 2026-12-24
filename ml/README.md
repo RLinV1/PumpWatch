@@ -27,22 +27,23 @@ Use `--data labels.csv` (columns: `episode_id, ticker, kind, label, window_end, 
 `pumpml/features.py`) once the labeled dataset exists (issue #34), and `--bars bars.csv --watchlist A B` for volatility
 (one-minute bars: `ticker, timestamp, open, high, low, close, volume`).
 
-Real data, run on your own machine (keys come from your environment and are never printed; output goes to the
-gitignored `ml/data/`):
+Real data needs no keys: bars and news come from Yahoo Finance through yfinance (`pip install -r
+requirements-yahoo.txt`; see docs/ml/keyless-data.md for what Yahoo serves and its terms). Output goes to the
+gitignored `ml/data/`. Alpaca is optional (`--source alpaca`, keys from your environment, never printed) and is the only
+source of the trade prints the buy-burst check needs.
 
 ```
-set -a; . ../.env; set +a
-# all three checks in two commands: fetch everything, then one report with a verdict per opt-in setting
-python -m pumpml real-fetch                  # bars, then trades (days picked from the bars), then watchlist news
+# the checks in two commands: fetch everything, then one report with a verdict per opt-in setting
+WATCHLIST=GME,AMC python -m pumpml real-fetch   # Yahoo daily and minute bars, then watchlist news; no keys
 python -m pumpml real-bench                  # prints and writes data/real-bench/report.md and report.json
 # once PumpWatch has run live for a few weeks: the flags' track record against ordinary stocks (docs/ml/flag-outcomes.md)
 python -m pumpml outcomes-report             # reads /api/v1/outcomes/summary from the local proxy
 # or step by step:
-# Alpaca one-minute bars around every labeled episode, then the market-rule score per label class
-python -m pumpml bars-fetch                 # writes data/bars/bars.csv and data/bars/coverage.json
+# bars around every labeled episode, then the market-rule score per label class
+python -m pumpml bars-fetch                 # Yahoo: data/bars/daily.csv (every episode), bars.csv (last 30 days only)
 python -m pumpml bars-bench --out data/bars/report.json
-python -m pumpml dump-bench                 # the opt-in dump signal on the same bars, with its on/off verdict
-# trade prints for a few days of each episode, then the market score with and without the opt-in buy-burst rows
+python -m pumpml dump-bench --daily         # the opt-in dump signal on the daily bars, with its on/off verdict
+# optional, Alpaca keys: trade prints for a few days of each episode, with and without the buy-burst rows
 python -m pumpml trades-fetch --days 5        # writes data/trades/minutes.csv and data/trades/coverage.json
 python -m pumpml trades-bench --out data/trades/report.json
 # 30 days of watchlist news and the bars of each news day, then real news moves with and without stale news
@@ -52,7 +53,7 @@ python -m pumpml news-bench --out data/news/report.json
 python -m pumpml suspensions
 ```
 
-The fetchers space requests to stay under Alpaca's limit (`ALPACA_REQUESTS_PER_MINUTE`, default 180) and retry a
+The Alpaca fetchers space requests to stay under Alpaca's limit (`ALPACA_REQUESTS_PER_MINUTE`, default 180) and retry a
 rate limit, server error or dropped connection up to five times with backoff. Each output file is written beside
 itself as `.tmp` and moved into place only when the step finishes, so stopping a fetch keeps the last complete files.
 trades-bench leaves out days that trades-fetch cut off at its page cap or that failed part way, and says how many.
