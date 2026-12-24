@@ -26,6 +26,13 @@ curl -s 'http://127.0.0.1/api/v1/outcomes?ticker=ABC&limit=10' | jq '.data'
 The summary groups flags by horizon and score band (60 to 79, 80 to 99, 100 or more) with the count, how many dumped,
 how many fell 10% or more from the flag price, and the median return and peak.
 
+To put a number on "ordinary stocks", `python -m pumpml outcomes-report` (in `ml/`) reads that summary from your API
+and measures the control episodes' minute bars from `bars-fetch` the same way: each control trading day's last bar
+stands in for a flag, with its price 1 hour, 1 day and 5 days later and the high in between. It prints each band's
+rates with 95% intervals next to the ordinary-stock rates, then two verdicts: whether any band falls 10% or more
+clearly more often than ordinary stocks at 5 days, and whether the higher bands do so more often than 60 to 79. Each
+waits for 20 flags in a band before it answers. `--summary file.json` reads a saved response instead of calling the API.
+
 What would say the detector works on your watchlist, written before any live outcome was read:
 
 - At 5 days, the share of flags that dumped or fell 10% or more is clearly above what ordinary stocks on the same
