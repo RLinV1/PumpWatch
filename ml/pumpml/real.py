@@ -1,15 +1,16 @@
-"""The three real-data checks in two commands, for the owner's machine (keys in the environment, never printed).
+"""The real-data checks in two commands, for the owner's machine (keys in the environment, never printed).
 
 `python -m pumpml real-fetch` runs bars-fetch, trades-fetch and news-fetch in order (trades picks its days from the bars).
-`python -m pumpml real-bench` runs bars-bench, trades-bench and news-bench on whatever has been fetched and writes one
-report, ml/data/real-bench/report.md (and report.json), that opens with the verdict for each opt-in setting. Each check
-keeps its own decision rule (docs/ml/buy-bursts.md, docs/ml/stale-news.md); this module only runs and collects them.
+`python -m pumpml real-bench` runs bars-bench, dump-bench, trades-bench and news-bench on whatever has been fetched and
+writes one report, ml/data/real-bench/report.md (and report.json), that opens with the verdict for each opt-in setting.
+Each check keeps its own decision rule (docs/ml/buy-bursts.md, docs/ml/stale-news.md, docs/ml/market-signals.md); this
+module only runs and collects them.
 """
 import json
 import os
 from pathlib import Path
 
-from . import bars, labels, news, trades
+from . import bars, dump, labels, news, trades
 
 DEFAULT_REPORT = Path(__file__).resolve().parents[1] / "data" / "real-bench"
 
@@ -64,6 +65,8 @@ def bench(bars_dir=bars.DEFAULT_OUT, trades_dir=trades.DEFAULT_OUT, news_dir=new
     if b.exists():
         results["bars"] = bars.bench(b, eps)
         sections.append(("Market rules on real minute bars (bars-bench)", bars.markdown(results["bars"])))
+        results["dump"] = dump.bench(b, eps)
+        sections.append(("Dump signal on real minute bars (dump-bench)", dump.markdown(results["dump"])))
     t = Path(trades_dir) / "minutes.csv"
     if t.exists():
         results["trades"] = trades.bench(t, eps)
@@ -77,6 +80,8 @@ def bench(bars_dir=bars.DEFAULT_OUT, trades_dir=trades.DEFAULT_OUT, news_dir=new
         else "not measured: run real-fetch (trades) first",
         "pipeline.stale-news": results["news"]["decision"] if "news" in results
         else "not measured: run real-fetch (news) first",
+        "PIPELINE_SIGNALS_DUMP_ENABLED": results["dump"]["decision"] if "dump" in results
+        else "not measured: run real-fetch (bars) first",
     }
     if "bars" in results:
         bc = results["bars"]["by_class"]
@@ -85,7 +90,7 @@ def bench(bars_dir=bars.DEFAULT_OUT, trades_dir=trades.DEFAULT_OUT, news_dir=new
     else:
         verdicts["market rules"] = "not measured: run real-fetch (bars) first"
     report = {"verdicts": verdicts, **results}
-    md = ["# Real-data benchmark", "", "Both opt-in settings stay off unless their line below says turn on.", ""]
+    md = ["# Real-data benchmark", "", "Each opt-in setting stays off unless its line below says turn on.", ""]
     md += [f"- **{k}:** {v}" for k, v in verdicts.items()]
     for title, body in sections:
         md += ["", f"## {title}", "", body]

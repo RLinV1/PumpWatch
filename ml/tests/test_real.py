@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from pumpml import bars, news, real, trades
+from pumpml import bars, dump, news, real, trades
 
 
 def by_class(pump_new, control_new, hype_new, control_before, control_after):
@@ -27,6 +27,7 @@ def test_bench_with_nothing_fetched_says_what_to_run(tmp_path):
     r = real.bench(tmp_path / "b", tmp_path / "t", tmp_path / "n", tmp_path / "out", episodes=[])
     assert r["verdicts"]["pipeline.buy-bursts"].startswith("not measured")
     assert r["verdicts"]["pipeline.stale-news"].startswith("not measured")
+    assert r["verdicts"]["PIPELINE_SIGNALS_DUMP_ENABLED"].startswith("not measured")
     assert (tmp_path / "out" / "report.md").read_text(encoding="utf-8").startswith("# Real-data benchmark")
 
 
@@ -36,6 +37,8 @@ def test_bench_collects_each_check_and_its_verdict(tmp_path, monkeypatch):
         (tmp_path / d / f).write_text("x\n", encoding="utf-8")
     monkeypatch.setattr(bars, "bench", lambda p, eps: {"by_class": {"pump": {"episodes_with_bars": 5, "flagged": 3}}})
     monkeypatch.setattr(bars, "markdown", lambda r: "bars table")
+    monkeypatch.setattr(dump, "bench", lambda p, eps: {"decision": "keep off: fires on 0 of 5 pump episodes"})
+    monkeypatch.setattr(dump, "markdown", lambda r: "dump table")
     monkeypatch.setattr(trades, "bench", lambda p, eps: {"decision": "keep off: 0 new pump flags"})
     monkeypatch.setattr(trades, "markdown", lambda r: "trades table")
     monkeypatch.setattr(news, "bench", lambda n, b: {"decision": "turn on: stale news adds flags on 2.0%"})
@@ -43,9 +46,10 @@ def test_bench_collects_each_check_and_its_verdict(tmp_path, monkeypatch):
     r = real.bench(tmp_path / "b", tmp_path / "t", tmp_path / "n", tmp_path / "out", episodes=[])
     assert r["verdicts"] == {"pipeline.buy-bursts": "keep off: 0 new pump flags",
                              "pipeline.stale-news": "turn on: stale news adds flags on 2.0%",
+                             "PIPELINE_SIGNALS_DUMP_ENABLED": "keep off: fires on 0 of 5 pump episodes",
                              "market rules": "pump 3 of 5 flagged"}
     md = (tmp_path / "out" / "report.md").read_text(encoding="utf-8")
-    assert md.index("pipeline.buy-bursts") < md.index("bars table") < md.index("trades table") < md.index("news table")
+    assert md.index("pipeline.buy-bursts") < md.index("bars table") < md.index("dump table") < md.index("trades table") < md.index("news table")
     assert json.loads((tmp_path / "out" / "report.json").read_text(encoding="utf-8"))["verdicts"] == r["verdicts"]
 
 

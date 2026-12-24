@@ -39,6 +39,7 @@ python -m pumpml real-bench                  # prints and writes data/real-bench
 # Alpaca one-minute bars around every labeled episode, then the market-rule score per label class
 python -m pumpml bars-fetch                 # writes data/bars/bars.csv and data/bars/coverage.json
 python -m pumpml bars-bench --out data/bars/report.json
+python -m pumpml dump-bench                 # the opt-in dump signal on the same bars, with its on/off verdict
 # trade prints for a few days of each episode, then the market score with and without the opt-in buy-burst rows
 python -m pumpml trades-fetch --days 5        # writes data/trades/minutes.csv and data/trades/coverage.json
 python -m pumpml trades-bench --out data/trades/report.json
