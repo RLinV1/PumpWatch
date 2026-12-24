@@ -257,6 +257,8 @@ Spring and context reads stay in Node.
 | `GET /api/v1/tickers/{ticker}/timeline` | Spring | Scores/flags for `from`/`to`; six hours by default, maximum 48 hours |
 | `GET /api/v1/flags?limit=20` | Spring | Recent flags; maximum limit 100 |
 | `GET /api/v1/flags/stream` | Spring | SSE flags/heartbeats; resumes via `Last-Event-ID` |
+| `GET /api/v1/outcomes?limit=30` | Spring | What prices did 1 hour, 1 day and 5 days after recent flags; filter by `ticker`; maximum limit 100 |
+| `GET /api/v1/outcomes/summary?days=90` | Spring | The flags' track record per horizon and score band (see docs/ml/flag-outcomes.md) |
 | `GET /api/v1/market-movers` | Node | Gainers, losers and screened ranges |
 | `GET /api/v1/quotes?symbols=A,B` | Node | Last trade and change vs the previous close for up to 30 symbols (Alpaca snapshots, cached 15 s, server-side keys) |
 | `GET /api/v1/news` | Node | Daily headlines |

@@ -222,4 +222,18 @@ class CommonTest {
         assertThat(Fingerprints.fingerprint("Acme-Corp announces merger")).isEqualTo(base);
         assertThat(base).hasSize(64);
     }
+
+    @Test
+    void flagOutcomesAreValidatedOnHorizonPricesAndTimes() {
+        var good = new FlagOutcome(FlagOutcome.VERSION, T.plusSeconds(3600), "BRK.B", T, 60, 72, "rules-1", 10, 7.4,
+                -0.26, 0.05, -0.295, true, false);
+        assertThat(Validator.validate(good)).isEmpty();
+        var bad = new FlagOutcome(2, T.minusSeconds(1), "bad1", T, 45, Double.NaN, " ", 0, -1, Double.NaN, 0.05, 0.1,
+                false, false);
+        assertThat(Validator.validate(bad)).contains("schemaVersion must be 1 but was 2", "ticker is invalid: bad1",
+                "eventTime must not be before raisedAt", "modelVersion is required", "score must be a finite number",
+                "priceAtFlag must be > 0", "priceAtHorizon must be > 0", "returnAtHorizon must be a finite number",
+                "drawdownFromPeak must be between -1 and 0")
+                .anyMatch(m -> m.startsWith("horizonMinutes must be one of"));
+    }
 }

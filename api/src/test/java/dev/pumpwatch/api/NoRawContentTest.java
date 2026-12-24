@@ -37,8 +37,9 @@ class NoRawContentTest {
         var seen = new HashSet<Class<?>>();
         var offenders = new ArrayList<String>();
         for (Class<?> c : List.of(Envelope.class, Views.ScoreView.class, Views.FlagView.class, dev.pumpwatch.common.Swing.class, Views.Timeline.class,
-                Score.class, Flag.class)) walk(c, seen, offenders);
-        assertThat(seen).contains(Flag.Evidence.class, Flag.Rule.class, Views.ScorePoint.class, Views.FlagMarker.class);
+                Views.OutcomeView.class, Views.OutcomeSummary.class, Score.class, Flag.class)) walk(c, seen, offenders);
+        assertThat(seen).contains(Flag.Evidence.class, Flag.Rule.class, Views.ScorePoint.class, Views.FlagMarker.class,
+                Views.OutcomeBand.class);
         assertThat(offenders).isEmpty();
     }
 

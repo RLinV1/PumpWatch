@@ -1,6 +1,7 @@
 package dev.pumpwatch.api;
 
 import dev.pumpwatch.common.Flag;
+import dev.pumpwatch.common.FlagOutcome;
 import dev.pumpwatch.common.Headers;
 import dev.pumpwatch.common.Json;
 import dev.pumpwatch.common.Score;
@@ -17,7 +18,10 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
-/** Copies scores, flags and market signals (live and replay-run topics) into the read tables. Invalid records are skipped. */
+/**
+ * Copies scores, flags, market signals and flag outcomes (live and replay-run topics) into the read tables. Invalid
+ * records are skipped.
+ */
 @Component
 public class Ingest {
     private static final Logger log = LoggerFactory.getLogger(Ingest.class);
@@ -27,7 +31,8 @@ public class Ingest {
         this.repo = repo;
     }
 
-    @KafkaListener(topicPattern = "(replay\\.[A-Za-z0-9-]+\\.)?(" + Topics.SCORES + "|" + Topics.FLAGS + "|" + Topics.SIGNALS + ")")
+    @KafkaListener(topicPattern = "(replay\\.[A-Za-z0-9-]+\\.)?(" + Topics.SCORES + "|" + Topics.FLAGS + "|" + Topics.SIGNALS + "|"
+            + Topics.FLAG_OUTCOMES + ")")
     public void onRecords(List<ConsumerRecord<String, String>> records) {
         records.forEach(this::handle);
     }
@@ -45,6 +50,9 @@ public class Ingest {
             } else if (r.topic().endsWith(Topics.SIGNALS)) {
                 Signal g = Json.fromJson(r.value(), Signal.class);
                 if (ok(Validator.validate(g), r)) repo.saveSignal(runId, r.topic(), r.partition(), r.offset(), g);
+            } else if (r.topic().endsWith(Topics.FLAG_OUTCOMES)) {
+                FlagOutcome o = Json.fromJson(r.value(), FlagOutcome.class);
+                if (ok(Validator.validate(o), r)) repo.saveOutcome(runId, r.topic(), r.partition(), r.offset(), o);
             } else {
                 Flag f = Json.fromJson(r.value(), Flag.class);
                 if (ok(Validator.validate(f), r)) repo.saveFlag(runId, r.topic(), r.partition(), r.offset(), f);
