@@ -3,6 +3,8 @@ package dev.pumpwatch.api;
 import dev.pumpwatch.api.Views.Envelope;
 import dev.pumpwatch.api.Views.FlagMarker;
 import dev.pumpwatch.api.Views.FlagView;
+import dev.pumpwatch.api.Views.OutcomeSummary;
+import dev.pumpwatch.api.Views.OutcomeView;
 import dev.pumpwatch.api.Views.ScorePoint;
 import dev.pumpwatch.api.Views.ScoreView;
 import dev.pumpwatch.api.Views.SignalView;
@@ -86,6 +88,30 @@ public class ApiController {
         String t = ticker == null ? null : ticker.trim().toUpperCase(java.util.Locale.ROOT);
         if (t != null && !TICKER.matcher(t).matches()) throw new BadRequest("invalid ticker");
         return Envelope.of(repo.recentSignals(run(runId), t, kind, limit));
+    }
+
+    static final int MAX_OUTCOME_DAYS = 3650;
+
+    /** What prices did after recent flags, newest flag first, one row per horizon; filter by ticker. */
+    @GetMapping("/api/v1/outcomes")
+    Envelope<List<OutcomeView>> outcomes(@RequestParam(defaultValue = "30") int limit,
+                                         @RequestParam(required = false) String ticker,
+                                         @RequestParam(required = false) String runId) {
+        if (limit < 1 || limit > MAX_FLAGS) throw new BadRequest("limit must be between 1 and " + MAX_FLAGS);
+        String t = ticker == null ? null : ticker.trim().toUpperCase(java.util.Locale.ROOT);
+        if (t != null && !TICKER.matcher(t).matches()) throw new BadRequest("invalid ticker");
+        return Envelope.of(repo.recentOutcomes(run(runId), t, limit));
+    }
+
+    /** The flags' track record over the last `days` days, per horizon and score band. */
+    @GetMapping("/api/v1/outcomes/summary")
+    Envelope<OutcomeSummary> outcomeSummary(@RequestParam(defaultValue = "90") int days,
+                                            @RequestParam(required = false) String runId) {
+        if (days < 1 || days > MAX_OUTCOME_DAYS) throw new BadRequest("days must be between 1 and " + MAX_OUTCOME_DAYS);
+        String run = run(runId);
+        // a replay run's flags carry the replayed market's dates, so its whole history is summarised
+        Instant since = run.equals(RunIds.LIVE) ? Instant.now().minus(Duration.ofDays(days)) : Instant.EPOCH;
+        return Envelope.of(new OutcomeSummary(days, since, repo.outcomeSummary(run, since)));
     }
 
     @GetMapping("/api/v1/flags/stream")
