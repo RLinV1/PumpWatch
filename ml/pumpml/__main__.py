@@ -1,4 +1,4 @@
-"""python -m pumpml train|evaluate|vol-baseline|vol-train|vol-evaluate|replay-bench|bars-fetch|bars-bench|trades-fetch|trades-bench|news-fetch|news-bench|real-fetch|real-bench|suspensions|crypto-fetch|crypto-bench|crypto-warn   (add --synthetic to use the fixture data)"""
+"""python -m pumpml train|evaluate|vol-baseline|vol-train|vol-evaluate|replay-bench|bars-fetch|bars-bench|dump-bench|trades-fetch|trades-bench|news-fetch|news-bench|real-fetch|real-bench|suspensions|crypto-fetch|crypto-bench|crypto-warn   (add --synthetic to use the fixture data)"""
 import argparse
 import json
 from pathlib import Path
@@ -56,6 +56,10 @@ def main(argv=None):
     bb.add_argument("--bars", help="bars CSV (default ml/data/bars/bars.csv)")
     bb.add_argument("--labels", help="episodes CSV (default data/labels/episodes.csv)")
     bb.add_argument("--out", help="write the full report here as JSON")
+    db = sub.add_parser("dump-bench", help="replay the opt-in dump signal on recorded minute bars, with its on/off verdict")
+    db.add_argument("--bars", help="bars CSV (default ml/data/bars/bars.csv)")
+    db.add_argument("--labels", help="episodes CSV (default data/labels/episodes.csv)")
+    db.add_argument("--out", default="data/bars/dump-report.json", help="full report as JSON (default under ml/data)")
     tf = sub.add_parser("trades-fetch", help="download Alpaca trade prints for a few days of each episode (your keys, your machine)")
     tf.add_argument("--labels", help="episodes CSV (default data/labels/episodes.csv)")
     tf.add_argument("--out", help="output folder (default ml/data/trades, gitignored)")
@@ -129,6 +133,12 @@ def main(argv=None):
         out = S.write(rows, Path(a.out))
         new = [r for r in rows if r["in_labels"] == "no"]
         print(f"{len(rows)} suspensions in the feed, {len(new)} not in the label set; review {out}")
+        return
+
+    if a.cmd == "dump-bench":
+        from . import bars, dump
+        eps = labels.load(Path(a.labels) if a.labels else None)
+        dump.run(Path(a.bars) if a.bars else bars.DEFAULT_OUT / "bars.csv", eps, a.out)
         return
 
     if a.cmd in ("bars-fetch", "bars-bench"):
