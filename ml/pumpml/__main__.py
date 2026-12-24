@@ -1,4 +1,4 @@
-"""python -m pumpml train|evaluate|vol-baseline|vol-train|vol-evaluate|replay-bench|bars-fetch|bars-bench|trades-fetch|trades-bench|news-fetch|news-bench|real-fetch|real-bench|suspensions|crypto-fetch|crypto-bench   (add --synthetic to use the fixture data)"""
+"""python -m pumpml train|evaluate|vol-baseline|vol-train|vol-evaluate|replay-bench|bars-fetch|bars-bench|trades-fetch|trades-bench|news-fetch|news-bench|real-fetch|real-bench|suspensions|crypto-fetch|crypto-bench|crypto-warn   (add --synthetic to use the fixture data)"""
 import argparse
 import json
 from pathlib import Path
@@ -91,7 +91,17 @@ def main(argv=None):
     cb.add_argument("--chunk", default="25S", choices=["5S", "15S", "25S"])
     cb.add_argument("--seeds", type=int, default=3, help="seeds for the learned models")
     cb.add_argument("--out", default="data/crypto-bench.json")
+    cw = sub.add_parser("crypto-warn", help="held-out early-warning benchmark: alerts before a crypto pump starts")
+    cw.add_argument("--data", help="folder from crypto-fetch (default ml/data/sapienza)")
+    cw.add_argument("--chunk", default="25S", choices=["5S", "15S", "25S"])
+    cw.add_argument("--out", default="data/early-warning.json")
     a = p.parse_args(argv)
+
+    if a.cmd == "crypto-warn":
+        from . import crypto_bench as C
+        from . import early_warning as W
+        W.run(Path(a.data) if a.data else C.DEFAULT_DIR, a.chunk, a.out)
+        return
 
     if a.cmd in ("crypto-fetch", "crypto-bench"):
         from . import crypto_bench as C

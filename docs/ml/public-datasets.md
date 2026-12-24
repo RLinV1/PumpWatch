@@ -144,6 +144,12 @@ On shorter chunks it does no better and sometimes much worse, with the same inpu
 At 5 seconds, 20 chunks of context is under two minutes and the lags mostly measure noise, so at a strict false alarm
 budget it misses far more pumps than the rule. That settles it for this set: keep the rule.
 
+## Early warning (Dec 24, 2026)
+
+A separate check asked whether trading in the hour before the start gives a usable warning. It does on about 1 in 5
+held-out pumps at one false alarm every two coin-days, which is close to what the start detector already gives when
+read early. Details and the negative results are in [early-warning.md](early-warning.md).
+
 ## What it means for PumpWatch
 
 - **Real coordinated pumps are easy on their own trades.** Every scorer caught 90% or more within a minute. These are
