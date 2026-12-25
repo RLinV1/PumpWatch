@@ -48,6 +48,10 @@ function timelineAt(ticker, from, to, flags) {
   }));
   const markers = flags.filter((f) => f.ticker === ticker && Date.parse(f.raisedAt) >= from && Date.parse(f.raisedAt) <= to)
     .map((f) => ({ id: f.id, at: f.raisedAt, score: f.evidence.score }));
+  for (const marker of markers) {
+    const sample = scores.find((point) => point.at === marker.at);
+    if (sample) sample.score = marker.score;
+  }
   return { ticker, from: iso(from), to: iso(to), scores, flags: markers };
 }
 

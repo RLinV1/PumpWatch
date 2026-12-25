@@ -63,6 +63,7 @@ test("an exact mock flag link retains the recorded flag and its time axis", asyn
   assert.equal(mode, "mock");
   assert.deepEqual(data.flag, flag);
   assert.equal(data.timeline.to, flag.raisedAt);
+  assert.equal(data.timeline.scores.at(-1).score, flag.evidence.score);
   assert.deepEqual(data.timeline.flags, [{ id: flag.id, at: flag.raisedAt, score: flag.evidence.score }]);
   assert.equal(data.staleSources, null);
   assert.equal((await fetch(`${base}/api/v1/flags/${flag.id + 100}`)).status, 404);
