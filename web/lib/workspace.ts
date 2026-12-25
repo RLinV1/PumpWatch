@@ -6,7 +6,7 @@ export const PRESETS: Record<string, Workspace> = {
   monitor: { name: "monitor", panels: ["watchlist", "chart", "flags"] },
   research: { name: "research", panels: ["lookup", "news", "sentiment"] },
 };
-const IDS = new Set<string>([...PRESETS.default.panels, "lookup"]);
+const IDS = new Set<string>([...PRESETS.default.panels, "lookup", "record"]);
 const KEY = "pumpwatch:workspace:v1";
 
 // Ids that are not panels any more (older saved layouts) are dropped.

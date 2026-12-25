@@ -1,5 +1,5 @@
 // The terminal command line. Pure, so the grammar is testable without a browser.
-export type Panel = "watchlist" | "chart" | "flags" | "news" | "sentiment" | "movers" | "lookup";
+export type Panel = "watchlist" | "chart" | "flags" | "news" | "sentiment" | "movers" | "lookup" | "record";
 
 export type Command =
   | { type: "empty" }
@@ -25,6 +25,7 @@ export const PANELS: { id: Panel; number: number; mnemonic: string; title: strin
   { id: "sentiment", number: 5, mnemonic: "SENT", title: "Sentiment", aliases: ["SENTIMENT"] },
   { id: "movers", number: 6, mnemonic: "MOV", title: "Movers", aliases: ["MOVERS"] },
   { id: "lookup", number: 7, mnemonic: "LOOK", title: "Stock lookup", aliases: ["DES", "LOOKUP"] },
+  { id: "record", number: 8, mnemonic: "REC", title: "Track record", aliases: ["RECORD", "TRACK"] },
 ];
 
 const TICKER = /^[A-Z]{1,5}(?:\.[A-Z]{1,2})?$/; // BRK.B too, as the API and context routes accept
