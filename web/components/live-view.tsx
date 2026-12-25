@@ -11,6 +11,7 @@ import { MoversPanel, NewsPanel, SentimentPanel } from "@/components/market-cont
 import { useAssistant } from "@/components/assistant-panel";
 import { AssistantWidget } from "@/components/assistant-widget";
 import { LookupPanel, useLookup } from "@/components/lookup-panel";
+import { TrackRecordPanel } from "@/components/track-record";
 import { flagContext } from "@/lib/flag-context";
 import { Message, Panel, Skeleton, Stale, Swing, Verdict, dirTone, modeTag, money, signed } from "@/components/term-panel";
 import { openFlagStream } from "@/lib/stream";
@@ -26,10 +27,10 @@ import { WorkspaceToolbar } from "@/components/workspace-toolbar";
 import { parseWorkspace, readWorkspace, revealPanel, saveWorkspace, subscribeWorkspace, type Workspace } from "@/lib/workspace";
 
 const DOWN = { title: "Risk data unavailable", body: "The latest data could not be loaded. Retry, or use the simulated detector while the feed recovers." };
-const ELEMENT: Record<PanelId, string> = { watchlist: "watchlist", chart: "score-chart", flags: "flags", news: "stock-news", sentiment: "stock-sentiment", movers: "market-movers", lookup: "lookup" };
+const ELEMENT: Record<PanelId, string> = { watchlist: "watchlist", chart: "score-chart", flags: "flags", news: "stock-news", sentiment: "stock-sentiment", movers: "market-movers", lookup: "lookup", record: "track-record" };
 const HELP: [string, string][] = [
   ["GME <GO>", "Select a ticker (1 to 5 letters). Chart, news and sentiment follow it."],
-  ["WL  GR  FLAG  NEWS  SENT  MOV  LOOK", "Jump to a panel. The panel numbers 1 to 7 work too."],
+  ["WL  GR  FLAG  NEWS  SENT  MOV  LOOK  REC", "Jump to a panel. The panel numbers 1 to 8 work too. REC is the flags' track record: what prices did after past flags."],
   ["ASK Why is GME flagged?", "Ask the flag assistant in the chat at the bottom right. It explains flags and risk, with cited sources and no buy or sell advice. Says whether Gemini or the mock agent answered. ASK alone opens the chat; the Ask button on a flag sends its evidence."],
   ["MODE", "Say whether the data is mock or live."],
   ["LOOK GME  /  DES GME", "Stock lookup (panel 7): snapshot, performance, indicators, beta and volatility."],
@@ -576,6 +577,7 @@ export function LiveView() {
             ))}
             {id === "movers" && <MoversPanel state={movers} selectedTicker={ticker} active={active === id} onPick={setPick} />}
             {id === "lookup" && <LookupPanel state={lookup.state} onRetry={(t) => void lookup.look(t)} active={active === id} />}
+            {id === "record" && <TrackRecordPanel refreshKey={refreshKey} active={active === id} />}
             </PanelShown.Provider>
           </div>
         ))}

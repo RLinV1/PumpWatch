@@ -74,3 +74,7 @@ test("a share-class ticker such as BRK.B can be typed and added", () => {
   assert.deepEqual(parseCommand("brk.b"), { type: "select", ticker: "BRK.B" });
   assert.equal(parseCommand("BRK.").type === "select", false);
 });
+
+test("REC, RECORD, TRACK and 8 open the track record panel", () => {
+  for (const input of ["REC", "record", "8", "TRACK"]) assert.deepEqual(parseCommand(input), { type: "panel", panel: "record" }, input);
+});

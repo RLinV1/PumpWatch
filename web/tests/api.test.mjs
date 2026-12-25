@@ -247,3 +247,15 @@ test("fired rules are optional and must be named with finite numbers", () => {
   assert.equal(api.parseFlagEvent(overflow), null);
   assert.equal(api.parseFlagEvent(event(Array(21).fill(rule))), null);
 });
+
+test("the track record contract accepts real bands and rejects impossible counts", async () => {
+  const band = { horizonMinutes: 7200, band: "60-79", flags: 20, dumped: 4, fellTenPercent: 7, medianReturn: -0.04, medianPeakReturn: 0.09, noTrade: 0 };
+  const good = { days: 90, since: "2026-09-26T00:00:00Z", bands: [band] };
+  globalThis.fetch = async () => Response.json({ notice: api.NOTICE, data: good });
+  assert.deepEqual((await api.get("/api/v1/outcomes/summary?days=90")).data, good);
+  for (const data of [{ ...good, bands: [{ ...band, dumped: 21 }] }, { ...good, bands: [{ ...band, horizonMinutes: 45 }] },
+    { ...good, bands: [{ ...band, band: "0-59" }] }, { ...good, days: 0 }, { ...good, bands: [{ ...band, medianReturn: -2 }] }]) {
+    globalThis.fetch = async () => Response.json({ notice: api.NOTICE, data });
+    await assert.rejects(api.get("/api/v1/outcomes/summary?days=90"), /Invalid API data/);
+  }
+});

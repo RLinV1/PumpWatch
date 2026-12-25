@@ -36,3 +36,8 @@ test("layouts that list retired panel ids drop those ids", () => {
   assert.deepEqual(parseWorkspace(old("custom", ["retired", "assistant"])), PRESETS.default); // nothing left: fall back
   for (const preset of Object.values(PRESETS)) assert.ok(!preset.panels.includes("assistant"));
 });
+
+test("a saved layout with the track record panel keeps it", () => {
+  const w = parseWorkspace(JSON.stringify({ name: "custom", panels: ["flags", "record"] }));
+  assert.deepEqual(w, { name: "custom", panels: ["flags", "record"] });
+});
