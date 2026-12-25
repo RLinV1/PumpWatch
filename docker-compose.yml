@@ -1,6 +1,11 @@
 name: pumpwatch
 
 # Every container keeps at most 3 log files of 10 MB, so logs cannot fill the VM disk (the default has no cap).
+# Every container also has a memory cap (mem_limit, set per service below and overridable with <SERVICE>_MEM_LIMIT),
+# so one runaway process is restarted on its own instead of taking the 8 GB VM down. The caps were set by judgement
+# with headroom, not measured under load; ContainerMemoryHigh and ContainerOomKilled in the alerts say when to raise one.
+# The four Java services size their heap from their cap (60%, the rest for metaspace, threads and RocksDB) and exit on
+# an OutOfMemoryError, so the restart policy brings them back (JVM_OPTIONS replaces both).
 x-logging: &default-logging
   driver: json-file
   options:
@@ -10,6 +15,7 @@ x-logging: &default-logging
 services:
   kafka:
     logging: *default-logging
+    mem_limit: ${KAFKA_MEM_LIMIT:-1536m}
     image: apache/kafka:3.9.1
     restart: unless-stopped
     ports:
@@ -57,6 +63,7 @@ services:
 
   postgres:
     logging: *default-logging
+    mem_limit: ${POSTGRES_MEM_LIMIT:-1g}
     image: postgres:17
     restart: unless-stopped
     ports:
@@ -75,6 +82,7 @@ services:
 
   connectors:
     logging: *default-logging
+    mem_limit: ${CONNECTORS_MEM_LIMIT:-768m}
     profiles: ["apps"]
     build:
       context: .
@@ -85,6 +93,7 @@ services:
       - path: .env
         required: false
     environment:
+      JAVA_TOOL_OPTIONS: ${JVM_OPTIONS:--XX:MaxRAMPercentage=60 -XX:+ExitOnOutOfMemoryError}
       KAFKA_BOOTSTRAP: kafka:19092
       POSTGRES_URL: jdbc:postgresql://postgres:5432/pumpwatch
     depends_on:
@@ -106,6 +115,7 @@ services:
 
   replay:
     logging: *default-logging
+    mem_limit: ${REPLAY_MEM_LIMIT:-768m}
     profiles: ["apps"]
     build:
       context: .
@@ -116,6 +126,7 @@ services:
       - path: .env
         required: false
     environment:
+      JAVA_TOOL_OPTIONS: ${JVM_OPTIONS:--XX:MaxRAMPercentage=60 -XX:+ExitOnOutOfMemoryError}
       KAFKA_BOOTSTRAP: kafka:19092
       POSTGRES_URL: jdbc:postgresql://postgres:5432/pumpwatch
       REPLAY_PORT: "8081"
@@ -138,6 +149,7 @@ services:
 
   pipeline:
     logging: *default-logging
+    mem_limit: ${PIPELINE_MEM_LIMIT:-1536m}
     profiles: ["apps"]
     build:
       context: .
@@ -148,6 +160,7 @@ services:
       - path: .env
         required: false
     environment:
+      JAVA_TOOL_OPTIONS: ${JVM_OPTIONS:--XX:MaxRAMPercentage=60 -XX:+ExitOnOutOfMemoryError}
       KAFKA_BOOTSTRAP: kafka:19092
       PIPELINE_PORT: "8082"
     depends_on:
@@ -167,6 +180,7 @@ services:
 
   api:
     logging: *default-logging
+    mem_limit: ${API_MEM_LIMIT:-768m}
     profiles: ["apps"]
     build:
       context: .
@@ -177,6 +191,7 @@ services:
       - path: .env
         required: false
     environment:
+      JAVA_TOOL_OPTIONS: ${JVM_OPTIONS:--XX:MaxRAMPercentage=60 -XX:+ExitOnOutOfMemoryError}
       KAFKA_BOOTSTRAP: kafka:19092
       POSTGRES_URL: jdbc:postgresql://postgres:5432/pumpwatch
       API_PORT: "8083"
@@ -201,6 +216,7 @@ services:
 
   web:
     logging: *default-logging
+    mem_limit: ${WEB_MEM_LIMIT:-512m}
     profiles: ["apps"]
     build:
       context: ./web
@@ -220,6 +236,7 @@ services:
   # deploy/up.sh pins it to mock data on the public VM.
   research:
     logging: *default-logging
+    mem_limit: ${RESEARCH_MEM_LIMIT:-1g}
     profiles: ["apps"]
     build:
       context: ./research
@@ -240,6 +257,7 @@ services:
 
   proxy:
     logging: *default-logging
+    mem_limit: ${PROXY_MEM_LIMIT:-128m}
     profiles: ["apps"]
     image: caddy:2-alpine
     environment:
@@ -257,6 +275,7 @@ services:
 
   prometheus:
     logging: *default-logging
+    mem_limit: ${PROMETHEUS_MEM_LIMIT:-512m}
     profiles: ["observability"]
     image: prom/prometheus:v3.5.0
     command:
@@ -272,6 +291,7 @@ services:
 
   blackbox:
     logging: *default-logging
+    mem_limit: ${BLACKBOX_MEM_LIMIT:-64m}
     profiles: ["observability"]
     image: prom/blackbox-exporter:v0.27.0
     command: ["--config.file=/etc/blackbox/blackbox.yml"]
@@ -281,6 +301,7 @@ services:
 
   cadvisor:
     logging: *default-logging
+    mem_limit: ${CADVISOR_MEM_LIMIT:-256m}
     profiles: ["observability"]
     image: gcr.io/cadvisor/cadvisor:v0.52.1
     command: ["--docker=unix:///nonexistent.sock", "--containerd=/var/run/containerd/containerd.sock", "--containerd-namespace=moby", "--docker_only=false", "--store_container_labels=false", "--housekeeping_interval=15s"]
@@ -296,6 +317,7 @@ services:
 
   loki:
     logging: *default-logging
+    mem_limit: ${LOKI_MEM_LIMIT:-384m}
     profiles: ["observability"]
     image: grafana/loki:3.5.3
     command: ["-config.file=/etc/loki/loki.yml"]
@@ -306,6 +328,7 @@ services:
 
   alloy:
     logging: *default-logging
+    mem_limit: ${ALLOY_MEM_LIMIT:-256m}
     profiles: ["observability"]
     image: grafana/alloy:v1.10.0
     command: ["run", "--storage.path=/var/lib/alloy/data", "/etc/alloy/config.alloy"]
@@ -318,6 +341,7 @@ services:
 
   grafana:
     logging: *default-logging
+    mem_limit: ${GRAFANA_MEM_LIMIT:-256m}
     profiles: ["observability"]
     image: grafana/grafana:12.1.0
     ports:

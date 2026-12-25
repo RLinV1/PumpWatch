@@ -38,6 +38,30 @@ Stop it with `docker compose --profile observability stop`. Data stays in the `p
 Measured on Docker Desktop, the six containers use about 0.8 GB of memory together. That is
 why they stay off the 8 GB public VM.
 
+## Memory caps
+
+Every container in `docker-compose.yml` has a memory cap (`mem_limit`), so one process that grows without bound is
+killed and restarted on its own instead of taking the whole VM down. The caps were set by judgement with headroom, not
+measured under load, and each can be changed in `.env` with `<SERVICE>_MEM_LIMIT` (for example
+`PIPELINE_MEM_LIMIT=2g`).
+
+| Service | Cap | Service | Cap |
+| --- | --- | --- | --- |
+| kafka | 1536m | research | 1g |
+| postgres | 1g | proxy | 128m |
+| connectors | 768m | prometheus | 512m |
+| replay | 768m | blackbox | 64m |
+| pipeline | 1536m | cadvisor | 256m |
+| api | 768m | loki | 384m |
+| web | 512m | alloy | 256m |
+|  |  | grafana | 256m |
+
+The caps are limits, not reservations, so together they can exceed the VM's memory. The Java services take 60% of
+their cap as heap (the rest is for metaspace, threads and the pipeline's RocksDB state stores) and exit on an
+OutOfMemoryError so the restart policy brings them back; `JVM_OPTIONS` replaces both settings. `ContainerMemoryHigh`
+and `ContainerOomKilled` below say when a cap is too small: raise that service's cap, or look for a leak if its memory
+keeps climbing.
+
 ## What each check means
 
 The blackbox exporter calls each address from inside the Compose network every 15 seconds. A
@@ -115,6 +139,8 @@ rules) and at http://127.0.0.1:9090/alerts. Nothing sends a notification.
 | `ScorerDropping` | The scorer drops unreadable input for 5 minutes |
 | `ConnectorDeadLetters` | A connector dead-letters a record in the last 10 minutes |
 | `ConnectorStalled` | A connector's last successful fetch is older than 2 minutes for 5 minutes |
+| `ContainerMemoryHigh` | A container uses more than 90% of its memory cap for 10 minutes |
+| `ContainerOomKilled` | A container hit its memory cap and the kernel killed it in the last 10 minutes |
 
 `FlagLatencyHigh` fires whenever the detector flags live data. The feature stage waits 2 minutes for late data before it scores a window, and latency counts from the window's end, so every live flag takes at least 2 minutes. One flag is enough: the alert fires about 5 minutes after it and clears about 15 minutes after the last one. It also fires during a replay of old data, or while the pipeline catches up after a restart, because latency then equals the data's age. None of this means the detector is broken. The 60 second target stays as the PRD sets it; meeting it needs a shorter grace or a different start point for the measurement, which is a separate decision.
 
