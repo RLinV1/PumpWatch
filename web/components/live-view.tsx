@@ -27,7 +27,7 @@ import { WorkspaceToolbar } from "@/components/workspace-toolbar";
 import { parseWorkspace, readWorkspace, revealPanel, saveWorkspace, subscribeWorkspace, type Workspace } from "@/lib/workspace";
 
 const DOWN = { title: "Risk data unavailable", body: "The latest data could not be loaded. Retry, or use the simulated detector while the feed recovers." };
-const ELEMENT: Record<PanelId, string> = { watchlist: "watchlist", chart: "score-chart", flags: "flags", news: "stock-news", sentiment: "stock-sentiment", movers: "market-movers", lookup: "lookup" };
+const ELEMENT: Record<PanelId, string> = { watchlist: "watchlist", chart: "score-chart", flags: "flags", news: "stock-news", sentiment: "stock-sentiment", movers: "market-movers", lookup: "lookup", record: "track-record" };
 const HELP: [string, string][] = [
   ["GME <GO>", "Select a ticker (1 to 5 letters). Chart, news and sentiment follow it."],
   ["WL  GR  FLAG  NEWS  SENT  MOV  LOOK  REC", "Jump to a panel. The panel numbers 1 to 8 work too. REC is the flags' track record: what prices did after past flags."],
