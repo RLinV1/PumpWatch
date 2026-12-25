@@ -4,17 +4,48 @@ import { useSearchParams } from "next/navigation";
 import { FlagRules } from "./flag-rules";
 import { LiveChart } from "./live-chart";
 import { Message, Verdict } from "./term-panel";
-import { clock, type FlagDetail, type PriceBars } from "@/lib/api";
+import { clock, type FlagDetail, type Observation, type PriceBars } from "@/lib/api";
 import { useApi } from "@/lib/use-api";
 
+function historyRows({ flag, timeline, computedAt }: FlagDetail) {
+  const { evidence, raisedAt } = flag;
+  const timing = evidence.timing;
+  const rows: { at: string; label: string; note?: string; emphasis?: boolean }[] = [];
+  const first = timeline.scores[0];
+  const change = first && timeline.scores.find((point) => Math.abs(point.score - first.score) >= 10);
+  if (first) rows.push({ at: first.at, label: `Opening score of ${Math.round(first.score)}` });
+  if (change) rows.push({ at: change.at, label: `Score reached ${Math.round(change.score)}`,
+    note: "First change of at least 10 points from the opening score" });
+
+  function observation(label: string, point: Observation | null) {
+    if (!point) return;
+    let note = "Arrival time unavailable";
+    if (point.receivedAt) {
+      const late = Date.parse(point.receivedAt) > Date.parse(raisedAt);
+      note = `Received at ${clock(point.receivedAt)}${late ? " · Late arrival after window close" : ""}`;
+    }
+    rows.push({ at: point.at, label, note });
+  }
+  if (timing) {
+    observation("First post in the scored window", timing.firstPost);
+    observation("First trade in the scored window", timing.firstTrade);
+    observation("Most recent catalyst in the lookback", timing.latestCatalyst);
+  }
+  const estimate = timing?.estimatedOrganicPosts;
+  rows.push({ at: raisedAt, label: `Flag raised · ${evidence.postCount} posts and ${evidence.tradeCount} trades observed`,
+    emphasis: true, note: estimate == null ? undefined : `Estimated organic posts in this window · ${estimate.toFixed(1)}` });
+  if (computedAt && Date.parse(computedAt) > Date.parse(raisedAt)) {
+    rows.push({ at: computedAt, label: "Score recorded", note: "Processing time after the window closed" });
+  }
+  return rows.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+}
+
 function Evidence({ detail, mock }: { detail: FlagDetail; mock: boolean }) {
-  const { flag, timeline, staleSources, computedAt } = detail;
+  const { flag, timeline, staleSources } = detail;
   const { evidence } = flag;
   const price = useApi<PriceBars>(
     `/api/v1/tickers/${flag.ticker}/bars?from=${encodeURIComponent(timeline.from)}&to=${encodeURIComponent(timeline.to)}`, 3600e3,
   );
-  const first = timeline.scores[0];
-  const change = first && timeline.scores.find((point) => Math.abs(point.score - first.score) >= 10);
   const catalyst = evidence.catalyst;
 
   return (
@@ -35,28 +66,15 @@ function Evidence({ detail, mock }: { detail: FlagDetail; mock: boolean }) {
       </section>
 
       <ol className="mt-5 divide-y divide-line border-y border-line" aria-label="Evidence timeline">
-        {first && (
-          <li className="grid grid-cols-[7rem_1fr] gap-3 p-3">
-            <time dateTime={first.at} className="text-mute">{clock(first.at)}</time>
-            <span>First retained score in this view: {Math.round(first.score)}.</span>
+        {historyRows(detail).map(({ at, label, note, emphasis }) => (
+          <li key={label} className="grid grid-cols-[5rem_1fr] gap-3 py-3 sm:grid-cols-[7rem_1fr] sm:px-3">
+            <time dateTime={at} title={new Date(at).toLocaleString()} className={emphasis ? "text-yellow" : "text-mute"}>{clock(at)}</time>
+            <div>
+              <span className={emphasis ? "text-yellow" : "text-white"}>{label}</span>
+              {note && <p className="mt-1 text-xs text-mute">{note}</p>}
+            </div>
           </li>
-        )}
-        {change && (
-          <li className="grid grid-cols-[7rem_1fr] gap-3 p-3">
-            <time dateTime={change.at} className="text-mute">{clock(change.at)}</time>
-            <span>First score at least 10 points from the opening value: {Math.round(change.score)}.</span>
-          </li>
-        )}
-        <li className="grid grid-cols-[7rem_1fr] gap-3 p-3">
-          <time dateTime={flag.raisedAt} className="text-yellow">{clock(flag.raisedAt)}</time>
-          <span>Flag raised. The scored window counted {evidence.postCount} posts and {evidence.tradeCount} trades.</span>
-        </li>
-        {computedAt && Date.parse(computedAt) > Date.parse(flag.raisedAt) && (
-          <li className="grid grid-cols-[7rem_1fr] gap-3 p-3">
-            <time dateTime={computedAt} className="text-mute">{clock(computedAt)}</time>
-            <span>Flag-window score recorded after the event time.</span>
-          </li>
-        )}
+        ))}
       </ol>
 
       <dl className="mt-5 space-y-3 text-sm">
@@ -70,7 +88,7 @@ function Evidence({ detail, mock }: { detail: FlagDetail; mock: boolean }) {
           <dt className="font-semibold text-accent">Feed freshness at scoring</dt>
           <dd>{staleSources === null ? "No source status was recorded for this flag." :
             staleSources.length ? `Stale sources: ${staleSources.join(", ")}.` : "No feeds were marked stale."}</dd>
-          <dd className="text-mute">Arrival times for individual posts, trades and catalysts are unavailable.</dd>
+          {!evidence.timing && <dd className="text-mute">Observation times were not retained for this flag.</dd>}
         </div>
       </dl>
       <div className="mt-5">

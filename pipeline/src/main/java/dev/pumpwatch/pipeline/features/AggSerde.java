@@ -1,6 +1,8 @@
 package dev.pumpwatch.pipeline.features;
 
 import dev.pumpwatch.common.Json;
+import dev.pumpwatch.common.Flag.Observation;
+import java.time.Instant;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -31,7 +33,9 @@ public final class AggSerde implements Serde<Agg> {
     /** Format marker; JSON values start with '{' (0x7B) instead. */
     static final byte VERSION = 1;
     /** Record components this version writes; {@code AggSerdeTest} compares it with {@link Agg}. */
-    static final int FIELDS = 15;
+    static final int FIELDS = 17;
+    // V1 readers finish after bursts, so they can still read the prefix during a rolling upgrade.
+    static final byte TIMING_VERSION = 2;
 
     @Override
     public Serializer<Agg> serializer() {
@@ -81,6 +85,10 @@ public final class AggSerde implements Serde<Agg> {
                 out.writeInt(e.getValue());
             }
             out.writeLong(a.bursts());
+            out.writeByte(TIMING_VERSION);
+            writeObservation(out, a.firstPost());
+            writeObservation(out, a.firstTrade());
+            for (Cat c : a.cats()) writeArrival(out, c.receivedAt());
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -120,11 +128,45 @@ public final class AggSerde implements Serde<Agg> {
             Map<Long, Integer> prints = n == 0 ? Map.of() : new TreeMap<>();
             for (int i = 0; i < n; i++) prints.put(in.readLong(), in.readInt());
             long bursts = in.readLong();
+            Observation post = null, trade = null;
+            if (in.available() > 0) {
+                if (in.readByte() != TIMING_VERSION) throw new IllegalArgumentException("unknown Agg timing format");
+                post = readObservation(in);
+                trade = readObservation(in);
+                for (int i = 0; i < cats.size(); i++) {
+                    Cat c = cats.get(i);
+                    cats.set(i, new Cat(c.ms(), c.kind(), c.source(), c.items(), readArrival(in)));
+                }
+            }
             return new Agg(mentions, authors, newAccounts, hashes, trades, volume, dollarMicros, secs, ms, cats, scored,
-                    promo, campaign, prints, bursts);
+                    promo, campaign, prints, bursts, post, trade);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    private static void writeArrival(DataOutputStream out, Instant time) throws IOException {
+        out.writeBoolean(time != null);
+        if (time != null) {
+            out.writeLong(time.getEpochSecond());
+            out.writeInt(time.getNano());
+        }
+    }
+
+    private static Instant readArrival(DataInputStream in) throws IOException {
+        return in.readBoolean() ? Instant.ofEpochSecond(in.readLong(), in.readInt()) : null;
+    }
+
+    private static void writeObservation(DataOutputStream out, Observation point) throws IOException {
+        out.writeBoolean(point != null);
+        if (point != null) {
+            out.writeLong(point.at().toEpochMilli());
+            writeArrival(out, point.receivedAt());
+        }
+    }
+
+    private static Observation readObservation(DataInputStream in) throws IOException {
+        return in.readBoolean() ? new Observation(Instant.ofEpochMilli(in.readLong()), readArrival(in)) : null;
     }
 
     private static void writeNullable(DataOutputStream out, String s) throws IOException {

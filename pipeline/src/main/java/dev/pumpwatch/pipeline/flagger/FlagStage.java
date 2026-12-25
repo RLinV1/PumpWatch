@@ -134,10 +134,13 @@ public final class FlagStage {
             }
             store.put(s.ticker(), Json.toJson(new Last(s.eventTime().toEpochMilli(), s.score())));
             Instant at = s.eventTime();
+            Flag.CatalystCheck check = catalyst(f, at, cfg.catalystLookback());
+            Flag.Timing timing = new Flag.Timing(f.windowStart(), f.firstPost(), f.firstTrade(),
+                    check.found() ? f.latestCatalyst() : null, f.values().get("organicMentions"), s.staleSources());
             Flag.Evidence evidence = new Flag.Evidence(s.score(), s.modelVersion(), scorer.contributors(f),
                     Math.round(f.values().getOrDefault("mentions", 0.0)),
                     Math.round(f.values().getOrDefault("trades", 0.0)),
-                    catalyst(f, at, cfg.catalystLookback()), scorer.rules(f));
+                    check, scorer.rules(f), timing);
             Duration lag = Duration.between(at, Instant.now());
             if (!lag.isNegative()) latency.record(lag); // negative only when replaying timestamps from the future
             ctx.forward(rec.withValue(new Flag(SchemaVersions.FLAG, at, Instant.now(), s.ticker(), at, evidence))

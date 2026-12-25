@@ -1,6 +1,8 @@
 package dev.pumpwatch.pipeline.features;
 
 import dev.pumpwatch.common.SimHash;
+import dev.pumpwatch.common.Flag.Observation;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -26,7 +28,7 @@ import java.util.TreeMap;
  */
 public record Agg(long mentions, Set<String> authors, long newAccounts, List<Long> hashes, long trades, long volume,
                   long dollarMicros, Map<Long, Pt> secs, long ms, List<Cat> cats, long scoredPosts, long promoPosts,
-                  long campaignMentions, Map<Long, Integer> prints, long bursts) {
+                  long campaignMentions, Map<Long, Integer> prints, long bursts, Observation firstPost, Observation firstTrade) {
     /** Prints in one millisecond that make it a burst. */
     public static final int BURST_PRINTS = 2;
     /** An author who pushed this many other tickers in the last 24 hours counts as running a campaign. */
@@ -34,7 +36,18 @@ public record Agg(long mentions, Set<String> authors, long newAccounts, List<Lon
     /** shortcut: duplicate detection keeps the smallest 2000 hashes per window, to bound state and the O(n^2) pass. */
     public static final int MAX_HASHES = 2000;
     public static final Agg EMPTY =
-            new Agg(0, Set.of(), 0, List.of(), 0, 0, 0, Map.of(), Long.MIN_VALUE, List.of(), 0, 0, 0, Map.of(), 0);
+            new Agg(0, Set.of(), 0, List.of(), 0, 0, 0, Map.of(), Long.MIN_VALUE, List.of(), 0, 0, 0, Map.of(), 0, null, null);
+
+    // A legacy pane with activity but no timestamp makes the first time unknowable.
+    static Observation earliest(long count, Observation a, long otherCount, Observation b) {
+        if (count == 0) return b;
+        if (otherCount == 0) return a;
+        if (a == null || b == null) return null;
+        if (!a.at().equals(b.at())) return a.at().isBefore(b.at()) ? a : b;
+        if (a.receivedAt() == null) return b;
+        if (b.receivedAt() == null) return a;
+        return a.receivedAt().isBefore(b.receivedAt()) ? a : b;
+    }
 
     /** Last trade seen inside one second. */
     public record Pt(long ms, double price) {}
@@ -54,19 +67,28 @@ public record Agg(long mentions, Set<String> authors, long newAccounts, List<Lon
     /** @param promotional null when the post had no promo score */
     public static Agg mention(long ms, String author, boolean newAccount, long hash, Boolean promotional,
                               int otherTickers) {
+        return mention(ms, author, newAccount, hash, promotional, otherTickers, null);
+    }
+
+    static Agg mention(long ms, String author, boolean newAccount, long hash, Boolean promotional,
+                       int otherTickers, Instant receivedAt) {
         return new Agg(1, Set.of(author), newAccount ? 1 : 0, List.of(hash), 0, 0, 0, Map.of(), ms, List.of(),
                 promotional == null ? 0 : 1, Boolean.TRUE.equals(promotional) ? 1 : 0,
-                otherTickers >= CAMPAIGN_TICKERS ? 1 : 0, Map.of(), 0);
+                otherTickers >= CAMPAIGN_TICKERS ? 1 : 0, Map.of(), 0, new Observation(Instant.ofEpochMilli(ms), receivedAt), null);
     }
 
     public static Agg trade(long ms, double price, long size) {
+        return trade(ms, price, size, null);
+    }
+
+    static Agg trade(long ms, double price, long size, Instant receivedAt) {
         return new Agg(0, Set.of(), 0, List.of(), 1, size, Math.round(price * size * 1e6), Map.of(Math.floorDiv(ms, 1000), new Pt(ms, price)),
-                ms, List.of(), 0, 0, 0, Map.of(ms, 1), 0);
+                ms, List.of(), 0, 0, 0, Map.of(ms, 1), 0, null, new Observation(Instant.ofEpochMilli(ms), receivedAt));
     }
 
     /** A delta with no activity, only a time: it moves stream time so quiet windows close. */
     public static Agg heartbeat(long ms) {
-        return new Agg(0, Set.of(), 0, List.of(), 0, 0, 0, Map.of(), ms, List.of(), 0, 0, 0, Map.of(), 0);
+        return new Agg(0, Set.of(), 0, List.of(), 0, 0, 0, Map.of(), ms, List.of(), 0, 0, 0, Map.of(), 0, null, null);
     }
 
     /** True when it holds a mention, a trade or a catalyst; false for a heartbeat or a pane of heartbeats. */
@@ -75,7 +97,7 @@ public record Agg(long mentions, Set<String> authors, long newAccounts, List<Lon
     }
 
     public static Agg catalyst(Cat c) {
-        return new Agg(0, Set.of(), 0, List.of(), 0, 0, 0, Map.of(), c.ms(), List.of(c), 0, 0, 0, Map.of(), 0);
+        return new Agg(0, Set.of(), 0, List.of(), 0, 0, 0, Map.of(), c.ms(), List.of(c), 0, 0, 0, Map.of(), 0, null, null);
     }
 
     /** Folds a delta into a window total. Catalysts are ignored here; they live in {@link Ctx}. */
@@ -91,7 +113,9 @@ public record Agg(long mentions, Set<String> authors, long newAccounts, List<Lon
         o.prints.forEach((k, n) -> p.merge(k, n, Integer::sum));
         return new Agg(mentions + o.mentions, a, newAccounts + o.newAccounts, h, trades + o.trades, volume + o.volume,
                 dollarMicros + o.dollarMicros, s, Math.max(ms, o.ms), List.of(), scoredPosts + o.scoredPosts,
-                promoPosts + o.promoPosts, campaignMentions + o.campaignMentions, p, bursts + o.bursts);
+                promoPosts + o.promoPosts, campaignMentions + o.campaignMentions, p, bursts + o.bursts,
+                earliest(mentions, firstPost, o.mentions, o.firstPost),
+                earliest(trades, firstTrade, o.trades, o.firstTrade));
     }
 
     /**
@@ -103,7 +127,7 @@ public record Agg(long mentions, Set<String> authors, long newAccounts, List<Lon
         if (prints.isEmpty()) return this;
         long n = prints.values().stream().filter(c -> c >= BURST_PRINTS).count();
         return new Agg(mentions, authors, newAccounts, hashes, trades, volume, dollarMicros, secs, ms, cats, scoredPosts,
-                promoPosts, campaignMentions, Map.of(), bursts + n);
+                promoPosts, campaignMentions, Map.of(), bursts + n, firstPost, firstTrade);
     }
 
     private TreeMap<Long, Pt> sorted() {

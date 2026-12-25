@@ -2,6 +2,7 @@ package dev.pumpwatch.pipeline.features;
 
 import dev.pumpwatch.common.ArticleRecord;
 import dev.pumpwatch.common.Features;
+import dev.pumpwatch.common.Flag.Observation;
 import dev.pumpwatch.common.FilingRecord;
 import dev.pumpwatch.common.Json;
 import dev.pumpwatch.common.Keys;
@@ -199,7 +200,8 @@ public final class FeatureStage {
                 values.putAll(view.features(endSecond));
             }
             context.forward(r.withValue(new Features(f.schemaVersion(), f.eventTime(), f.ingestTime(), f.ticker(),
-                    f.windowStart(), f.windowEnd(), f.windowMinutes(), values, f.staleSources())));
+                    f.windowStart(), f.windowEnd(), f.windowMinutes(), values, f.staleSources(),
+                    f.firstPost(), f.firstTrade(), f.latestCatalyst())));
         }
     }
 
@@ -250,14 +252,23 @@ public final class FeatureStage {
         v.put("bursts", (double) a.bursts());
         v.put("volumeRatio", volumeKnown ? a.volume() / Math.max(1.0, base.volumePerMinute() * minutes) : 1.0);
         v.putAll(ctx.catalystFeatures(start.toEpochMilli(), end.toEpochMilli()));
-        return new Features(SchemaVersions.FEATURES, end, Instant.now(), w.key(), start, end, minutes, v, null);
+        Observation latest = null;
+        long oldest = end.toEpochMilli() - Ctx.FILING_LOOKBACK.toMillis();
+        for (Cat cat : ctx.cats()) {
+            if (cat.ms() <= oldest || cat.ms() > end.toEpochMilli()) continue;
+            Observation point = new Observation(Instant.ofEpochMilli(cat.ms()), cat.receivedAt());
+            if (latest == null || point.at().isAfter(latest.at())) latest = point;
+            else if (point.at().equals(latest.at())) latest = Agg.earliest(1, latest, 1, point);
+        }
+        return new Features(SchemaVersions.FEATURES, end, Instant.now(), w.key(), start, end, minutes, v, null,
+                a.firstPost(), a.firstTrade(), latest);
     }
 
     private static Iterable<Agg> mentionDelta(String json) {
         try {
             Mention m = Json.fromJson(json, Mention.class);
             return List.of(Agg.mention(m.eventTime().toEpochMilli(), m.authorId(), m.newAccount(), m.simhash(),
-                    m.promotional(), m.otherTickers()));
+                    m.promotional(), m.otherTickers(), m.ingestTime()));
         } catch (RuntimeException e) {
             log.warn("dropping unreadable mention: {}", e.getMessage());
             return List.of();
@@ -271,7 +282,7 @@ public final class FeatureStage {
                 return Validator.validateHeartbeat(t).isEmpty() ? List.of(Agg.heartbeat(t.eventTime().toEpochMilli()))
                         : List.of();
             if (!Validator.validate(t).isEmpty()) return List.of();
-            return List.of(Agg.trade(t.eventTime().toEpochMilli(), t.price().doubleValue(), t.size()));
+            return List.of(Agg.trade(t.eventTime().toEpochMilli(), t.price().doubleValue(), t.size(), t.ingestTime()));
         } catch (RuntimeException e) {
             log.warn("dropping unreadable tick: {}", e.getMessage());
             return List.of();
@@ -287,7 +298,7 @@ public final class FeatureStage {
             String t = Keys.tickerKey(f.ticker());
             if (!watchlist.contains(t)) return List.of();
             return List.of(KeyValue.pair(t, Agg.catalyst(new Cat(f.eventTime().toEpochMilli(), Cat.FILING, f.form(),
-                    f.itemCodes()))));
+                    f.itemCodes(), f.ingestTime()))));
         } catch (RuntimeException e) {
             log.warn("dropping unreadable filing: {}", e.getMessage());
             return List.of();
@@ -303,7 +314,7 @@ public final class FeatureStage {
             for (String raw : a.tickers()) {
                 String t = Keys.tickerKey(raw);
                 if (watchlist.contains(t)) {
-                    out.add(KeyValue.pair(t, Agg.catalyst(new Cat(a.eventTime().toEpochMilli(), Cat.NEWS, a.source(), List.of()))));
+                    out.add(KeyValue.pair(t, Agg.catalyst(new Cat(a.eventTime().toEpochMilli(), Cat.NEWS, a.source(), List.of(), a.ingestTime()))));
                 }
             }
             return out;

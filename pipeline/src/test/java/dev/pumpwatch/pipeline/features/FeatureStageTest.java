@@ -311,6 +311,8 @@ class FeatureStageTest {
         filings.pipeInput("x", Fx.filing(at(55, 0), "GME", "8-K", "7.01")); // after the window: must not count
         close();
         Features w = latest(drain(), 1, at(51, 0));
+        assertThat(w.latestCatalyst().at()).isEqualTo(at(32, 0));
+        assertThat(w.latestCatalyst().receivedAt()).isNotNull();
         assertThat(w.values()).containsEntry("filings24h", 1.0).containsEntry("item.2.02", 1.0)
                 .containsEntry("item.9.01", 1.0).containsEntry("newsOutlets6h", 2.0)
                 .containsEntry("minutesSinceCatalyst", 19.0) // latest catalyst is the 32:00 article, window ends 51:00
