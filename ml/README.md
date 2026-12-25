@@ -78,6 +78,7 @@ and downloaded into the gitignored `ml/data/sapienza`, not committed:
 python -m pumpml crypto-fetch                                  # 317 labeled Binance pumps, 2018 to 2021 (17 MB)
 python -m pumpml crypto-bench --chunk 25S --out data/crypto-bench-25S.json   # 5S and 15S also work
 python -m pumpml crypto-warn --chunk 25S --out data/early-warning-25S.json   # early warning before the start (docs/ml/early-warning.md)
+python -m pumpml crypto-norm --chunk 25S --out data/crypto-norm-25S.json     # each coin against its own last 6 hours (docs/ml/self-normalized.md)
 ```
 
 Promotional-language classifier (offline only, nothing serves it yet):
