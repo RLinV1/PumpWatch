@@ -1,4 +1,4 @@
-"""python -m pumpml train|evaluate|vol-baseline|vol-train|vol-evaluate|replay-bench|bars-fetch|bars-bench|dump-bench|trades-fetch|trades-bench|news-fetch|news-bench|real-fetch|real-bench|outcomes-report|suspensions|crypto-fetch|crypto-bench|crypto-warn   (add --synthetic to use the fixture data)"""
+"""python -m pumpml train|evaluate|vol-baseline|vol-train|vol-evaluate|replay-bench|bars-fetch|bars-bench|dump-bench|trades-fetch|trades-bench|news-fetch|news-bench|real-fetch|real-bench|outcomes-report|suspensions|crypto-fetch|crypto-bench|crypto-warn|crypto-norm   (add --synthetic to use the fixture data)"""
 import argparse
 import json
 from pathlib import Path
@@ -110,7 +110,17 @@ def main(argv=None):
     cw.add_argument("--data", help="folder from crypto-fetch (default ml/data/sapienza)")
     cw.add_argument("--chunk", default="25S", choices=["5S", "15S", "25S"])
     cw.add_argument("--out", default="data/early-warning.json")
+    cn = sub.add_parser("crypto-norm", help="held-out test of the start rule scored against each coin's own last 6 hours")
+    cn.add_argument("--data", help="folder from crypto-fetch (default ml/data/sapienza)")
+    cn.add_argument("--chunk", default="25S", choices=["5S", "15S", "25S"])
+    cn.add_argument("--out", default="data/crypto-norm.json")
     a = p.parse_args(argv)
+
+    if a.cmd == "crypto-norm":
+        from . import crypto_bench as C
+        from . import crypto_norm as CN
+        CN.run(Path(a.data) if a.data else C.DEFAULT_DIR, a.chunk, a.out)
+        return
 
     if a.cmd == "crypto-warn":
         from . import crypto_bench as C
