@@ -39,6 +39,21 @@ public final class Views {
     public record SignalView(long id, String ticker, String kind, Instant raisedAt, String summary,
                              java.util.Map<String, Double> measures) {}
 
+    /** What a flagged ticker's price did after the flag, at one horizon (60, 1440 or 7200 minutes). */
+    public record OutcomeView(long id, String ticker, Instant raisedAt, int horizonMinutes, Instant measuredAt,
+                              double score, String modelVersion, double priceAtFlag, double priceAtHorizon,
+                              double returnAtHorizon, double peakReturn, double drawdownFromPeak, boolean dumped,
+                              boolean noTradeAtHorizon) {}
+
+    /**
+     * Flags in one score band measured at one horizon: how many, how many dumped (gave back 25% from the post-flag high),
+     * how many fell 10% or more from the flag price, and the median return. A track record, not a forecast.
+     */
+    public record OutcomeBand(int horizonMinutes, String band, int flags, int dumped, int fellTenPercent,
+                              double medianReturn, double medianPeakReturn, int noTrade) {}
+
+    public record OutcomeSummary(int days, Instant since, List<OutcomeBand> bands) {}
+
     /** Scores and flag markers share one event-time axis: windowEnd for scores, raisedAt for flags. */
     public record Timeline(String ticker, Instant from, Instant to, List<ScorePoint> scores, List<FlagMarker> flags) {}
 

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { after, before, test } from "node:test";
 import { serveMockApi } from "../mock-api.mjs";
-import { parseFlagEvent } from "../lib/api.ts";
+import { parseFlagEvent, validOutcomeSummary } from "../lib/api.ts";
 import { itemLabel } from "../lib/sec-items.ts";
 
 let server;
@@ -151,4 +151,15 @@ test("mock context routes accept a dotted ticker such as BRK.B", async () => {
   assert.equal(bars.status, 200);
   assert.equal((await bars.json()).data.ticker, "BRK.B");
   assert.equal((await fetch(`${base}/api/v1/tickers/BRK.BBB/bars`)).status, 404);
+});
+
+test("mock track record is labeled mock, validates, and checks its days", async () => {
+  const response = await fetch(`${base}/api/v1/outcomes/summary?days=30`);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.mode, "mock");
+  assert.equal(body.data.days, 30);
+  assert.ok(validOutcomeSummary(body.data));
+  assert.ok(body.data.bands.some((b) => b.horizonMinutes === 7200));
+  assert.equal((await fetch(`${base}/api/v1/outcomes/summary?days=0`)).status, 400);
 });

@@ -12,6 +12,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import dev.pumpwatch.common.Flag;
+import dev.pumpwatch.common.FlagOutcome;
 import dev.pumpwatch.common.Headers;
 import dev.pumpwatch.common.Json;
 import dev.pumpwatch.common.SchemaVersions;
@@ -127,6 +128,21 @@ class IngestTest {
         var bad = new Signal(SchemaVersions.SIGNAL, T, T, "GME", "moon", "x", Map.of());
         ingest.handle(new ConsumerRecord<>("signals", 0, 7L, "GME", Json.toJson(bad)));
         verify(repo, never()).saveSignal(any(), any(), anyInt(), eq(7L), any());
+        verify(repo, never()).saveFlag(any(), any(), anyInt(), anyLong(), any());
+    }
+
+    @Test
+    void flagOutcomesAreStoredLiveAndPerReplayRunAndInvalidOnesSkipped() {
+        var o = new FlagOutcome(FlagOutcome.VERSION, T.plusSeconds(3600), "GME", T, 60, 72, "rules-1", 10, 7.4, -0.26,
+                0.05, -0.295, true, false);
+        ingest.handle(new ConsumerRecord<>("flag-outcomes", 0, 5L, "GME", Json.toJson(o)));
+        verify(repo).saveOutcome(eq("live"), eq("flag-outcomes"), eq(0), eq(5L), any());
+        ingest.handle(new ConsumerRecord<>("replay.run-9.flag-outcomes", 1, 6L, "GME", Json.toJson(o)));
+        verify(repo).saveOutcome(eq("run-9"), eq("replay.run-9.flag-outcomes"), eq(1), eq(6L), any());
+        var bad = new FlagOutcome(FlagOutcome.VERSION, T, "GME", T, 45, 72, "rules-1", 0, 7.4, -0.26, 0.05, -0.295,
+                true, false); // no such horizon, and no price at the flag
+        ingest.handle(new ConsumerRecord<>("flag-outcomes", 0, 7L, "GME", Json.toJson(bad)));
+        verify(repo, never()).saveOutcome(any(), any(), anyInt(), eq(7L), any());
         verify(repo, never()).saveFlag(any(), any(), anyInt(), anyLong(), any());
     }
 }

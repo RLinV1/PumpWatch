@@ -131,6 +131,83 @@ def rank_rule(train: pd.DataFrame, cols):
     return score
 
 
+# Sequence arm: each chunk also sees how it differs from the chunks just before it, so a scorer can tell a sudden
+# jump from a level that has been high for a while. Fixed before any held-out number was read: the 8 market columns,
+# each minus its mean over the previous 20 chunks, and minus its value 1, 2, 4 and 8 chunks back (40 inputs), into a
+# class-weighted logistic regression. Plain numpy, so it needs no extra package.
+SEQ_LAGS = (1, 2, 4, 8)
+SEQ_CONTEXT = 20
+
+
+def seq_features(df: pd.DataFrame) -> pd.DataFrame:
+    """Per chunk, within its own event only (rows must be sorted by event, then time)."""
+    out = {}
+    g = df.groupby("pump_index", sort=False)
+    for c in MARKET:
+        x = df[c].astype(float)
+        out[c] = x
+        before = g[c].transform(lambda s: s.shift(1).rolling(SEQ_CONTEXT, min_periods=1).mean())
+        out[f"{c}_vs_recent"] = (x - before).fillna(0.0)
+        for lag in SEQ_LAGS:
+            out[f"{c}_d{lag}"] = (x - g[c].shift(lag)).fillna(0.0)
+    return pd.DataFrame(out, index=df.index)
+
+
+class SeqLogit:
+    """Class-weighted logistic regression by full-batch gradient descent on standardized inputs."""
+
+    def __init__(self, l2=1.0, iters=400, lr=0.5):
+        self.l2, self.iters, self.lr = l2, iters, lr
+
+    def fit(self, X: pd.DataFrame, y) -> "SeqLogit":
+        self.mu, self.sd = X.mean(), X.std().replace(0, 1).fillna(1)
+        Z = self._z(X)
+        y = np.asarray(y, float)
+        pos = min(max(y.mean(), 1e-9), 1 - 1e-9)
+        sw = np.where(y > 0, 0.5 / pos, 0.5 / (1 - pos))
+        self.w, self.b = np.zeros(Z.shape[1]), 0.0
+        for _ in range(self.iters):
+            p = 1 / (1 + np.exp(-(Z @ self.w + self.b)))
+            g = sw * (p - y)
+            self.w -= self.lr * (Z.T @ g / len(y) + self.l2 * self.w / len(y))
+            self.b -= self.lr * g.mean()
+        return self
+
+    def _z(self, X):
+        return ((X - self.mu) / self.sd).clip(-20, 20).fillna(0).to_numpy()
+
+    def score(self, X: pd.DataFrame) -> np.ndarray:
+        return self._z(X) @ self.w + self.b
+
+
+def group_folds(ids, folds=5):
+    """Fold number per row, every row of one event in the same fold (events dealt round robin in id order)."""
+    order = {e: i % folds for i, e in enumerate(np.unique(ids))}
+    return np.array([order[e] for e in ids])
+
+
+def seq_oof(train: pd.DataFrame, X: pd.DataFrame, folds=5) -> np.ndarray:
+    f = group_folds(train["pump_index"].to_numpy(), folds)
+    s = np.zeros(len(train))
+    for k in range(folds):
+        tr, va = f != k, f == k
+        s[va] = SeqLogit().fit(X[tr], train["gt"][tr]).score(X[va])
+    return s
+
+
+def average_precision(y, s) -> float:
+    """Area under the precision-recall steps, as scikit-learn computes it (ties form one step)."""
+    y = np.asarray(y, float)
+    if y.sum() == 0:
+        return 0.0
+    order = np.argsort(-np.asarray(s), kind="mergesort")
+    y, s = y[order], np.asarray(s)[order]
+    last = np.r_[np.flatnonzero(np.diff(s)), len(s) - 1]
+    tp = np.cumsum(y)[last]
+    precision, recall = tp / (last + 1), tp / y.sum()
+    return float(np.sum(np.diff(np.r_[0.0, recall]) * precision))
+
+
 def make_model(kind, seed):
     if kind == "rf":
         from sklearn.ensemble import RandomForestClassifier
@@ -162,8 +239,7 @@ def _summary(r, n):
 
 def evaluate_arm(train, test, ev_tr, ev_te, s_tr, s_te):
     """s_tr: training-event scores used to set thresholds (out-of-fold for learned models)."""
-    from sklearn.metrics import average_precision_score
-    out = {"pr_auc_test_chunks": round(float(average_precision_score(test["gt"], s_te)), 3), "targets": {}}
+    out = {"pr_auc_test_chunks": round(average_precision(test["gt"], s_te), 3), "targets": {}}
     for tgt in TARGETS:
         thr = pick_threshold(ev_tr, s_tr, tgt)
         r_tr, r_te = ev_tr.score(s_tr, thr), ev_te.score(s_te, thr)
@@ -219,6 +295,10 @@ def bench(data_dir=DEFAULT_DIR, chunk="25S", seeds=(0, 1, 2), replicate=True) ->
     for name, cols in RULES.items():
         sc = rank_rule(train, cols)
         report["arms"][name] = evaluate_arm(train, test, ev_tr, ev_te, sc(train), sc(test))
+
+    x_tr, x_te = seq_features(train), seq_features(test)
+    report["arms"]["sequence: logistic over the last 20 chunks"] = evaluate_arm(
+        train, test, ev_tr, ev_te, seq_oof(train, x_tr), SeqLogit().fit(x_tr, train["gt"]).score(x_te))
 
     for name, kind, cols in (("random forest (paper settings)", "rf", MARKET),
                              ("LightGBM", "lgbm", MARKET),

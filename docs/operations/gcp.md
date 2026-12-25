@@ -6,7 +6,7 @@ One Compute Engine VM runs the whole stack with Docker Compose. Caddy forwards e
 
 - A Google Cloud project with billing, and `gcloud auth application-default login` done.
 - Terraform 1.5+, `ssh`, `git`, and a filled `.env` (copy `.env.example`; set `API_ALLOWED_ORIGINS` to the VM URL if you call the API from another origin).
-- Set a strong `POSTGRES_PASSWORD` in `.env` before the first start.
+- Set a strong `POSTGRES_PASSWORD` in `.env` (12 characters or more, not `pumpwatch`) before the first start. `deploy/up.sh` refuses to deploy without one. If the VM's database was created with the old password, change it there as well (the command is printed when the check fails), because Postgres keeps the password its data volume was made with. `ALLOW_WEAK_DB_PASSWORD=1 deploy/up.sh` skips the check once.
 - Set `API_RATE_LIMIT_PER_MINUTE` high (for example `100000`) before a capacity load test, and leave the default for a protection test.
 
 ## Data on the public VM

@@ -29,6 +29,20 @@ groups:
         annotations:
           summary: "API returns {{ $value | humanize }} server errors per second"
 
+      - alert: ContainerMemoryHigh
+        expr: max by (service) (container_memory_working_set_bytes{service!=""} / (container_spec_memory_limit_bytes{service!=""} > 0)) > 0.9
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.service }} uses {{ $value | humanizePercentage }} of its memory cap; raise its _MEM_LIMIT or look for a leak"
+
+      - alert: ContainerOomKilled
+        expr: sum by (service) (increase(container_oom_events_total{service!=""}[10m])) > 0
+        for: 0m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.service }} hit its memory cap and was killed; it restarts on its own"
+
   - name: detector
     rules:
       - alert: FlagLatencyHigh

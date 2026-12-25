@@ -112,6 +112,44 @@ period sit in both training and test. Run here with the same forest:
 
 The leak adds little at 25 seconds and about 4 F1 points at 5 seconds. The published numbers mostly hold up.
 
+## Sequence model (Dec 23, 2026)
+
+Question: does a scorer that sees the chunks just before the current one (how much each market input jumped against
+its last 20 chunks, and against 1, 2, 4 and 8 chunks back) catch more held-out pumps than the rush-order rule? It is a
+class-weighted logistic regression over those 40 inputs, in plain numpy (`SeqLogit` in `crypto_bench.py`). The inputs,
+the model and its settings were fixed before any held-out number was read, and thresholds came from out-of-fold
+training scores, as for the other arms. 25 second chunks, 124 held-out pumps.
+
+| False alarm target (training) | Sequence model caught | Rush-order rule caught | Difference, 95% interval | Held-out false alarms per coin-day (sequence / rule) |
+| --- | --- | --- | --- | --- |
+| 0.1 | 109 | 104 | +4.0 points (-3.2 to +10.5) | 0.10 / 0.06 |
+| 0.5 | 119 | 117 | +1.6 points (-1.6 to +4.8) | 0.48 / 0.41 |
+| 2.0 | 122 | 122 | 0 (-2.4 to +2.4) | 1.89 / 1.71 |
+
+PR-AUC on held-out chunks: 0.90 for the sequence model, 0.85 for the rule. Every interval includes zero, and the
+sequence model used a little more of its false alarm budget on the held-out events, so this is the same answer as for
+the forest and LightGBM: short-term context does not beat the rule with the right input by more than noise on this set.
+It stays a benchmark arm, not a scorer. 124 events is small: a real gain of a few points would need several hundred
+more held-out pumps to show.
+
+On shorter chunks it does no better and sometimes much worse, with the same inputs and settings:
+
+| Chunks | Target | Sequence model caught | Difference from the rush-order rule, 95% interval | PR-AUC (sequence / rule) |
+| --- | --- | --- | --- | --- |
+| 15 s | 0.1 | 108 | 0 (-6.5 to +5.6) | 0.83 / 0.83 |
+| 15 s | 0.5 | 118 | -0.8 points (-4.8 to +3.2) | |
+| 5 s | 0.1 | 77 | -27.4 points (-36.3 to -18.5) | 0.59 / 0.70 |
+| 5 s | 0.5 | 115 | -0.8 points (-5.6 to +4.0) | |
+
+At 5 seconds, 20 chunks of context is under two minutes and the lags mostly measure noise, so at a strict false alarm
+budget it misses far more pumps than the rule. That settles it for this set: keep the rule.
+
+## Early warning (Dec 24, 2026)
+
+A separate check asked whether trading in the hour before the start gives a usable warning. It does on about 1 in 5
+held-out pumps at one false alarm every two coin-days, which is close to what the start detector already gives when
+read early. Details and the negative results are in [early-warning.md](early-warning.md).
+
 ## What it means for PumpWatch
 
 - **Real coordinated pumps are easy on their own trades.** Every scorer caught 90% or more within a minute. These are

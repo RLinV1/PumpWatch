@@ -1,9 +1,12 @@
 package dev.pumpwatch.api;
 
 import dev.pumpwatch.api.Views.FlagView;
+import dev.pumpwatch.api.Views.OutcomeBand;
+import dev.pumpwatch.api.Views.OutcomeView;
 import dev.pumpwatch.api.Views.ScoreView;
 import dev.pumpwatch.api.Views.SignalView;
 import dev.pumpwatch.common.Flag;
+import dev.pumpwatch.common.FlagOutcome;
 import dev.pumpwatch.common.Json;
 import dev.pumpwatch.common.Score;
 import dev.pumpwatch.common.Signal;
@@ -55,6 +58,48 @@ public class ReadRepository {
                 VALUES (?,?,?,?,?,?,?,?,?::jsonb) ON CONFLICT (run_id, ticker, kind, raised_at) DO NOTHING""",
                 runId, topic, partition, offset, g.ticker(), g.kind(), Timestamp.from(g.eventTime()), g.summary(),
                 Json.toJson(g.measures()));
+    }
+
+    /** Idempotent: the same run, ticker, flag time and horizon is stored once, whatever the Kafka offset. */
+    public void saveOutcome(String runId, String topic, int partition, long offset, FlagOutcome o) {
+        jdbc.update("""
+                INSERT INTO api_flag_outcomes (run_id, topic, kafka_partition, kafka_offset, ticker, raised_at,
+                                               horizon_minutes, measured_at, score, model_version, price_at_flag,
+                                               price_at_horizon, return_at_horizon, peak_return, drawdown_from_peak,
+                                               dumped, no_trade_at_horizon)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT (run_id, ticker, raised_at, horizon_minutes) DO NOTHING""",
+                runId, topic, partition, offset, o.ticker(), Timestamp.from(o.raisedAt()), o.horizonMinutes(),
+                Timestamp.from(o.eventTime()), o.score(), o.modelVersion(), o.priceAtFlag(), o.priceAtHorizon(),
+                o.returnAtHorizon(), o.peakReturn(), o.drawdownFromPeak(), o.dumped(), o.noTradeAtHorizon());
+    }
+
+    /** Newest flags first; ticker is an optional filter. */
+    public List<OutcomeView> recentOutcomes(String runId, String ticker, int limit) {
+        return jdbc.query("""
+                SELECT id, ticker, raised_at, horizon_minutes, measured_at, score, model_version, price_at_flag,
+                       price_at_horizon, return_at_horizon, peak_return, drawdown_from_peak, dumped, no_trade_at_horizon
+                FROM api_flag_outcomes WHERE run_id = ? AND (?::text IS NULL OR ticker = ?)
+                ORDER BY raised_at DESC, horizon_minutes, id DESC LIMIT ?""", OUTCOME, runId, ticker, ticker, limit);
+    }
+
+    /** Score bands of the flag-level rule table: 60 to 79, 80 to 99, and 100 or more. */
+    static final String BAND = "CASE WHEN score < 80 THEN '60-79' WHEN score < 100 THEN '80-99' ELSE '100+' END";
+
+    /** Flags raised since the given time, per horizon and score band, smallest horizon and lowest band first. */
+    public List<OutcomeBand> outcomeSummary(String runId, Instant since) {
+        return jdbc.query("""
+                SELECT horizon_minutes, %s AS band, count(*) AS flags, count(*) FILTER (WHERE dumped) AS dumped,
+                       count(*) FILTER (WHERE return_at_horizon <= -0.10) AS fell,
+                       percentile_cont(0.5) WITHIN GROUP (ORDER BY return_at_horizon) AS median_return,
+                       percentile_cont(0.5) WITHIN GROUP (ORDER BY peak_return) AS median_peak,
+                       count(*) FILTER (WHERE no_trade_at_horizon) AS no_trade
+                FROM api_flag_outcomes WHERE run_id = ? AND raised_at >= ?
+                GROUP BY horizon_minutes, band ORDER BY horizon_minutes, min(score)""".formatted(BAND),
+                (rs, i) -> new OutcomeBand(rs.getInt("horizon_minutes"), rs.getString("band"), rs.getInt("flags"),
+                        rs.getInt("dumped"), rs.getInt("fell"), rs.getDouble("median_return"),
+                        rs.getDouble("median_peak"), rs.getInt("no_trade")),
+                runId, Timestamp.from(since));
     }
 
     /** Newest first; ticker and kind are optional filters. */
@@ -137,6 +182,13 @@ public class ReadRepository {
     private static final RowMapper<SignalView> SIGNAL = (rs, i) -> new SignalView(rs.getLong("id"), rs.getString("ticker"),
             rs.getString("kind"), rs.getTimestamp("raised_at").toInstant(), rs.getString("summary"),
             (Map<String, Double>) Json.fromJson(rs.getString("measures"), Map.class));
+
+    private static final RowMapper<OutcomeView> OUTCOME = (rs, i) -> new OutcomeView(rs.getLong("id"),
+            rs.getString("ticker"), rs.getTimestamp("raised_at").toInstant(), rs.getInt("horizon_minutes"),
+            rs.getTimestamp("measured_at").toInstant(), rs.getDouble("score"), rs.getString("model_version"),
+            rs.getDouble("price_at_flag"), rs.getDouble("price_at_horizon"), rs.getDouble("return_at_horizon"),
+            rs.getDouble("peak_return"), rs.getDouble("drawdown_from_peak"), rs.getBoolean("dumped"),
+            rs.getBoolean("no_trade_at_horizon"));
 
     private static Swing swing(String json) {
         return json == null ? null : Json.fromJson(json, Swing.class);

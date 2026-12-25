@@ -138,4 +138,36 @@ class ReadRepositoryDbTest {
         assertThat(repo.recentSignals("live", null, "run-up-day", 10)).extracting(Views.SignalView::ticker).containsExactly("AMC");
         assertThat(repo.recentSignals("run-1", null, null, 10)).hasSize(1);
     }
+
+    static dev.pumpwatch.common.FlagOutcome outcome(String ticker, Instant at, int horizon, double score, double ret,
+                                                     boolean dumped) {
+        return new dev.pumpwatch.common.FlagOutcome(dev.pumpwatch.common.FlagOutcome.VERSION,
+                at.plusSeconds(horizon * 60L), ticker, at, horizon, score, "rules-1", 10, 10 * (1 + ret), ret,
+                Math.max(ret, 0.1), dumped ? -0.3 : -0.05, dumped, false);
+    }
+
+    @Test
+    void flagOutcomesAreStoredOnceAndSummarisedPerHorizonAndScoreBand() {
+        Instant now = Instant.now().minusSeconds(86400);
+        repo.saveOutcome("live", "flag-outcomes", 0, 1, outcome("GME", now, 60, 65, -0.30, true));
+        repo.saveOutcome("live", "flag-outcomes", 0, 2, outcome("GME", now, 60, 65, -0.30, true)); // same data
+        repo.saveOutcome("live", "flag-outcomes", 0, 3, outcome("AMC", now, 60, 70, 0.02, false));
+        repo.saveOutcome("live", "flag-outcomes", 0, 4, outcome("BRK.B", now, 60, 110, -0.12, false));
+        repo.saveOutcome("live", "flag-outcomes", 0, 5, outcome("GME", now, 1440, 65, -0.40, true));
+        repo.saveOutcome("live", "flag-outcomes", 0, 6, outcome("OLD", now.minusSeconds(200 * 86400), 60, 65, 0, false));
+        repo.saveOutcome("run-1", "replay.run-1.flag-outcomes", 0, 1, outcome("GME", now, 60, 65, -0.3, true));
+
+        assertThat(repo.recentOutcomes("live", null, 50)).hasSize(5);
+        assertThat(repo.recentOutcomes("live", "GME", 50)).extracting(Views.OutcomeView::horizonMinutes)
+                .containsExactly(60, 1440);
+        var bands = repo.outcomeSummary("live", now.minusSeconds(90 * 86400));
+        assertThat(bands).extracting(Views.OutcomeBand::horizonMinutes, Views.OutcomeBand::band, Views.OutcomeBand::flags,
+                Views.OutcomeBand::dumped, Views.OutcomeBand::fellTenPercent).containsExactly(
+                org.assertj.core.groups.Tuple.tuple(60, "60-79", 2, 1, 1),
+                org.assertj.core.groups.Tuple.tuple(60, "100+", 1, 0, 1),
+                org.assertj.core.groups.Tuple.tuple(1440, "60-79", 1, 1, 1));
+        assertThat(bands.get(0).medianReturn()).isCloseTo(-0.14, org.assertj.core.data.Offset.offset(1e-9));
+        assertThat(repo.outcomeSummary("run-1", Instant.EPOCH)).singleElement()
+                .satisfies(b -> assertThat(b.flags()).isEqualTo(1));
+    }
 }

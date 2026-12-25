@@ -19,3 +19,9 @@ test("saved watchlists restore an empty selection and reject corrupted browser d
   for (const value of [null, "{broken", "{}", '["GME",5]', '["bad-symbol"]']) assert.equal(parseWatchlist(value), null);
   assert.deepEqual(parseWatchlist('["GME","GME"]'), ["GME"]);
 });
+
+test("a share-class ticker such as BRK.B can join the watchlist and survive a reload", () => {
+  assert.deepEqual(addTicker(["GME"], "brk.b"), { ticker: "BRK.B", tickers: ["GME", "BRK.B"] });
+  assert.deepEqual(parseWatchlist('["BRK.B","GME"]'), ["BRK.B", "GME"]);
+  assert.ok(addTicker([], "BRK.BBB").error);
+});

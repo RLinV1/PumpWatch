@@ -115,6 +115,18 @@ export function serveMockApi(request, response, now = Date.now()) {
     return json(200, { flag, timeline: timelineAt(flag.ticker, Math.max(0, to - 3600000), to, [flag]),
       staleSources: null, computedAt: null });
   }
+  if (url.pathname === "/api/v1/outcomes/summary") {
+    const days = Number(url.searchParams.get("days") ?? 90);
+    if (!Number.isInteger(days) || days < 1 || days > 3650) return json(400, null, "days must be between 1 and 3650");
+    // made-up demo numbers, labeled mock like every response here; real ones need live flags and their outcomes
+    const band = (horizonMinutes, band, flags, dumped, fellTenPercent, medianReturn, medianPeakReturn, noTrade = 0) =>
+      ({ horizonMinutes, band, flags, dumped, fellTenPercent, medianReturn, medianPeakReturn, noTrade });
+    return json(200, { days, since: iso(now - days * 86400000), bands: [
+      band(60, "60-79", 24, 1, 3, 0.004, 0.031), band(60, "80-99", 9, 1, 2, -0.012, 0.052),
+      band(1440, "60-79", 22, 3, 6, -0.021, 0.064), band(1440, "80-99", 8, 2, 3, -0.058, 0.091),
+      band(7200, "60-79", 20, 4, 7, -0.044, 0.088), band(7200, "80-99", 7, 3, 4, -0.137, 0.12, 1),
+    ] });
+  }
   if (url.pathname === "/api/v1/flags/stream") {
     let last = Number(request.headers["last-event-id"] ?? 0);
     if (!Number.isSafeInteger(last) || last < 0) return json(400, null, "invalid Last-Event-ID");

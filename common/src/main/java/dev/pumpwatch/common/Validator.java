@@ -150,6 +150,32 @@ public final class Validator {
         return p;
     }
 
+    /** Horizons the outcome stage publishes, in minutes (1 hour, 1 day, 5 days). */
+    public static final java.util.Set<Integer> OUTCOME_HORIZONS = java.util.Set.of(60, 1440, 7200);
+
+    public static List<String> validate(FlagOutcome r) {
+        var p = new ArrayList<String>();
+        version(p, r.schemaVersion(), FlagOutcome.VERSION);
+        ticker(p, r.ticker());
+        if (r.eventTime() == null) p.add("eventTime is required");
+        if (r.raisedAt() == null) p.add("raisedAt is required");
+        if (r.eventTime() != null && r.raisedAt() != null && r.eventTime().isBefore(r.raisedAt()))
+            p.add("eventTime must not be before raisedAt");
+        if (!OUTCOME_HORIZONS.contains(r.horizonMinutes())) p.add("horizonMinutes must be one of " + OUTCOME_HORIZONS);
+        text(p, "modelVersion", r.modelVersion());
+        finite(p, "score", r.score());
+        finite(p, "priceAtFlag", r.priceAtFlag());
+        finite(p, "priceAtHorizon", r.priceAtHorizon());
+        if (Double.isFinite(r.priceAtFlag()) && r.priceAtFlag() <= 0) p.add("priceAtFlag must be > 0");
+        if (Double.isFinite(r.priceAtHorizon()) && r.priceAtHorizon() <= 0) p.add("priceAtHorizon must be > 0");
+        finite(p, "returnAtHorizon", r.returnAtHorizon());
+        finite(p, "peakReturn", r.peakReturn());
+        finite(p, "drawdownFromPeak", r.drawdownFromPeak());
+        if (Double.isFinite(r.drawdownFromPeak()) && (r.drawdownFromPeak() > 0 || r.drawdownFromPeak() < -1))
+            p.add("drawdownFromPeak must be between -1 and 0");
+        return p;
+    }
+
     public static List<String> validate(DailyBar r) {
         var p = new ArrayList<String>();
         version(p, r.schemaVersion(), SchemaVersions.DAILY_BAR);

@@ -71,6 +71,24 @@ export type Sentiment = {
   modelName?: string; ironyModel?: string; irony?: number; posts?: SentimentPost[];
 };
 
+// What prices did after past flags, per horizon (minutes) and score band. A track record, not a forecast.
+export type OutcomeBand = { horizonMinutes: number; band: string; flags: number; dumped: number; fellTenPercent: number;
+  medianReturn: number; medianPeakReturn: number; noTrade: number };
+export type OutcomeSummary = { days: number; since: string; bands: OutcomeBand[] };
+export const OUTCOME_HORIZONS = [60, 1440, 7200] as const;
+export const OUTCOME_BANDS = ["60-79", "80-99", "100+"] as const;
+
+const count = (n: unknown) => Number.isInteger(n) && (n as number) >= 0;
+export function validOutcomeSummary(d: OutcomeSummary): boolean {
+  return !!d && Number.isInteger(d.days) && d.days >= 1 && d.days <= 3650 && typeof d.since === "string" && Number.isFinite(Date.parse(d.since))
+    && Array.isArray(d.bands) && d.bands.length <= OUTCOME_HORIZONS.length * OUTCOME_BANDS.length
+    && d.bands.every((b) => !!b && (OUTCOME_HORIZONS as readonly number[]).includes(b.horizonMinutes)
+      && (OUTCOME_BANDS as readonly string[]).includes(b.band) && count(b.flags) && b.flags >= 1
+      && count(b.dumped) && b.dumped <= b.flags && count(b.fellTenPercent) && b.fellTenPercent <= b.flags
+      && count(b.noTrade) && b.noTrade <= b.flags
+      && Number.isFinite(b.medianReturn) && b.medianReturn >= -1 && Number.isFinite(b.medianPeakReturn) && b.medianPeakReturn >= -1);
+}
+
 export type DataMode = "mock" | "live";
 type Envelope<T> = { notice: string; data: T; mode: DataMode };
 
@@ -240,6 +258,7 @@ function validPublicData(path: string, data: unknown): boolean {
   if (endpoint === "/api/v1/flags") return Array.isArray(data) && (data as Flag[]).every(validFlag);
   const flagId = /^\/api\/v1\/flags\/(\d+)$/.exec(endpoint)?.[1];
   if (flagId) return validFlagDetail(data as FlagDetail, Number(flagId));
+  if (endpoint === "/api/v1/outcomes/summary") return validOutcomeSummary(data as OutcomeSummary);
   const ticker = /^\/api\/v1\/tickers\/([A-Z.]{1,10})\/timeline$/.exec(endpoint)?.[1];
   return !!ticker && validTimeline(data as Timeline) && (data as Timeline).ticker === ticker;
 }
@@ -319,8 +338,20 @@ async function send<T>(path: string, init: RequestInit, signal: AbortSignal | un
   return body;
 }
 
-export const getLookup = (ticker: string, signal?: AbortSignal) => send<Lookup>(`/api/v1/lookup/${ticker}`, {}, signal, (d) =>
-  d.ticker === ticker && num(d.price) && num(d.changePct) && typeof d.name === "string" && !!d.performance && !!d.indicators && !!d.risk && nullNum(d.marketCap) && nullNum(d.peRatio));
+// Every field the panel renders is checked: one string where a number belongs would otherwise throw while rendering.
+export function validLookup(d: Lookup, ticker: string): boolean {
+  const obj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+  if (!obj(d) || !obj(d.performance) || !obj(d.indicators) || !obj(d.risk)) return false;
+  const i = d.indicators, r = d.risk;
+  return d.ticker === ticker && num(d.price) && num(d.changePct) && typeof d.name === "string" && typeof d.sector === "string"
+    && nullNum(d.marketCap) && nullNum(d.peRatio) && Object.values(d.performance).every(nullNum)
+    && [i.sma50, i.sma200, i.rsi, i.low52w, i.high52w, i.rangePosition].every(nullNum)
+    && (i.trend === null || i.trend === "above" || i.trend === "below")
+    && nullNum(r.beta) && nullNum(r.volatilityPct)
+    && typeof r.movement === "string" && typeof r.sensitivity === "string" && typeof r.benchmark === "string";
+}
+
+export const getLookup = (ticker: string, signal?: AbortSignal) => send<Lookup>(`/api/v1/lookup/${ticker}`, {}, signal, (d) => validLookup(d, ticker));
 
 export type AssistantSource = { kind: string; title: string; url: string | null };
 export type AssistantAnswer = { answer: string; toolsUsed: string[]; sources: AssistantSource[]; llm: "mock" | "gemini"; note: string; dataMode: DataMode };

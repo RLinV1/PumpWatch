@@ -129,4 +129,45 @@ class OutcomeStageTest {
                 {"tick", "BBB", after(Duration.ofHours(2)), "9.00"}});
         assertThat(out).isEmpty();
     }
+
+    @Test
+    void aTickerThatStopsTradingStillGetsItsOutcomesAtItsLastPrice() {
+        // HALT trades up to 3.00 and is suspended; only another ticker's trades move the stream on
+        var out = run(new Object[][] {
+                {"tick", "HALT", T.minusSeconds(60), "2.00"},
+                {"flag", "HALT", T},
+                {"tick", "HALT", after(Duration.ofMinutes(20)), "3.00"},
+                {"tick", "OTHER", after(Duration.ofDays(3)), "5.00"},
+                {"tick", "OTHER", after(Duration.ofDays(6)), "5.00"}});
+        assertThat(out).extracting(FlagOutcome::horizonMinutes).containsExactly(60, 1440, 7200);
+        assertThat(out).allSatisfy(o -> {
+            assertThat(o.ticker()).isEqualTo("HALT");
+            assertThat(o.noTradeAtHorizon()).isTrue();
+            assertThat(o.priceAtHorizon()).isEqualTo(3.0);
+            assertThat(o.returnAtHorizon()).isCloseTo(0.5, within(1e-9));
+        });
+        assertThat(out.get(0).eventTime()).isEqualTo(after(Duration.ofHours(1)));
+    }
+
+    @Test
+    void aLongWeekendIsNotAHalt() {
+        // Friday's flag; the stock's next trade is Tuesday, three and a half days later: measured at that trade
+        var out = run(new Object[][] {
+                {"tick", "WKND", T.minusSeconds(60), "2.00"},
+                {"flag", "WKND", T},
+                {"tick", "OTHER", after(Duration.ofHours(84)), "5.00"},
+                {"tick", "WKND", after(Duration.ofHours(85)), "2.50"}});
+        assertThat(out).extracting(FlagOutcome::horizonMinutes).containsExactly(60, 1440);
+        assertThat(out).noneMatch(FlagOutcome::noTradeAtHorizon).allSatisfy(o -> assertThat(o.priceAtHorizon()).isEqualTo(2.5));
+    }
+
+    @Test
+    void pastTheCapTheFlagWithFewestHorizonsLeftGoesFirst() {
+        var open = new java.util.ArrayList<OutcomeStage.Open>();
+        open.add(new OutcomeStage.Open(1, 70, "m", 1, 1, 1));
+        open.add(new OutcomeStage.Open(2, 70, "m", 1, 1, 2)); // only its 5 day outcome is left
+        open.add(new OutcomeStage.Open(3, 70, "m", 1, 1, 2));
+        open.add(new OutcomeStage.Open(4, 70, "m", 1, 1, 0));
+        assertThat(OutcomeStage.evictable(open)).isEqualTo(1);
+    }
 }

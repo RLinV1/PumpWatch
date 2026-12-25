@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { useApi } from "@/lib/use-api";
+import { PanelShown, useApi } from "@/lib/use-api";
 import { sentimentSummary } from "@/lib/sentiment-summary";
 import { LiveChart } from "@/components/live-chart";
 import { FlagRules } from "@/components/flag-rules";
@@ -11,8 +11,10 @@ import { MoversPanel, NewsPanel, SentimentPanel } from "@/components/market-cont
 import { useAssistant } from "@/components/assistant-panel";
 import { AssistantWidget } from "@/components/assistant-widget";
 import { LookupPanel, useLookup } from "@/components/lookup-panel";
+import { TrackRecordPanel } from "@/components/track-record";
 import { flagContext } from "@/lib/flag-context";
 import { Message, Panel, Skeleton, Stale, Swing, Verdict, dirTone, modeTag, money, signed } from "@/components/term-panel";
+import { openFlagStream } from "@/lib/stream";
 import { NOTICE, STREAM_URL, age, clock, compareFlags, parseFlagEvent, type Flag, type MarketMovers, type Quote, type Quotes, type Score, type Sentiment, type Timeline } from "@/lib/api";
 import { PANELS, parseCommand, type Panel as PanelId } from "@/lib/commands";
 import { btnGhost } from "@/lib/ui";
@@ -25,10 +27,10 @@ import { WorkspaceToolbar } from "@/components/workspace-toolbar";
 import { parseWorkspace, readWorkspace, revealPanel, saveWorkspace, subscribeWorkspace, type Workspace } from "@/lib/workspace";
 
 const DOWN = { title: "Risk data unavailable", body: "The latest data could not be loaded. Retry, or use the simulated detector while the feed recovers." };
-const ELEMENT: Record<PanelId, string> = { watchlist: "watchlist", chart: "score-chart", flags: "flags", news: "stock-news", sentiment: "stock-sentiment", movers: "market-movers", lookup: "lookup" };
+const ELEMENT: Record<PanelId, string> = { watchlist: "watchlist", chart: "score-chart", flags: "flags", news: "stock-news", sentiment: "stock-sentiment", movers: "market-movers", lookup: "lookup", record: "track-record" };
 const HELP: [string, string][] = [
   ["GME <GO>", "Select a ticker (1 to 5 letters). Chart, news and sentiment follow it."],
-  ["WL  GR  FLAG  NEWS  SENT  MOV  LOOK", "Jump to a panel. The panel numbers 1 to 7 work too."],
+  ["WL  GR  FLAG  NEWS  SENT  MOV  LOOK  REC", "Jump to a panel. The panel numbers 1 to 8 work too. REC is the flags' track record: what prices did after past flags."],
   ["ASK Why is GME flagged?", "Ask the flag assistant in the chat at the bottom right. It explains flags and risk, with cited sources and no buy or sell advice. Says whether Gemini or the mock agent answered. ASK alone opens the chat; the Ask button on a flag sends its evidence."],
   ["MODE", "Say whether the data is mock or live."],
   ["LOOK GME  /  DES GME", "Stock lookup (panel 7): snapshot, performance, indicators, beta and volatility."],
@@ -198,19 +200,18 @@ function FlagFeed({ onPick, onAsk, symbols, extra, setExtra, refreshKey, onStrea
   const alerts = useFlagAlerts(symbols, mode, onPick);
   const [open, setOpen] = useState(false);
 
-  // EventSource reconnects by itself and resends Last-Event-ID, so a dropped stream resumes without gaps.
-  useEffect(() => {
-    const es = new EventSource(STREAM_URL);
-    es.onopen = () => { alerts.open(); setOpen(true); onStream(true); retry(); };
-    es.onerror = () => { setOpen(false); onStream(false); };
-    es.addEventListener("flag", (e) => {
-      const f = parseFlagEvent((e as MessageEvent).data);
+  // EventSource reconnects by itself and resends Last-Event-ID, so a dropped stream resumes without gaps. After an
+  // HTTP error the browser gives up, so openFlagStream opens a new stream; the refetch on open fills any gap.
+  useEffect(() => openFlagStream(STREAM_URL, {
+    open: () => { alerts.open(); setOpen(true); onStream(true); retry(); },
+    error: () => { setOpen(false); onStream(false); },
+    flag: (data) => {
+      const f = parseFlagEvent(data);
       if (!f) return;
       alerts.flag(f);
       setExtra((o) => (o.some((x) => x.id === f.id) ? o : [f, ...o].slice(0, 50)));
-    });
-    return () => es.close();
-  }, [setExtra, retry, onStream, alerts]);
+    },
+  }), [setExtra, retry, onStream, alerts]);
 
   const flags = useMemo(() => {
     const seen = new Set<number>();
@@ -465,12 +466,13 @@ export function LiveView() {
               aria-controls="palette-list"
               aria-autocomplete="list"
               aria-activedescendant={sel >= 0 ? `palette-${items[sel].id}` : undefined}
-              onChange={(event) => { setCommand(event.target.value); setHighlight(-1); }}
+              onChange={(event) => { setCommand(event.target.value); setHighlight(-1); cursor.current = -1; }}
               onFocus={() => setFocused(true)}
               onBlur={() => setFocused(false)}
               onKeyDown={(event) => {
                 if (event.key === "Escape") { setCommand(""); setHighlight(-1); setOut((o) => (o?.kind === "help" ? undefined : o)); }
-                else if (listOpen && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+                // once Up has recalled a command, Up and Down keep walking the history instead of the suggestions
+                else if (listOpen && cursor.current < 0 && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
                   event.preventDefault();
                   const step = event.key === "ArrowDown" ? 1 : -1;
                   setHighlight(sel < 0 ? (step > 0 ? 0 : items.length - 1) : (sel + step + items.length) % items.length);
@@ -564,6 +566,7 @@ export function LiveView() {
       <main aria-label={`${workspace.name} workspace`} className={`workspace-grid grid flex-1 auto-rows-[minmax(300px,1fr)] gap-px overflow-y-auto bg-line p-px lg:min-h-0 ${workspace.panels.length === 1 ? "lg:grid-cols-1" : workspace.panels.length === 2 || workspace.panels.length === 4 ? "lg:grid-cols-2" : "lg:grid-cols-3"}`}>
         {[...workspace.panels, ...PANELS.map((p) => p.id).filter((id) => !workspace.panels.includes(id))].map((id) => (
           <div key={id} hidden={!workspace.panels.includes(id)} className="min-h-0 [&>section]:h-full">
+            <PanelShown.Provider value={workspace.panels.includes(id)}>
             {id === "watchlist" && <Watchlist w={w} q={q} ticker={ticker} onPick={setPick} symbols={symbols} onAdd={add} onRemove={remove} active={active === id} />}
             {id === "chart" && (ticker ? (
               <ChartPanel key={ticker} ticker={ticker} nonce={nonce} stale={stale} refreshKey={refreshKey} quote={quote} swing={row?.swing} active={active === id} />
@@ -581,6 +584,8 @@ export function LiveView() {
             ))}
             {id === "movers" && <MoversPanel state={movers} selectedTicker={ticker} active={active === id} onPick={setPick} />}
             {id === "lookup" && <LookupPanel state={lookup.state} onRetry={(t) => void lookup.look(t)} active={active === id} />}
+            {id === "record" && <TrackRecordPanel refreshKey={refreshKey} active={active === id} />}
+            </PanelShown.Provider>
           </div>
         ))}
       </main>

@@ -219,4 +219,39 @@ class ApiControllerTest {
         mvc.perform(get("/api/v1/signals?ticker=G1ME")).andExpect(status().isBadRequest());
         mvc.perform(get("/api/v1/signals?limit=0")).andExpect(status().isBadRequest());
     }
+
+    @Test
+    void outcomesAreLiveByDefaultFilteredAndValidated() throws Exception {
+        when(repo.recentOutcomes("live", null, 30)).thenReturn(List.of(new Views.OutcomeView(4, "GME", T, 1440,
+                T.plusSeconds(86400), 72, "rules-1", 10, 7, -0.3, 0.1, -0.36, true, false)));
+        mvc.perform(get("/api/v1/outcomes"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.notice").value(Views.NOTICE))
+                .andExpect(jsonPath("$.data[0].horizonMinutes").value(1440))
+                .andExpect(jsonPath("$.data[0].dumped").value(true));
+        mvc.perform(get("/api/v1/outcomes?ticker=brk.b&limit=5&runId=run-1")).andExpect(status().isOk());
+        verify(repo).recentOutcomes("run-1", "BRK.B", 5);
+        mvc.perform(get("/api/v1/outcomes?ticker=G1ME")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/outcomes?limit=101")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void outcomeSummaryCoversTheLastDaysLiveAndAWholeReplayRun() throws Exception {
+        when(repo.outcomeSummary(eq("live"), any())).thenReturn(List.of(
+                new Views.OutcomeBand(60, "60-79", 12, 3, 4, -0.02, 0.08, 1)));
+        Instant before = Instant.now();
+        mvc.perform(get("/api/v1/outcomes/summary?days=30"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.days").value(30))
+                .andExpect(jsonPath("$.data.bands[0].band").value("60-79"))
+                .andExpect(jsonPath("$.data.bands[0].dumped").value(3));
+        var since = org.mockito.ArgumentCaptor.forClass(Instant.class);
+        verify(repo).outcomeSummary(eq("live"), since.capture());
+        org.assertj.core.api.Assertions.assertThat(since.getValue())
+                .isBetween(before.minusSeconds(30L * 86400 + 5), Instant.now().minusSeconds(30L * 86400 - 5));
+        mvc.perform(get("/api/v1/outcomes/summary?runId=run-1")).andExpect(status().isOk());
+        verify(repo).outcomeSummary("run-1", Instant.EPOCH);
+        mvc.perform(get("/api/v1/outcomes/summary?days=0")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/outcomes/summary?days=3651")).andExpect(status().isBadRequest());
+    }
 }

@@ -135,10 +135,15 @@ public final class AlpacaSignalsConnector implements Connector {
     void poll(Instant now, Sink sink) throws IOException, InterruptedException {
         LocalDate today = LocalDate.ofInstant(now, HttpMarketData.NEW_YORK);
         if (props.bars() && !today.equals(barsDay)) {
-            var bars = data.dailyBars(symbols, today.minusDays(props.barsDays()), today.minusDays(1));
-            for (var b : bars) if (!sink.offer(Topics.DAILY_BARS, b.ticker(), b)) return;
-            barsDay = today;
-            log.info("alpaca-signals published {} daily bars", bars.size());
+            try {
+                var bars = data.dailyBars(symbols, today.minusDays(props.barsDays()), today.minusDays(1));
+                for (var b : bars) if (!sink.offer(Topics.DAILY_BARS, b.ticker(), b)) return;
+                barsDay = today;
+                log.info("alpaca-signals published {} daily bars", bars.size());
+            } catch (IOException e) {
+                // bars are retried next cycle; options activity below must not stop because the bars feed failed
+                log.warn("alpaca-signals daily bars failed: {}", e.getClass().getSimpleName());
+            }
         }
         if (!props.options() || !marketHours(now)) return;
         LocalDate until = today.plusDays(props.optionsDays());

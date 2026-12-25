@@ -16,6 +16,7 @@ reader. They are written to the `signals` topic, stored by the API in `api_signa
 | `run-up-week` | At least 30% above the close 5 sessions ago. | Trades, daily bars |
 | `run-up-month` | At least 50% above the close 21 sessions ago. | Trades, daily bars |
 | `unusual-options` | Any of: calls traded at least 3 times the last session (and at least 1,000); one contract traded at least 2 times its open interest (and at least 500); calls outnumber puts 4 to 1 (with at least 2,000 calls). | Option chain summaries |
+| `dump` (opt-in, off by default) | Today's high was at least 30% above the previous close, and a trade of $2,000 or more is now at least 25% below that high: the second half of a pump and dump, when holders are left with the loss. Turn on with `PIPELINE_SIGNALS_DUMP_ENABLED=true`. It stays off until real bars show how often ordinary stocks do this: `python -m pumpml dump-bench` (also part of `real-bench`) gives the verdict, by the rule in "Turning on the dump signal" below. | Trades, daily bars |
 
 Each signal carries a plain summary ("Up 32% in a week (2026-03-02 close $2.10, now $2.77)") and the numbers behind it.
 `hype` and `unusual-volume` wait an hour before firing again for the same stock. Run-ups, blocks and options fire at
@@ -48,6 +49,10 @@ a month cannot fire in a two-day replay either.
 Fresh seeds 2 to 4, 10 episodes per scenario each, so 30 per row. Counts are episodes where the signal fired at least
 once on day 1. The unusual-volume counts are from before overlapping windows were filtered out.
 A fresh replay is needed to measure the corrected rule.
+
+These counts were measured before a Dec 23, 2026 fix: the hour's dollar volume summed every overlapping 5 minute
+window (they hop every 15 seconds), so it counted each dollar about 20 times. The `unusual-volume` column may be
+lower once the replay is run again; the other columns are unaffected.
 
 | Scenario | n | hype | unusual-volume | block-trade | run-up-day |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -95,3 +100,18 @@ mvn -B -o -pl pipeline -am test -Dtest=DetectionBenchmarkTest -Dsurefire.failIfN
 
 The `SIGNALS` table is printed at the end. Keeping the state directory on a memory-backed disk (`/dev/shm`) matters on
 machines with slow disk sync: the test driver commits after every record.
+
+## Turning on the dump signal
+
+`python -m pumpml dump-bench` (and `real-bench`, which runs it whenever bars have been fetched) replays the dump rule
+on the one-minute bars that `bars-fetch` saved around every labeled episode, from the episode's start to 5 days after
+its end, since a dump follows the pump. Bars stand in for trades: the day's high is the running high of the bars so
+far, and a bar counts as a $2,000 trade when its close times its volume is $2,000 or more, at its close price. That is a
+little more lenient than the pipeline, which needs one trade of that size, so a verdict to keep it off holds; a verdict
+to turn it on is worth one look at the episodes it fired on in `data/bars/dump-report.json`.
+
+The rule, written before any stock bar was seen: turn `PIPELINE_SIGNALS_DUMP_ENABLED` on only if it fires on at least
+one pump episode, the share of pump episodes it fires on is at least twice the share of control, news-mover and hype
+episodes it fires on, and it fires on at most 1 in 100 control trading days. Otherwise keep it off. Most SEC pump
+cases are OTC tickers that Alpaca does not serve, so the pump count may be small; the report says how many had bars.
+

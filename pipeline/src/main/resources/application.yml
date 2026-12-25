@@ -39,6 +39,8 @@ pipeline:
   # (docs/ml/market-signals.md). Thresholds default as in SignalConfig; override any of them here.
   signals:
     enabled: ${PIPELINE_SIGNALS_ENABLED:true}
+    # opt-in: a run-up today followed by a 25% fall from the high; off until real data shows its false alarm rate
+    dump-enabled: ${PIPELINE_SIGNALS_DUMP_ENABLED:false}
   baseline-mentions-per-minute: 1.0
   flag-level: 60
   cooldown: PT30M

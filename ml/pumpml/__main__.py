@@ -1,4 +1,4 @@
-"""python -m pumpml train|evaluate|vol-baseline|vol-train|vol-evaluate|replay-bench|bars-fetch|bars-bench|trades-fetch|trades-bench|news-fetch|news-bench|real-fetch|real-bench|suspensions|crypto-fetch|crypto-bench   (add --synthetic to use the fixture data)"""
+"""python -m pumpml train|evaluate|vol-baseline|vol-train|vol-evaluate|replay-bench|bars-fetch|bars-bench|dump-bench|trades-fetch|trades-bench|news-fetch|news-bench|real-fetch|real-bench|outcomes-report|suspensions|crypto-fetch|crypto-bench|crypto-warn   (add --synthetic to use the fixture data)"""
 import argparse
 import json
 from pathlib import Path
@@ -50,7 +50,8 @@ def main(argv=None):
     rb.add_argument("--data", required=True, help="CSV written by DetectionBenchmarkTest (-Dbench.out=...)")
     rb.add_argument("--out", help="write the full report here as JSON")
     rb.add_argument("--no-learned", action="store_true", help="skip the learned models (rule tables only)")
-    bf = sub.add_parser("bars-fetch", help="download Alpaca minute bars around each labeled episode (your keys, your machine)")
+    bf = sub.add_parser("bars-fetch", help="download minute and daily bars around each labeled episode (Yahoo, no keys)")
+    bf.add_argument("--source", choices=["yahoo", "alpaca"], default="yahoo", help="yahoo needs no keys (default); alpaca uses your keys")
     bf.add_argument("--labels", help="episodes CSV (default data/labels/episodes.csv)")
     bf.add_argument("--out", help="output folder (default ml/data/bars, gitignored)")
     bf.add_argument("--class", dest="cls", action="append", help="only these label classes (repeatable)")
@@ -58,7 +59,12 @@ def main(argv=None):
     bb.add_argument("--bars", help="bars CSV (default ml/data/bars/bars.csv)")
     bb.add_argument("--labels", help="episodes CSV (default data/labels/episodes.csv)")
     bb.add_argument("--out", help="write the full report here as JSON")
-    tf = sub.add_parser("trades-fetch", help="download Alpaca trade prints for a few days of each episode (your keys, your machine)")
+    db = sub.add_parser("dump-bench", help="replay the opt-in dump signal on recorded minute bars, with its on/off verdict")
+    db.add_argument("--bars", help="bars CSV (default ml/data/bars/bars.csv)")
+    db.add_argument("--labels", help="episodes CSV (default data/labels/episodes.csv)")
+    db.add_argument("--daily", action="store_true", help="use the daily bars (data/bars/daily.csv), which cover every episode")
+    db.add_argument("--out", default="data/bars/dump-report.json", help="full report as JSON (default under ml/data)")
+    tf = sub.add_parser("trades-fetch", help="download Alpaca trade prints for a few days of each episode (optional: needs your Alpaca keys; no keyless source has prints)")
     tf.add_argument("--labels", help="episodes CSV (default data/labels/episodes.csv)")
     tf.add_argument("--out", help="output folder (default ml/data/trades, gitignored)")
     tf.add_argument("--class", dest="cls", action="append", help="only these label classes (repeatable)")
@@ -68,17 +74,26 @@ def main(argv=None):
     tb.add_argument("--minutes", help="minutes CSV from trades-fetch (default ml/data/trades/minutes.csv)")
     tb.add_argument("--labels", help="episodes CSV (default data/labels/episodes.csv)")
     tb.add_argument("--out", help="write the full report here as JSON")
-    nf = sub.add_parser("news-fetch", help="download Alpaca news for the watchlist and bars for each news day (your keys, your machine)")
+    nf = sub.add_parser("news-fetch", help="download news for the watchlist and bars for each news day (Yahoo, no keys)")
+    nf.add_argument("--source", choices=["yahoo", "alpaca"], default="yahoo", help="yahoo needs no keys (default); alpaca uses your keys")
     nf.add_argument("--symbols", help="comma-separated symbols (default WATCHLIST from the environment)")
     nf.add_argument("--days", type=int, default=30, help="days of news to read, ending yesterday")
     nf.add_argument("--out", help="output folder (default ml/data/news, gitignored)")
     nb = sub.add_parser("news-bench", help="score real news moves with and without the opt-in stale-news setting")
     nb.add_argument("--data", help="folder from news-fetch (default ml/data/news)")
     nb.add_argument("--out", help="write the full report here as JSON")
-    rf = sub.add_parser("real-fetch", help="bars-fetch, trades-fetch and news-fetch in one step (your keys, your machine)")
+    rf = sub.add_parser("real-fetch", help="bars-fetch, news-fetch and (with --source alpaca) trades-fetch in one step")
+    rf.add_argument("--source", choices=["yahoo", "alpaca"], default="yahoo", help="yahoo needs no keys (default); alpaca uses your keys")
     rf.add_argument("--trade-days", type=int, default=5, help="trade days per episode")
     rf.add_argument("--news-days", type=int, default=30, help="days of news to read, ending yesterday")
     rf.add_argument("--symbols", help="comma-separated news symbols (default WATCHLIST from the environment)")
+    orp = sub.add_parser("outcomes-report", help="the flags' live track record against ordinary stocks (your own API)")
+    orp.add_argument("--api", default="http://127.0.0.1", help="your PumpWatch address (default the local proxy)")
+    orp.add_argument("--days", type=int, default=90, help="flags raised in the last this many days")
+    orp.add_argument("--summary", help="read a saved /api/v1/outcomes/summary response instead of calling the API")
+    orp.add_argument("--bars", help="bars CSV for the ordinary-stock rates (default ml/data/bars/bars.csv)")
+    orp.add_argument("--labels", help="episodes CSV (default data/labels/episodes.csv)")
+    orp.add_argument("--out", default="data/outcomes-report.json")
     rx = sub.add_parser("real-bench", help="bars-, trades- and news-bench on what real-fetch saved, with one verdict each")
     rx.add_argument("--out", help="report folder (default ml/data/real-bench, gitignored)")
     su = sub.add_parser("suspensions", help="SEC trading suspensions not yet in the label set, for review")
@@ -99,6 +114,10 @@ def main(argv=None):
     sh.add_argument("--candidate", type=Path, required=True, help="trained pump model directory")
     sh.add_argument("--false-alerts", type=float, default=0.25, help="calibration budget per negative ticker-day")
     sh.add_argument("--out", type=Path, default=Path("data/shadow"), help="local report and score export folder")
+    cw = sub.add_parser("crypto-warn", help="held-out early-warning benchmark: alerts before a crypto pump starts")
+    cw.add_argument("--data", help="folder from crypto-fetch (default ml/data/sapienza)")
+    cw.add_argument("--chunk", default="25S", choices=["5S", "15S", "25S"])
+    cw.add_argument("--out", default="data/early-warning.json")
     a = p.parse_args(argv)
 
     if a.cmd == "shadow-eval":
@@ -109,6 +128,12 @@ def main(argv=None):
         except ValueError as error:
             p.error(str(error))
         print(json.dumps({arm: item["evaluation"] for arm, item in result["arms"].items()}, indent=2))
+        return
+
+    if a.cmd == "crypto-warn":
+        from . import crypto_bench as C
+        from . import early_warning as W
+        W.run(Path(a.data) if a.data else C.DEFAULT_DIR, a.chunk, a.out)
         return
 
     if a.cmd in ("crypto-fetch", "crypto-bench"):
@@ -122,7 +147,7 @@ def main(argv=None):
     if a.cmd in ("real-fetch", "real-bench"):
         from . import real
         if a.cmd == "real-fetch":
-            real.fetch(trade_days=a.trade_days, news_days=a.news_days, symbols=a.symbols)
+            real.fetch(trade_days=a.trade_days, news_days=a.news_days, symbols=a.symbols, source=a.source)
             print("next: python -m pumpml real-bench")
             return
         r = real.bench(out_dir=Path(a.out) if a.out else real.DEFAULT_REPORT)
@@ -139,14 +164,34 @@ def main(argv=None):
         print(f"{len(rows)} suspensions in the feed, {len(new)} not in the label set; review {out}")
         return
 
+    if a.cmd == "outcomes-report":
+        from . import bars, outcomes
+        eps = labels.load(Path(a.labels) if a.labels else None)
+        outcomes.run(a.api, a.days, Path(a.bars) if a.bars else bars.DEFAULT_OUT / "bars.csv", eps, a.out, a.summary)
+        return
+
+    if a.cmd == "dump-bench":
+        from . import bars, dump
+        eps = labels.load(Path(a.labels) if a.labels else None)
+        default = bars.DEFAULT_OUT / ("daily.csv" if a.daily else "bars.csv")
+        dump.run(Path(a.bars) if a.bars else default, eps, a.out)
+        return
+
     if a.cmd in ("bars-fetch", "bars-bench"):
         from . import bars
         eps = labels.load(Path(a.labels) if a.labels else None)
         if a.cmd == "bars-fetch":
             eps = [e for e in eps if not a.cls or e["class"] in a.cls]
-            cov = bars.fetch(eps, Path(a.out) if a.out else bars.DEFAULT_OUT)
+            out = Path(a.out) if a.out else bars.DEFAULT_OUT
+            if a.source == "alpaca":
+                cov = bars.fetch(eps, out)
+            else:
+                from . import yahoo
+                cov = yahoo.fetch_bars(eps, out)
             got = sum(1 for c in cov if c.get("bars"))
-            print(f"{got} of {len(cov)} episodes returned bars; details in coverage.json")
+            daily = sum(1 for c in cov if c.get("daily_bars"))
+            print(f"{got} of {len(cov)} episodes returned minute bars"
+                  + (f", {daily} daily bars" if a.source == "yahoo" else "") + "; details in coverage.json")
             return
         r = bars.bench(Path(a.bars) if a.bars else bars.DEFAULT_OUT / "bars.csv", eps)
         if a.out:
@@ -177,7 +222,12 @@ def main(argv=None):
         from . import news
         if a.cmd == "news-fetch":
             syms = (a.symbols or os.environ.get("WATCHLIST", "")).split(",")
-            cov = news.fetch(syms, Path(a.out) if a.out else news.DEFAULT_OUT, days=a.days)
+            out = Path(a.out) if a.out else news.DEFAULT_OUT
+            if a.source == "alpaca":
+                cov = news.fetch(syms, out, days=a.days)
+            else:
+                from . import yahoo
+                cov = yahoo.fetch_news(syms, out, days=a.days)
             got = sum(1 for d in cov["days"] if d.get("bars"))
             cut = " (news cut at the page cap)" if cov["news_truncated"] else ""
             print(f"{cov['stories']} stories{cut}; bars for {got} of {len(cov['days'])} news days; details in coverage.json")

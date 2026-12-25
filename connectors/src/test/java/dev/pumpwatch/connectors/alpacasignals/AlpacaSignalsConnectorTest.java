@@ -151,4 +151,20 @@ class AlpacaSignalsConnectorTest {
         assertThat(HttpMarketData.Occ.parse("SPY")).isNull();
         assertThat(OptionsAggregator.aggregate("ABC", "opra", List.of(), Map.of(), NOW)).isNull();
     }
+
+    @Test
+    void aFailingBarsFeedDoesNotStopOptionsActivity() throws Exception {
+        HttpTradeHistory.Http http = (uri, key, secret) -> {
+            String p = uri.getPath();
+            if (p.equals("/v2/stocks/bars")) return new HttpTradeHistory.Response(403, "{}", null);
+            String body = p.equals("/v2/options/contracts") ? CONTRACTS
+                    : uri.getQuery().contains("page_token=p2") ? SNAPS_2 : SNAPS_1;
+            return new HttpTradeHistory.Response(200, body, null);
+        };
+        var data = new HttpMarketData(http, props(true), new RateLimiter(6000, Clock.systemUTC()), Clock.systemUTC());
+        var c = new AlpacaSignalsConnector(props(true), List.of("abc"), data, null, Clock.systemUTC());
+        var sent = new ArrayList<Sent>();
+        c.poll(NOW, (t, k, r) -> sent.add(new Sent(t, k, r)));
+        assertThat(sent).extracting(Sent::topic).containsExactly(Topics.OPTIONS_ACTIVITY);
+    }
 }
