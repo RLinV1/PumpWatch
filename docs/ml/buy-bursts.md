@@ -36,12 +36,14 @@ same feed you configure, so the test measures what the live pipeline would see.
 
 ## Run it on your machine
 
-From the repo root, with your Alpaca keys in `.env` (they are read from the environment, never printed or written):
+This is the one real-data check that still needs Alpaca: it needs every trade print with its millisecond, which no
+free keyless source has ([keyless-data.md](keyless-data.md)). It is optional, and the setting simply stays off without
+it. With your Alpaca keys in `.env` (read from the environment, never printed or written):
 
 ```
 cd ml
 set -a; . ../.env; set +a
-python -m pumpml bars-fetch                        # optional: lets trades-fetch pick each episode's busiest days
+python -m pumpml bars-fetch --source alpaca        # optional: lets trades-fetch pick each episode's busiest days
 python -m pumpml trades-fetch --days 5             # writes data/trades/minutes.csv and data/trades/coverage.json
 python -m pumpml trades-bench --out data/trades/report.json
 ```
