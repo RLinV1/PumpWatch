@@ -150,6 +150,9 @@ A separate check asked whether trading in the hour before the start gives a usab
 held-out pumps at one false alarm every two coin-days, which is close to what the start detector already gives when
 read early. Details and the negative results are in [early-warning.md](early-warning.md).
 
+Scoring each coin against its own last 6 hours instead of the global scale drifted less but missed more pumps (94
+against 104 at the strict budget), so the global scale stays: [self-normalized.md](self-normalized.md).
+
 ## What it means for PumpWatch
 
 - **Real coordinated pumps are easy on their own trades.** Every scorer caught 90% or more within a minute. These are
