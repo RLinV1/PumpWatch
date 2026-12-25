@@ -57,7 +57,7 @@ public final class Views {
     /** Scores and flag markers share one event-time axis: windowEnd for scores, raisedAt for flags. */
     public record Timeline(String ticker, Instant from, Instant to, List<ScorePoint> scores, List<FlagMarker> flags) {}
 
-    /** Staleness and computation time are present only when the score that raised the flag is still retained. */
+    /** New flags retain source status. Computation time still requires the matching score. */
     public record FlagDetail(FlagView flag, Timeline timeline, Set<String> staleSources, Instant computedAt) {}
 
     public record ScorePoint(Instant at, double score, String modelVersion) {}

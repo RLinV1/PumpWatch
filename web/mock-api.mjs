@@ -25,6 +25,18 @@ const MAX_STREAMS = 1000, MAX_STREAMS_PER_CLIENT = 5;
 const openStreams = new Map();
 let totalStreams = 0;
 
+function mockTiming(end, hasCatalyst) {
+  const point = (offset, lag) => ({ at: iso(end - offset), receivedAt: iso(end - offset + lag) });
+  return {
+    windowStart: iso(end - 300000),
+    firstPost: point(262000, 7000),
+    firstTrade: point(218000, 1000),
+    latestCatalyst: hasCatalyst ? point(95000, 99000) : null,
+    estimatedOrganicPosts: hasCatalyst ? 3.6 : 2.4,
+    staleSources: hasCatalyst ? ["news"] : [],
+  };
+}
+
 function flagsAt(now) {
   now = Math.floor(now / 30000) * 30000;
   return SYMBOLS.slice(0, 2).map((ticker, i) => ({
@@ -33,6 +45,7 @@ function flagsAt(now) {
     evidence: {
       score: MOCK_EVIDENCE[i].rules.reduce((sum, r) => sum + r.points, 0), modelVersion: "mock-rules-v1",
       ...MOCK_EVIDENCE[i],
+      timing: mockTiming(now - (i * 15 + 3) * 60000, MOCK_EVIDENCE[i].catalyst.found),
       postCount: 80 - i * 20, tradeCount: 200 + i * 100,
     },
   }));
@@ -117,7 +130,7 @@ export function serveMockApi(request, response, now = Date.now()) {
     if (!flag) return json(404, null, "mock flag not found");
     const to = Date.parse(flag.raisedAt);
     return json(200, { flag, timeline: timelineAt(flag.ticker, Math.max(0, to - 3600000), to, [flag]),
-      staleSources: null, computedAt: null });
+      staleSources: flag.evidence.timing.staleSources, computedAt: iso(to + 125000) });
   }
   if (url.pathname === "/api/v1/outcomes/summary") {
     const days = Number(url.searchParams.get("days") ?? 90);

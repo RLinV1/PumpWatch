@@ -65,7 +65,16 @@ test("an exact mock flag link retains the recorded flag and its time axis", asyn
   assert.equal(data.timeline.to, flag.raisedAt);
   assert.equal(data.timeline.scores.at(-1).score, flag.evidence.score);
   assert.deepEqual(data.timeline.flags, [{ id: flag.id, at: flag.raisedAt, score: flag.evidence.score }]);
-  assert.equal(data.staleSources, null);
+  assert.deepEqual(data.staleSources, []);
+  assert.ok(Date.parse(data.computedAt) > Date.parse(flag.raisedAt));
+  const legacy = structuredClone(flag);
+  delete legacy.evidence.timing;
+  assert.deepEqual(parseFlagEvent(JSON.stringify({ data: legacy })), legacy);
+  flag.evidence.timing.firstPost.at = "bad-time";
+  assert.equal(parseFlagEvent(JSON.stringify({ data: flag })), null);
+  const second = await (await fetch(`${base}/api/v1/flags/${flag.id - 1}`)).json();
+  assert.deepEqual(second.data.staleSources, ["news"]);
+  assert.ok(Date.parse(second.data.flag.evidence.timing.latestCatalyst.receivedAt) > Date.parse(second.data.flag.raisedAt));
   assert.equal((await fetch(`${base}/api/v1/flags/${flag.id + 100}`)).status, 404);
 });
 

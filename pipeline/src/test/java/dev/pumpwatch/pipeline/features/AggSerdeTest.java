@@ -19,7 +19,22 @@ class AggSerdeTest {
         Cat c = new Cat(900, Cat.FILING, "sec", List.of("8.01", "2.02"));
         return new Agg(a.mentions(), a.authors(), a.newAccounts(), a.hashes(), a.trades(), a.volume(), a.dollarMicros(),
                 a.secs(), a.ms(), List.of(c, new Cat(950, Cat.NEWS, null, List.of())), a.scoredPosts(), a.promoPosts(),
-                a.campaignMentions(), a.prints(), a.bursts());
+                a.campaignMentions(), a.prints(), a.bursts(), a.firstPost(), a.firstTrade());
+    }
+
+    @Test
+    void timingSurvivesReorderingAndLegacyPanesNeverInventFirstTimes() {
+        var received = java.time.Instant.parse("2026-12-01T12:00:00.123456789Z");
+        var first = Agg.trade(1000, 10, 5, received);
+        var later = Agg.trade(1010, 10, 5, received.minusSeconds(1));
+        assertThat(AggSerde.read(AggSerde.write(later.merge(first).closePane())).firstTrade()).isEqualTo(first.firstTrade());
+        var wire = AggSerde.write(Agg.trade(1000, 10, 5));
+        // A v1 pane ended before the extension byte, two presence bits, event ms and absent arrival bit.
+        var legacy = AggSerde.read(java.util.Arrays.copyOf(wire, wire.length - 12));
+        assertThat(legacy.trades()).isOne();
+        assertThat(legacy.merge(later).firstTrade()).isNull();
+        var cat = Agg.catalyst(new Cat(1000, Cat.FILING, "sec", List.of(), received));
+        assertThat(AggSerde.read(AggSerde.write(cat))).isEqualTo(cat);
     }
 
     @Test

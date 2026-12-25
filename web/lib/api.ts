@@ -15,6 +15,15 @@ export type Score = {
   swing?: Swing | null;
 };
 export type Contributor = { featureGroup: string; delta: number };
+export type Observation = { at: string; receivedAt: string | null };
+export type FlagTiming = {
+  windowStart: string;
+  firstPost: Observation | null;
+  firstTrade: Observation | null;
+  latestCatalyst: Observation | null;
+  estimatedOrganicPosts: number | null;
+  staleSources: string[];
+};
 export type FiredRule = { name: string; feature: string; value: number; threshold: number; points: number };
 export type Flag = {
   id: number;
@@ -27,6 +36,7 @@ export type Flag = {
     topContributors: Contributor[];
     postCount: number;
     tradeCount: number;
+    timing?: FlagTiming | null;
     catalyst: { found: boolean; items: string[]; lookbackStart?: string | null; lookbackEnd?: string | null } | null;
     rules?: FiredRule[];
   };
@@ -142,10 +152,25 @@ function validRules(r: FiredRule[] | undefined): boolean {
     && [x.value, x.threshold, x.points].every((n) => typeof n === "number" && Number.isFinite(n))));
 }
 
+function validTiming(f: Flag): boolean {
+  const timing = f.evidence.timing;
+  if (timing == null) return true;
+  const start = Date.parse(timing.windowStart);
+  const end = Date.parse(f.raisedAt);
+  const estimate = timing.estimatedOrganicPosts;
+  const validPoint = (point: Observation | null, minimum: number) => point === null || !!point
+    && validDate(point.at) && Date.parse(point.at) >= minimum && Date.parse(point.at) <= end
+    && (point.receivedAt === null || validDate(point.receivedAt));
+  return validDate(timing.windowStart) && start < end && strings(timing.staleSources)
+    && validPoint(timing.firstTrade, start) && validPoint(timing.firstPost, start)
+    && validPoint(timing.latestCatalyst, end - 86400000)
+    && (estimate === null || (Number.isFinite(estimate) && estimate >= 0 && estimate <= f.evidence.postCount));
+}
+
 function validFlag(f: Flag): boolean {
   return !!(f && validSwing(f.swing) && !hasRawContent(f) && validTicker(f.ticker) && validCount(f.id) && validDate(f.raisedAt)
     && f.evidence && validScore(f.evidence.score) && typeof f.evidence.modelVersion === "string"
-    && validCount(f.evidence.postCount) && validCount(f.evidence.tradeCount) && validRules(f.evidence.rules)
+    && validCount(f.evidence.postCount) && validCount(f.evidence.tradeCount) && validRules(f.evidence.rules) && validTiming(f)
     && Array.isArray(f.evidence.topContributors) && f.evidence.topContributors.every((c) => c
       && typeof c.featureGroup === "string" && Number.isFinite(c.delta))
     && (f.evidence.catalyst === null || (f.evidence.catalyst && typeof f.evidence.catalyst.found === "boolean"

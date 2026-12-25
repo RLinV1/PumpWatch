@@ -69,6 +69,10 @@ class PipelineTopologyTest {
             assertThat(f.evidence().score()).isGreaterThanOrEqualTo(60);
             assertThat(f.evidence().postCount()).isPositive();
             assertThat(f.evidence().tradeCount()).isPositive();
+            assertThat(f.evidence().timing().firstPost().at()).isEqualTo(at(10, 0));
+            assertThat(f.evidence().timing().firstTrade().at()).isBefore(f.raisedAt());
+            assertThat(f.evidence().timing().firstTrade().receivedAt()).isNotNull();
+            assertThat(f.evidence().timing().estimatedOrganicPosts()).isNotNull();
             assertThat(f.evidence().catalyst().found()).isFalse();
             assertThat(f.raisedAt()).isAfter(at(10, 0)).isBefore(at(18, 0));
         }

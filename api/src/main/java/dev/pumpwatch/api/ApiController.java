@@ -107,8 +107,10 @@ public class ApiController {
                 .reduce((first, last) -> last).orElse(null);
         var points = scores.stream().map(s -> new ScorePoint(s.windowEnd(), s.score(), s.modelVersion())).toList();
         var timeline = new Timeline(flag.ticker(), from, to, points, List.of(new FlagMarker(id, to, flag.evidence().score())));
-        return ResponseEntity.ok(Envelope.of(new FlagDetail(flag, timeline,
-                recorded == null ? null : recorded.staleSources(), recorded == null ? null : recorded.computedAt())));
+        var timing = flag.evidence().timing();
+        var stale = timing != null ? timing.staleSources() : recorded == null ? null : recorded.staleSources();
+        return ResponseEntity.ok(Envelope.of(new FlagDetail(flag, timeline, stale,
+                recorded == null ? null : recorded.computedAt())));
     }
 
     static final int MAX_OUTCOME_DAYS = 3650;
