@@ -67,6 +67,33 @@ Alpaca serves US-listed stocks only, so most SEC pump cases (OTC tickers, many f
 bars; `coverage.json` lists them. Bars carry no posts, so `bars-bench` measures the market half of the detector.
 
 `--synthetic` data is made up: it proves the code runs, not that a model works. Outputs go to `models/` (gitignored).
+For episodes with uneven window counts, train an experimental candidate with
+`--episode-balanced`. This gives each episode equal total influence during
+training. Calibration still uses the natural distribution of windows. Train
+both versions on the same labeled input and evaluate the candidate with
+`--current` pointing to the default model. Compare pump episode recall and
+the share of negative episodes flagged alongside PR-AUC before promoting it.
+
+For a read-only shadow comparison, run:
+
+```sh
+python -m pumpml shadow-eval --calibration data/calibration.csv --data data/holdout.csv \
+  --candidate models/episode-balanced --false-alerts 0.25 --out data/shadow
+```
+
+Use earlier labeled calibration windows and later, disjoint held-out episodes.
+The runner applies the flagger's cooldown to the rules and candidate. It
+selects both thresholds against the same calibration budget and saves paired
+scores and flags locally. Include both sets of longer views for the full rule
+baseline. Supply optional `liquidity`, `session` and `feed_coverage` columns
+from the data export. Missing classifications are reported as unknown, and
+small slices show their sample sizes. Each episode must use a single ticker
+and label. The local `episodes.csv` records each scorer's first eligible alert
+alongside the first eligible window. A blank alert means the episode was missed.
+Newly trained models record their fit and calibration cutoffs. The comparison
+rejects overlapping dates. Older models report null cutoffs and need a manual
+check of their training dates.
+
 The model card is written only when the promotion gate passes, and `report.json` is written last. The gate fails when no
 flag level reaches the target precision, and it scores the current model (`model.json` in the current directory) on the
 same test split as the candidate instead of trusting its old report.

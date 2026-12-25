@@ -208,8 +208,10 @@ def fetch(episodes, out_dir=DEFAULT_OUT, key=None, secret=None, feed=None, days=
 
 
 def windows(minutes: pd.DataFrame, step=5) -> pd.DataFrame:
-    """5 minute windows per ticker: return (first to last print, as FeatureStage), volume, volumeRatio as in
-    bars.windows, bursts, and burstRatio as LongView computes it; then the 30 and 60 minute views."""
+    """Build the market and burst inputs for consecutive windows, then their 30- and 60-minute views.
+
+    Like the live feature stage, the volume baseline uses completed, active clock hours from the last seven days.
+    """
     out = []
     for t, g in minutes.sort_values("minute").groupby("ticker"):
         g = g.set_index("minute")
@@ -218,9 +220,14 @@ def windows(minutes: pd.DataFrame, step=5) -> pd.DataFrame:
                           "bursts": r["bursts"].sum(), "trades": r["trades"].sum()})
         traded = w["first"].notna()
         w["return"] = np.where(traded, w["last"] / w["first"] - 1, 0.0)
-        per_min = w["volume"].rolling("60min", closed="left").sum() / 60
-        known = w["volume"].rolling(12, min_periods=12, closed="left").count() >= 12
-        w["volumeRatio"] = np.where(known & (per_min > 0), w["volume"] / np.maximum(1.0, per_min * step), 1.0)
+        hourly = g["volume"].resample("h").sum()
+        hourly = hourly[hourly > 0]
+        first = hourly.index.searchsorted(w.index - pd.Timedelta(days=7))
+        stop = hourly.index.searchsorted(w.index.floor("h"))
+        total = np.r_[0.0, hourly.to_numpy(dtype=float).cumsum()]
+        hours = stop - first
+        prior = (total[stop] - total[first]) * step / (60 * np.maximum(1, hours))
+        w["volumeRatio"] = np.where(hours > 0, w["volume"] / np.maximum(1.0, prior), 1.0)
         # LongView: only emitted windows (ones with prints) count as history; at least BURST_HISTORY of the last 12
         seen = traded.astype(float).rolling(KEEP, min_periods=1, closed="left").sum().fillna(0)
         before = w["bursts"].where(traded, 0.0).rolling(KEEP, min_periods=1, closed="left").sum().fillna(0)

@@ -1,0 +1,13 @@
+id,ticker,kind,start,end,status,source,note
+HN01,PLTR,earnings,2026-11-02,2026-11-03,documented,https://investors.palantir.com/news-details/2026/Palantir-Reports,Quarterly results followed the session close.
+HN02,UBER,earnings,2026-11-04,2026-11-04,documented,https://investor.uber.com/news-events/news/press-release-details/2026/Uber-Announces-Results-for-Third-Quarter-2026/,Quarterly results and a premarket earnings call.
+HN03,ELPW,mixed-catalyst,2026-11-05,2026-11-05,ambiguous,https://www.sec.gov/Archives/edgar/data/2015691/000149315226050029/form6-k.htm https://www.sec.gov/Archives/edgar/data/2015691/000149315226050379/form6-k.htm,A cooperation announcement and a warrant inducement fell on the same day.
+HN04,NXTS,corporate-action,2026-11-06,2026-11-09,documented,https://www.sec.gov/Archives/edgar/data/1789192/000149315226050482/form8-k.htm,The first split-adjusted trading session was November 9.
+HN05,NVDA,earnings,2026-11-17,2026-11-18,documented,https://investor.nvidia.com/news/press-release-details/2026/NVIDIA-Announces-Financial-Results-for-Third-Quarter-Fiscal-2027/default.aspx,Quarterly results followed the session close.
+HN06,LOBO,corporate-action,2026-11-16,2026-11-17,documented,https://www.nasdaqtrader.com/TraderNews.aspx?id=ECA2026-825,Nasdaq lists November 17 as the effective date of the reverse split.
+HN07,MOBX,corporate-action,2026-11-16,2026-11-17,documented,https://www.nasdaqtrader.com/TraderNews.aspx?id=ECA2026-827,Nasdaq lists November 17 as the effective date of the reverse split.
+HN08,SCNI,corporate-action,2026-11-18,2026-11-19,documented,https://www.nasdaqtrader.com/TraderNews.aspx?id=ECA2026-833,Reverse split coincided with a depositary share ratio change.
+HN09,SNTI,corporate-action,2026-11-18,2026-11-19,documented,https://www.nasdaqtrader.com/TraderNews.aspx?id=ECA2026-834,Nasdaq lists November 19 as the effective date of the reverse split.
+HN10,GME,retail-rally,2026-11-19,2026-11-20,ambiguous,https://www.benzinga.com/news/entertainment/26/11/63447813/roaring-kitty-returns-gamestop-tops-list-of-stocks-primed-to-pop,Coverage documents renewed retail attention. The catalyst and its effect need tape review.
+HN11,CRM,earnings,2026-12-02,2026-12-03,documented,https://investor.salesforce.com/news/news-details/2026/Salesforce-Delivers-Record-Third-Quarter-Fiscal-2027-Results/,Quarterly results and a December 2 webcast.
+HN12,JF,thin-trading,2026-11-03,2026-11-03,ambiguous,https://kalkine.ca/news/general-news/which-small-financial-firms-traded-notably-before-the-open-on-november-3-2026,Coverage suggests a thin premarket move. Confirm with a licensed tape and issuer news review.

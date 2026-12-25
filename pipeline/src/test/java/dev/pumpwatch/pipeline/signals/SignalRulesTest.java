@@ -69,7 +69,7 @@ class SignalRulesTest {
         Map<String, Double> v = Map.of("organicCrowd", 8.0, "return60", 0.14, "mentions60", 20.0, "dollarVolume", 1.0);
         var step = SignalRules.onFeatures(C, SignalRules.State.EMPTY, features(T, v));
         assertThat(valid(step.signals())).extracting(Signal::kind).containsExactly(Signal.HYPE);
-        assertThat(step.signals().get(0).summary()).contains("8 ordinary accounts").contains("up 14%");
+        assertThat(step.signals().get(0).summary()).contains("8 organic posts").contains("14% rise");
         assertThat(step.signals().get(0).measures()).containsEntry("organicCrowd", 8.0);
 
         var again = SignalRules.onFeatures(C, step.state(), features(T.plus(Duration.ofMinutes(30)), v));
@@ -86,6 +86,18 @@ class SignalRulesTest {
                 features(T, Map.of("organicCrowd", 2.0, "return60", 0.40)));
         assertThat(quiet.signals()).isEmpty();
         assertThat(pushed.signals()).isEmpty();
+    }
+
+    @Test
+    void overlappingWindowsCannotMakeAQuietTickerPassTheDollarThreshold() {
+        var state = SignalRules.State.EMPTY;
+        var values = Map.of("volumeRatio60", 6.5, "dollarVolume", 20_000.0);
+        // As the window hops, each observation still includes the same $20K.
+        for (int i = 0; i < 5; i++) {
+            var step = SignalRules.onFeatures(C, state, features(T.plusSeconds(i * 15L), values));
+            assertThat(step.signals()).isEmpty();
+            state = step.state();
+        }
     }
 
     @Test

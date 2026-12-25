@@ -90,6 +90,22 @@ class ApiControllerTest {
     }
 
     @Test
+    void exactFlagTimelineUsesOnlyTheRequestedRunAndMatchingScore() throws Exception {
+        when(repo.flag("replay-1", 7L)).thenReturn(java.util.Optional.of(flag()));
+        when(repo.scores("replay-1", "GME", T.minusSeconds(3600), T)).thenReturn(List.of(
+                new ScoreView("GME", 30, "rules-1", T.minusSeconds(60), T, Set.of()),
+                new ScoreView("GME", 72.5, "rules-1", T, T.plusSeconds(15), Set.of("news"))));
+        mvc.perform(get("/api/v1/flags/7?runId=replay-1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.flag.id").value(7))
+                .andExpect(jsonPath("$.data.timeline.flags[0].id").value(7))
+                .andExpect(jsonPath("$.data.timeline.scores[0].score").value(30))
+                .andExpect(jsonPath("$.data.staleSources[0]").value("news"));
+        mvc.perform(get("/api/v1/flags/7")).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/flags/0")).andExpect(status().isBadRequest());
+    }
+
+    @Test
     void flagsHaveEvidenceNoticeAndNoRawContent() throws Exception {
         when(repo.recentFlags("live", 20)).thenReturn(List.of(flag()));
         String body = mvc.perform(get("/api/v1/flags"))

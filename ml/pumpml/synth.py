@@ -35,7 +35,11 @@ def make_pump_dataset(seed: int = 0) -> pd.DataFrame:
                 "volatility": abs(rng.normal(r * 0.4, 0.01)),
                 "filings24h": n_cat, "newsOutlets6h": rng.poisson(filings / 2), "catalystPrecededMove": int(n_cat > 0),
             })
-    return pd.DataFrame(rows)
+    # Keep the seeded draws stable but give every window in an episode the same
+    # ticker. Otherwise one pump can evade the per-ticker cooldown repeatedly.
+    frame = pd.DataFrame(rows)
+    frame["ticker"] = frame.groupby("episode_id")["ticker"].transform("first")
+    return frame
 
 
 def load_csv(path: str) -> pd.DataFrame:

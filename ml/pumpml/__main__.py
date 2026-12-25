@@ -19,6 +19,8 @@ def main(argv=None):
         s.add_argument("--version", default="dev")
         if name == "evaluate":
             s.add_argument("--current", help="model dir of the currently promoted model")
+        else:
+            s.add_argument("--episode-balanced", action="store_true", help="give each training episode equal weight")
     pr = sub.add_parser("promo-train", help="promotional-language classifier; default and --finetune need requirements-embed.txt, --tfidf needs only requirements.txt")
     pr.add_argument("--data", required=True, help="folder of PumpSense chat_data CSVs (date, text, Pump); stays local")
     pr.add_argument("--out", default="models")
@@ -106,6 +108,12 @@ def main(argv=None):
     cb.add_argument("--chunk", default="25S", choices=["5S", "15S", "25S"])
     cb.add_argument("--seeds", type=int, default=3, help="seeds for the learned models")
     cb.add_argument("--out", default="data/crypto-bench.json")
+    sh = sub.add_parser("shadow-eval", help="compare saved pump scores without publishing alerts")
+    sh.add_argument("--calibration", type=Path, required=True, help="earlier labeled windows CSV")
+    sh.add_argument("--data", type=Path, required=True, help="held-out windows CSV")
+    sh.add_argument("--candidate", type=Path, required=True, help="trained pump model directory")
+    sh.add_argument("--false-alerts", type=float, default=0.25, help="calibration budget per negative ticker-day")
+    sh.add_argument("--out", type=Path, default=Path("data/shadow"), help="local report and score export folder")
     cw = sub.add_parser("crypto-warn", help="held-out early-warning benchmark: alerts before a crypto pump starts")
     cw.add_argument("--data", help="folder from crypto-fetch (default ml/data/sapienza)")
     cw.add_argument("--chunk", default="25S", choices=["5S", "15S", "25S"])
@@ -115,6 +123,16 @@ def main(argv=None):
     cn.add_argument("--chunk", default="25S", choices=["5S", "15S", "25S"])
     cn.add_argument("--out", default="data/crypto-norm.json")
     a = p.parse_args(argv)
+
+    if a.cmd == "shadow-eval":
+        from . import shadow
+
+        try:
+            result = shadow.run(a.calibration, a.data, a.candidate, a.out, a.false_alerts)
+        except ValueError as error:
+            p.error(str(error))
+        print(json.dumps({arm: item["evaluation"] for arm, item in result["arms"].items()}, indent=2))
+        return
 
     if a.cmd == "crypto-norm":
         from . import crypto_bench as C
@@ -271,7 +289,7 @@ def main(argv=None):
     note = "SYNTHETIC FIXTURE: not a real model." if a.synthetic else f"Data file: {a.data}"
     d = Path(a.out) / a.version
     if a.cmd == "train":
-        info = M.train(df, d)
+        info = M.train(df, d, episode_balanced=a.episode_balanced)
         print(f"trained {d}: flag level {info['flag_level']}, time-CV PR-AUC {info['cv_pr_auc']}")
     else:
         r = E.evaluate(df, d, note, Path(a.current) if a.current else None)

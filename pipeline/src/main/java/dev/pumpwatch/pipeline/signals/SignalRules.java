@@ -6,6 +6,7 @@ import dev.pumpwatch.common.OptionsActivity;
 import dev.pumpwatch.common.SchemaVersions;
 import dev.pumpwatch.common.Signal;
 import dev.pumpwatch.common.TickRecord;
+import dev.pumpwatch.pipeline.features.LongView;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -27,7 +28,7 @@ public final class SignalRules {
     /** Past days needed before a normal day's dollar volume is trusted. */
     static final int MIN_HISTORY_DAYS = 5;
     static final long HOUR_SECONDS = 3600;
-    static final long WINDOW_SECONDS = 300;
+    static final long FEATURE_SECONDS = LongView.WINDOW_MINUTES * 60L;
 
     private SignalRules() {}
 
@@ -64,10 +65,8 @@ public final class SignalRules {
         List<Win> hour = new ArrayList<>();
         for (Win w : s.hour()) if (w.endSecond() > end - HOUR_SECONDS && w.endSecond() < end) hour.add(w);
         hour.add(new Win(end, val(v, "dollarVolume", 0)));
-        // Feature windows are 5 minutes long but hop every 15 seconds, so each trade sits in 20 of them. Only the
-        // windows a whole number of 5 minutes before this one tile the hour without overlap; summing all of them
-        // counted every dollar about 20 times.
-        double hourDollars = hour.stream().filter(w -> (end - w.endSecond()) % WINDOW_SECONDS == 0)
+        // Pipeline features hop every 15 seconds. Only back-to-back windows can be summed.
+        double hourDollars = hour.stream().filter(w -> (end - w.endSecond()) % FEATURE_SECONDS == 0)
                 .mapToDouble(Win::dollars).sum();
         State next = new State(s.days(), hour, s.fired());
         List<Signal> out = new ArrayList<>();
@@ -77,7 +76,7 @@ public final class SignalRules {
         if (crowd >= c.hypeCrowd() && ret60 >= c.hypeReturn() && allowed(c, next, Signal.HYPE, at, false)) {
             next = fire(c, next, Signal.HYPE, at);
             out.add(signal(f.ticker(), at, Signal.HYPE, String.format(Locale.ROOT,
-                    "%.0f ordinary accounts are talking about it and it is up %.0f%% in the last hour", crowd, 100 * ret60),
+                    "About %.0f organic posts and a %.0f%% rise in the last hour", crowd, 100 * ret60),
                     measures("organicCrowd", crowd, "return60", ret60, "mentions60", val(v, "mentions60", 0),
                             "newAccountShare", val(v, "newAccountShare", 0), "duplicateShare", val(v, "duplicateShare", 0))));
         }

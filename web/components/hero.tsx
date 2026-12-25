@@ -1,42 +1,49 @@
-import { Market } from "./market";
+import { DemoFilm } from "./demo-film";
 import { LandingMarket } from "./landing-market";
-import { REPO_URL, btnGhost, btnPrimary } from "@/lib/ui";
+import { Market } from "./market";
+import { btnGhost, btnPrimary } from "@/lib/ui";
+import styles from "./hero.module.css";
 
-// A server component: the headline and actions are plain HTML that paint immediately.
-// Only the market screen is client code, and it draws after first paint.
-// The split is deliberately uneven (7 to 5): the headline gets the wide side, the terminal panel the narrow one.
 export function Hero() {
   return (
-    <section className="border-b border-accent pt-12">
-      <div className="mx-auto grid max-w-[1500px] gap-8 px-4 pb-10 pt-8 md:px-8 lg:grid-cols-[7fr_5fr] lg:gap-10 lg:pb-12 lg:pt-10">
-        <div className="flex flex-col justify-center gap-10">
-          <h1 className="rise font-display text-[clamp(3.4rem,min(7.4vw,14vh),8.5rem)] font-black uppercase leading-[0.84] tracking-[0.002em] text-accent">
-            See the <span className="text-up">pump</span>
-            <br />
-            before it <span className="text-down">dumps</span>.
-          </h1>
-          <div className="rise max-w-[58ch]" style={{ "--d": "80ms" } as React.CSSProperties}>
-            <p className="text-pretty text-[15px] leading-relaxed text-text">
-              Pumpwatch reads social chatter, news and company filings next to live trades. It flags
-              tickers moving on hype alone and shows the evidence behind each signal.
+    <>
+      <section className={styles.opening} aria-labelledby="landing-title">
+        <div className={styles.grid}>
+          <div className={styles.copy}>
+            <h1 id="landing-title" className={styles.title}>
+              <span>Read the</span>
+              <span className={styles.emphasis}>run-up.</span>
+            </h1>
+            <p className={styles.description}>
+              Pumpwatch puts trades, social chatter, news and filings on the same screen.
+              When a ticker looks suspicious, see what moved the score.
             </p>
-            <div className="mt-5 flex flex-wrap gap-3">
-              <a href="#detector" className={btnPrimary}>
-                Try the detector &lt;GO&gt;
-              </a>
-              <a href="/live" className={btnGhost}>
-                Open the terminal
-              </a>
-              <a href={REPO_URL} className={btnGhost}>
-                GitHub
-              </a>
+            <div className={styles.actions}>
+              <a href="/live" className={btnPrimary}>Open terminal</a>
+              <a href="#detector" className={btnGhost}>Try the detector</a>
             </div>
           </div>
+
+          <figure id="demo" className={styles.demo} aria-labelledby="demo-caption">
+            <figcaption id="demo-caption" className={styles.caption}>
+              <span>Product demo</span>
+              <span className={styles.mode}>Mock data</span>
+            </figcaption>
+            <DemoFilm />
+            <p id="demo-description" className={styles.demoDescription}>
+              Follow a flagged ticker from its price chart to the evidence behind the score.
+            </p>
+          </figure>
         </div>
-        <div className="min-w-0 lg:pt-1">
-          <LandingMarket><Market /></LandingMarket>
+      </section>
+
+      <section className={styles.market} aria-labelledby="market-title">
+        <div className={styles.marketHeading}>
+          <h2 id="market-title">Watch a ticker move.</h2>
+          <a href="#how" className={styles.link}>How signals work</a>
         </div>
-      </div>
-    </section>
+        <LandingMarket><Market /></LandingMarket>
+      </section>
+    </>
   );
 }

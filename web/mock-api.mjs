@@ -26,6 +26,7 @@ const openStreams = new Map();
 let totalStreams = 0;
 
 function flagsAt(now) {
+  now = Math.floor(now / 30000) * 30000;
   return SYMBOLS.slice(0, 2).map((ticker, i) => ({
     id: Math.floor(now / 30000) * 10 + 2 - i,
     ticker, raisedAt: iso(now - (i * 15 + 3) * 60000), swing: SWING[i],
@@ -35,6 +36,23 @@ function flagsAt(now) {
       postCount: 80 - i * 20, tradeCount: 200 + i * 100,
     },
   }));
+}
+
+function timelineAt(ticker, from, to, flags) {
+  const index = SYMBOLS.indexOf(ticker);
+  const count = 72;
+  const scores = Array.from({ length: count + 1 }, (_, i) => ({
+    at: iso(from + (to - from) * i / count),
+    score: Math.round(Math.max(0, Math.min(100, SCORE[index] - (1 - i / count) * 52 + Math.sin(i / 5) * (1 - i / count) * 6))),
+    modelVersion: "mock-rules-v1",
+  }));
+  const markers = flags.filter((f) => f.ticker === ticker && Date.parse(f.raisedAt) >= from && Date.parse(f.raisedAt) <= to)
+    .map((f) => ({ id: f.id, at: f.raisedAt, score: f.evidence.score }));
+  for (const marker of markers) {
+    const sample = scores.find((point) => point.at === marker.at);
+    if (sample) sample.score = marker.score;
+  }
+  return { ticker, from: iso(from), to: iso(to), scores, flags: markers };
 }
 
 // Aggregate-only demo API. It never publishes to Kafka, persists records, or sends webhooks.
@@ -88,6 +106,18 @@ export function serveMockApi(request, response, now = Date.now()) {
     const limit = Number(url.searchParams.get("limit") ?? 20);
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) return json(400, null, "limit must be between 1 and 100");
     return json(200, flagsAt(now).slice(0, limit));
+  }
+  const detail = /^\/api\/v1\/flags\/(\d+)$/.exec(url.pathname);
+  if (detail) {
+    const id = Number(detail[1]);
+    const stamp = Math.floor(id / 10) * 30000;
+    if (!Number.isSafeInteger(id) || id <= 0) return json(400, null, "invalid flag id");
+    if (stamp < 3600000 || stamp > now) return json(404, null, "mock flag not found");
+    const flag = flagsAt(stamp).find((f) => f.id === id);
+    if (!flag) return json(404, null, "mock flag not found");
+    const to = Date.parse(flag.raisedAt);
+    return json(200, { flag, timeline: timelineAt(flag.ticker, Math.max(0, to - 3600000), to, [flag]),
+      staleSources: null, computedAt: null });
   }
   if (url.pathname === "/api/v1/outcomes/summary") {
     const days = Number(url.searchParams.get("days") ?? 90);
@@ -154,15 +184,7 @@ export function serveMockApi(request, response, now = Date.now()) {
     const from = url.searchParams.has("from") ? Date.parse(url.searchParams.get("from")) : to - 21600000;
     if (!Number.isFinite(from) || !Number.isFinite(to) || from >= to || to - from > 172800000 || !inTimeBounds(from, to, now))
       return json(400, null, "invalid time range (maximum 48 hours, between 1970 and tomorrow)");
-    const count = 72;
-    const scores = Array.from({ length: count + 1 }, (_, i) => ({
-      at: iso(from + (to - from) * i / count),
-      score: Math.round(Math.max(0, Math.min(100, SCORE[index] - (1 - i / count) * 52 + Math.sin(i / 5) * (1 - i / count) * 6))),
-      modelVersion: "mock-rules-v1",
-    }));
-    const flags = flagsAt(now).filter((f) => f.ticker === ticker && Date.parse(f.raisedAt) >= from && Date.parse(f.raisedAt) <= to)
-      .map((f) => ({ id: f.id, at: f.raisedAt, score: f.evidence.score }));
-    return json(200, { ticker, from: iso(from), to: iso(to), scores, flags });
+    return json(200, timelineAt(ticker, from, to, flagsAt(now)));
   }
   return json(404, null, "unknown endpoint");
 }

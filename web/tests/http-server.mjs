@@ -15,7 +15,9 @@ export async function listenLoopback(server) {
       });
       return;
     } catch (error) {
-      if (error.code !== "EADDRINUSE" || attempt === 19) throw error;
+      // Windows returns EACCES for a reserved dynamic port, even on loopback.
+      const reserved = process.platform === "win32" && error.code === "EACCES";
+      if ((!reserved && error.code !== "EADDRINUSE") || attempt === 19) throw error;
     }
   }
 }

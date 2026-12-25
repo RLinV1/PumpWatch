@@ -1,0 +1,227 @@
+/* The score screen wakes up once. The film and market stay available with motion disabled. */
+.opening {
+  position: relative;
+  overflow: clip;
+  border-bottom: 1px solid var(--accent);
+  padding-top: 3rem;
+}
+
+.grid {
+  display: grid;
+  align-items: center;
+  gap: clamp(1.75rem, 5vw, 5rem);
+  max-width: 1500px;
+  margin-inline: auto;
+  padding: clamp(3rem, 7vw, 7rem) 1rem clamp(2rem, 6vw, 5rem);
+}
+
+.copy {
+  min-width: 0;
+}
+
+.title {
+  display: grid;
+  width: fit-content;
+  color: var(--text);
+  font-family: var(--font-display), "Arial Narrow", sans-serif;
+  font-size: clamp(4.25rem, 11vw, 10rem);
+  font-weight: 900;
+  letter-spacing: -0.018em;
+  line-height: 0.82;
+  text-transform: uppercase;
+}
+
+.title span {
+  display: block;
+}
+
+.emphasis {
+  margin-top: 0.085em;
+  color: var(--accent);
+}
+
+.description {
+  max-width: 41ch;
+  margin-top: 1.75rem;
+  color: var(--mute);
+  font-size: clamp(0.875rem, 1.5vw, 1rem);
+  line-height: 1.65;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.625rem;
+  margin-top: 1.25rem;
+}
+
+.demo {
+  min-width: 0;
+  margin: 0;
+  scroll-margin-top: 4.5rem;
+  border-top: 2px solid var(--accent);
+}
+
+.caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 2.5rem;
+  color: var(--text);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.mode {
+  color: var(--accent);
+}
+
+.screen {
+  position: relative;
+  overflow: clip;
+  border: 1px solid var(--line-strong);
+  aspect-ratio: 16 / 9;
+}
+
+.video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: var(--bg);
+}
+
+.play {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  transform: translate(-50%, -50%);
+  min-height: 2.75rem;
+  padding-inline: 0.875rem;
+  background: var(--accent);
+  color: var(--bg);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.play:hover {
+  background: var(--yellow);
+}
+
+.duration {
+  border-left: 1px solid currentColor;
+  padding-left: 0.625rem;
+  letter-spacing: 0;
+}
+
+.scan {
+  position: absolute;
+  inset: 0;
+  border-left: 4px solid var(--accent);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.demoDescription {
+  border-bottom: 1px solid var(--line);
+  padding-block: 0.625rem;
+  color: var(--mute);
+  font-size: 0.75rem;
+}
+
+.market {
+  max-width: 1500px;
+  margin-inline: auto;
+  padding: clamp(2.5rem, 5vw, 4rem) 1rem;
+}
+
+.marketHeading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin-bottom: 1rem;
+}
+
+.marketHeading h2 {
+  font-family: var(--font-display), "Arial Narrow", sans-serif;
+  font-size: clamp(2.25rem, 4vw, 4rem);
+  font-weight: 800;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.link {
+  color: var(--accent);
+  font-size: 0.8125rem;
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+}
+
+@media (min-width: 768px) {
+  .grid,
+  .market {
+    padding-inline: 2rem;
+  }
+}
+
+@media (min-width: 960px) {
+  .grid {
+    grid-template-columns: minmax(0, 0.86fr) minmax(0, 1.14fr);
+  }
+
+  .title {
+    font-size: clamp(6rem, 10vw, 10rem);
+  }
+}
+
+@media (min-width: 960px) and (max-height: 730px) {
+  .grid {
+    padding-block: 3rem 2.75rem;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .title span {
+    animation: lock-type 680ms var(--ease-out) both;
+  }
+
+  .title .emphasis {
+    animation-delay: 100ms;
+  }
+
+  .demo {
+    animation: lock-screen 780ms var(--ease-out) 100ms both;
+  }
+
+  .scan {
+    animation: signal-scan 900ms var(--ease-out) 260ms both;
+  }
+}
+
+@keyframes lock-type {
+  from { opacity: 0; transform: translate3d(-0.32em, 0.3em, 0) skewX(-8deg); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) skewX(0); }
+}
+
+@keyframes lock-screen {
+  from { opacity: 0; transform: translate3d(3rem, 0.5rem, 0) scale(0.96); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes signal-scan {
+  0% { opacity: 0; transform: translateX(0); }
+  15% { opacity: 0.95; }
+  82% { opacity: 0.3; }
+  100% { opacity: 0; transform: translateX(100%); }
+}

@@ -244,6 +244,13 @@ function FlagFeed({ onPick, onAsk, symbols, extra, setExtra, refreshKey, onStrea
                 <button onClick={() => onAsk(f)} aria-label={`Ask about the ${f.ticker} flag`} className="inline-flex min-h-11 items-center text-xs text-yellow underline-offset-2 hover:underline lg:min-h-7">
                   Ask about this flag
                 </button>
+                <a
+                  href={`/live/flag?id=${f.id}${mode ? `&mode=${mode}` : ""}`}
+                  aria-label={`Evidence timeline for the ${f.ticker} flag`}
+                  className="inline-flex min-h-11 items-center text-xs text-cyan underline lg:min-h-7"
+                >
+                  Timeline
+                </a>
                 <span className="ml-auto text-xs text-mute">
                   {clock(f.raisedAt)}, {age(f.raisedAt)}
                 </span>

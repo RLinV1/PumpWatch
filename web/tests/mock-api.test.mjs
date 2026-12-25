@@ -55,6 +55,20 @@ test("mock flags respect limits and share the ticker timeline time axis", async 
   assert.equal(history.data.to, "2026-10-28T18:00:00.000Z");
 });
 
+test("an exact mock flag link retains the recorded flag and its time axis", async () => {
+  const { data: [flag] } = await (await fetch(`${base}/api/v1/flags?limit=1`)).json();
+  const response = await fetch(`${base}/api/v1/flags/${flag.id}`);
+  assert.equal(response.status, 200);
+  const { data, mode } = await response.json();
+  assert.equal(mode, "mock");
+  assert.deepEqual(data.flag, flag);
+  assert.equal(data.timeline.to, flag.raisedAt);
+  assert.equal(data.timeline.scores.at(-1).score, flag.evidence.score);
+  assert.deepEqual(data.timeline.flags, [{ id: flag.id, at: flag.raisedAt, score: flag.evidence.score }]);
+  assert.equal(data.staleSources, null);
+  assert.equal((await fetch(`${base}/api/v1/flags/${flag.id + 100}`)).status, 404);
+});
+
 test("mock API rejects writes, invalid ranges, unknown symbols and replay mixing", async () => {
   for (const [path, options, status] of [
     ["/watchlist", { method: "POST" }, 405],
