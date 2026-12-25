@@ -6,18 +6,19 @@
 them ([pump-detection-findings.md](pump-detection-findings.md)). Whether to turn it on depends on how real stocks move
 after real news, which the cloud machine cannot see. `pumpml news-bench` measures that cost on your watchlist.
 
-## Run it (your machine, your keys)
+## Run it (your machine, no keys)
 
 ```
 cd ml
-set -a; . ../.env; set +a
-python -m pumpml news-fetch --days 30
+pip install -r requirements-yahoo.txt
+WATCHLIST=GME,AMC,TSLA python -m pumpml news-fetch --days 30
 python -m pumpml news-bench --out data/news/report.json
 ```
 
-`news-fetch` reads Alpaca news for `WATCHLIST` (or `--symbols A,B,C`) over the last 30 days, then one-minute bars for
-every day that had a story during market hours, from the previous evening so the first story of the morning has its
-hour of volume baseline. Keys come from the environment and are never printed or written. Only each story's id,
+`news-fetch` reads Yahoo Finance's recent headlines for `WATCHLIST` (or `--symbols A,B,C`), then one-minute bars for
+every day that had a story during market hours within Yahoo's last 30 days, from the previous evening so the first
+story of the morning has its hour of volume baseline. No keys are needed (see [keyless-data.md](keyless-data.md)).
+`--source alpaca` reads Alpaca news instead, with keys from the environment that are never printed or written. Only each story's id,
 symbol, time and source are kept, never its headline or text. Everything goes to `ml/data/news/`, which is gitignored.
 
 ## What it measures

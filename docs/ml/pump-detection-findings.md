@@ -296,8 +296,8 @@ its time flushing RocksDB after every record, so the gain shows up in a live pip
 
 - **Synthetic data.** The scenarios are scripted, so the numbers show how the scorers behave on those shapes, not how
   they do on real markets. The learned models in particular fit the generator.
-- **No real prices from the cloud machine.** Yahoo, Stooq and sec.gov were blocked there, and Alpaca needs your keys,
-  which stay on your machine.
+- **No real prices from the cloud machine.** Yahoo, Stooq and sec.gov were blocked there. The real-data checks now
+  run on any computer without keys, from Yahoo Finance ([keyless-data.md](keyless-data.md)).
 - **OTC stocks.** Most SEC pump cases are OTC tickers, and Alpaca's data covers US-listed stocks only. OTC prices need
   a paid feed, so that part was not built.
 - **The promo model** was trained on crypto pump-group chat, not stock posts. Treat `promoShare` as a weak signal until
@@ -318,16 +318,16 @@ its time flushing RocksDB after every record, so the gain shows up in a live pip
 
 ## Next steps (on your computer)
 
-1. Record real bars and score them:
-   `python -m pumpml bars-fetch` then `python -m pumpml bars-bench --out data/bars/report.json`
+1. Run the real-data checks, no keys needed (Yahoo Finance, see [keyless-data.md](keyless-data.md)):
+   `pip install -r requirements-yahoo.txt`, then `python -m pumpml real-fetch` and `python -m pumpml real-bench`
 2. List new SEC suspension cases for the label set: `python -m pumpml suspensions`
 3. Try the promo feature: `python -m pumpml promo-train --data <chat_data folder> --tfidf`, then set
    `BLUESKY_PROMO_MODEL` to the model.json it writes.
 4. Once the label set has 20 real episodes per class, compare LightGBM with rules-v1 on them before shipping it.
-5. Test the buy-burst input on real trades: `python -m pumpml trades-fetch` then
+5. Optional, needs Alpaca keys: test the buy-burst input on real trades with `python -m pumpml trades-fetch` then
    `python -m pumpml trades-bench --out data/trades/report.json` (see [buy-bursts.md](buy-bursts.md)).
-6. Before turning on `pipeline.stale-news`, check what it costs on real news: `python -m pumpml news-fetch` then
-   `python -m pumpml news-bench --out data/news/report.json` (see [stale-news.md](stale-news.md)).
+6. Before turning on `pipeline.stale-news`, check what it costs on real news (no keys): `python -m pumpml news-fetch`
+   then `python -m pumpml news-bench --out data/news/report.json` (see [stale-news.md](stale-news.md)).
 
 ## Reproduce
 
