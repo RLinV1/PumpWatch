@@ -23,8 +23,24 @@ def test_shadow_uses_disjoint_calibration_and_saves_both_arms(tmp_path, monkeypa
     assert report["arms"]["candidate"]["evaluation"]["false_alerts"] == 0
     scores = pd.read_csv(tmp_path / "report" / "scores.csv")
     assert len(scores) == len(test) and {"rules_flag", "candidate_flag"} <= set(scores)
+    episodes = pd.read_csv(tmp_path / "report" / "episodes.csv")
+    assert len(episodes) == test.episode_id.nunique()
+    assert episodes.candidate_first_flag.notna().sum() == report["arms"]["candidate"]["evaluation"]["caught"]
     with pytest.raises(ValueError, match="disjoint"):
         shadow.run(cal_path, cal_path, candidate, tmp_path / "overlap", 0)
+    monkeypatch.setattr(shadow.model, "load", lambda _: (None, None, {
+        "features": shadow.FEATURES, "calibrated_through": test.window_end.min().isoformat(),
+    }))
+    with pytest.raises(ValueError, match="overlaps"):
+        shadow.run(cal_path, test_path, candidate, tmp_path / "overlap", 0)
+
+
+def test_shadow_rejects_ambiguous_episode_identity(tmp_path):
+    frame = synth.make_pump_dataset().head(2)
+    frame.loc[1, "ticker"] = "OTHER"
+    frame.to_csv(tmp_path / "bad.csv", index=False)
+    with pytest.raises(ValueError, match="one ticker"):
+        shadow.read_windows(tmp_path / "bad.csv")
 
 
 def test_shadow_cooldown_and_reflag_margin():

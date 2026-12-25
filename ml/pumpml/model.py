@@ -82,6 +82,8 @@ def train(df: pd.DataFrame, out_dir: Path, *, episode_balanced: bool = False) ->
         "calibrated_on": {"date": datetime.date.today().isoformat(), "windows": len(cal),
                           "pump_episodes": int(cal.loc[cal["label"] == 1, "episode_id"].nunique())},
         "episode_balanced": episode_balanced,
+        "fit_through": tr["window_end"].max().isoformat(),
+        "calibrated_through": cal["window_end"].max().isoformat(),
         "cv_pr_auc": cv_pr_auc(tr, episode_balanced=episode_balanced),
     }
     (out_dir / "model.json").write_text(json.dumps(info, indent=2))

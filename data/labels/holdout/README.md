@@ -34,3 +34,15 @@ CSV to select control candidates. The CSV columns are
 sessions. Use median dollar volume for the same session type over the 20 prior
 trading days. Each event's final session needs one of these baseline rows.
 Select matched controls before running `pumpml shadow-eval`.
+
+To compare the final event session with its control, add `review`,
+`expected_windows`, `source` and `terms` to that CSV before scoring. Use
+`negative` for a confirmed event and `quiet` for its reviewed control.
+Count expected windows independently of the scorer, using the session
+calendar and the replay cadence. Use the same session names in both exports.
+
+    python -m pumpml.holdout --windows data/sessions.csv --scores data/shadow/scores.csv
+
+The report counts alerts by scorer, event type and ticker familiarity. It
+excludes pairs with missing scores, incomplete coverage or pending reviews.
+Counts apply to the matched session only. No price history is in the report.

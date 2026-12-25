@@ -87,7 +87,12 @@ selects both thresholds against the same calibration budget and saves paired
 scores and flags locally. Include both sets of longer views for the full rule
 baseline. Supply optional `liquidity`, `session` and `feed_coverage` columns
 from the data export. Missing classifications are reported as unknown, and
-small slices show their sample sizes.
+small slices show their sample sizes. Each episode must use a single ticker
+and label. The local `episodes.csv` records each scorer's first eligible alert
+alongside the first eligible window. A blank alert means the episode was missed.
+Newly trained models record their fit and calibration cutoffs. The comparison
+rejects overlapping dates. Older models report null cutoffs and need a manual
+check of their training dates.
 
 The model card is written only when the promotion gate passes, and `report.json` is written last. The gate fails when no
 flag level reaches the target precision, and it scores the current model (`model.json` in the current directory) on the

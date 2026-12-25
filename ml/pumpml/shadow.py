@@ -21,13 +21,19 @@ REQUIRED = {"episode_id", "ticker", "label", "window_end", *FEATURES}
 
 
 def read_windows(path: Path) -> pd.DataFrame:
-    frame = pd.read_csv(path)
+    frame = pd.read_csv(path, dtype={"episode_id": str, "ticker": str}, keep_default_na=False, na_values=[""])
     missing = REQUIRED - set(frame)
     if missing or frame.empty:
         raise ValueError(f"{path}: missing data or columns {sorted(missing)}")
     frame["window_end"] = pd.to_datetime(frame["window_end"], utc=True, errors="raise")
-    if frame[["episode_id", "ticker", "window_end"]].isna().any().any() or not frame["label"].isin([0, 1]).all():
+    if (frame["window_end"].isna().any() or not frame["label"].isin([0, 1]).all()
+            or any(frame[key].fillna("").str.strip().eq("").any() for key in ("ticker", "episode_id"))):
         raise ValueError(f"{path}: each window needs an episode, ticker, time and binary label")
+    if (frame.groupby("episode_id")[["ticker", "label"]].nunique() != 1).any().any():
+        raise ValueError(f"{path}: each episode must have one ticker and one label")
+    frame[FEATURES] = frame[FEATURES].apply(pd.to_numeric, errors="raise")
+    if not np.isfinite(frame[FEATURES].to_numpy()).all():
+        raise ValueError(f"{path}: model features must be finite")
     if frame.duplicated(["ticker", "window_end"]).any():
         raise ValueError(f"{path}: duplicate ticker windows")
     if "in_event" in frame:
@@ -44,7 +50,7 @@ def read_windows(path: Path) -> pd.DataFrame:
         if key not in frame:
             frame[key] = "unknown"
         else:
-            frame[key] = frame[key].fillna("unknown")
+            frame[key] = frame[key].replace("", "unknown").fillna("unknown")
     return frame.sort_values(["ticker", "window_end"]).reset_index(drop=True)
 
 
@@ -138,6 +144,11 @@ def run(cal_path: Path, test_path: Path, candidate: Path, out: Path, budget: flo
     if cal["label"].nunique() != 2:
         raise ValueError("calibration needs positive and negative episodes")
     booster, iso, meta = model.load(candidate)
+    if meta["features"] != FEATURES:
+        raise ValueError("candidate feature order differs from the scoring inputs")
+    for key, first in (("fit_through", cal), ("calibrated_through", test)):
+        if key in meta and pd.to_datetime(meta[key], utc=True) >= first["window_end"].min():
+            raise ValueError(f"candidate {key} overlaps the next split")
     cal_rules_name, cal_rules = rules(cal)
     test_rules_name, test_rules = rules(test)
     if cal_rules_name != test_rules_name:
@@ -157,9 +168,17 @@ def run(cal_path: Path, test_path: Path, candidate: Path, out: Path, budget: flo
         "candidate_booster_sha256": checksum(candidate / "model.txt"),
         "candidate_metadata_sha256": checksum(candidate / "model.json"),
         "candidate_features": meta["features"],
+        "fit_through": meta.get("fit_through"),
+        "calibrated_through": meta.get("calibrated_through"),
+        "feature_version": 1,
+        "cooldown_minutes": COOLDOWN.total_seconds() / 60,
+        "reflag_margin": REFLAG_MARGIN,
         "arms": {},
     }
-    export = test[["episode_id", "ticker", "label", "window_end", *BUCKETS]].copy()
+    export = test[["episode_id", "ticker", "label", "window_end", "in_event", *BUCKETS]].copy()
+    episodes = test.groupby("episode_id")[["ticker", "label"]].first()
+    eligible = test["label"].eq(0) | test["in_event"].eq(1)
+    episodes["first_eligible_window"] = test[eligible].groupby("episode_id")["window_end"].min()
     for arm, train_scores, score in (
         ("rules", cal_rules, test_rules),
         ("candidate", model.score(booster, iso, cal), model.score(booster, iso, test)),
@@ -173,7 +192,9 @@ def run(cal_path: Path, test_path: Path, candidate: Path, out: Path, budget: flo
         }
         export[f"{arm}_score"] = score
         export[f"{arm}_flag"] = test_hits
+        episodes[f"{arm}_first_flag"] = test[eligible & test_hits].groupby("episode_id")["window_end"].min()
     out.mkdir(parents=True, exist_ok=True)
     export.to_csv(out / "scores.csv", index=False)
+    episodes.to_csv(out / "episodes.csv")
     (out / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     return report
