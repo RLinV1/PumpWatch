@@ -66,4 +66,19 @@ class SecParsersTest {
         assertThat(TickerStore.normalize("0000320193")).isEqualTo("320193");
         assertThat(TickerStore.normalize("0000")).isEqualTo("0");
     }
+
+    @Test
+    void dashShareClassesBecomeDotTickersAndUnusableOnesAreLeftUnmapped() throws Exception {
+        var entries = TickerStore.parse("""
+                {"0":{"cik_str":1067983,"ticker":"BRK-B","title":"Berkshire"},
+                 "1":{"cik_str":1067983,"ticker":"BRK-A","title":"Berkshire"},
+                 "2":{"cik_str":1001,"ticker":"ABC-P1","title":"Prefs"},
+                 "3":{"cik_str":1001,"ticker":"ABC","title":"Prefs"},
+                 "4":{"cik_str":2002,"ticker":"ab-c2","title":"Odd"}}""");
+        assertThat(entries).extracting(TickerStore.Entry::cik, TickerStore.Entry::ticker).containsExactly(
+                org.assertj.core.groups.Tuple.tuple("1067983", "BRK.B"), org.assertj.core.groups.Tuple.tuple("1001", "ABC"));
+        entries.forEach(e -> assertThat(dev.pumpwatch.common.Validator.validate(new dev.pumpwatch.common.FilingRecord(
+                dev.pumpwatch.common.SchemaVersions.FILING, Instant.EPOCH, Instant.EPOCH, "a", e.cik(), e.ticker(),
+                "8-K", List.of()))).isEmpty());
+    }
 }

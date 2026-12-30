@@ -149,11 +149,27 @@ public final class AlpacaSignalsConnector implements Connector {
         LocalDate until = today.plusDays(props.optionsDays());
         if (!today.equals(openInterestDay)) {
             openInterest.clear();
-            for (String s : symbols) openInterest.putAll(data.openInterest(s, today, until));
+            boolean all = true;
+            for (String s : symbols) {
+                try {
+                    openInterest.putAll(data.openInterest(s, today, until));
+                } catch (IOException e) { // one symbol (no listed options, a 4xx) must not hold back the others
+                    all = false;
+                    log.warn("alpaca-signals open interest for {} failed: {}", s, e.getClass().getSimpleName());
+                }
+            }
+            // a partial day is kept: refetching every symbol each cycle would spend the shared budget on one bad one
             openInterestDay = today;
+            if (!all) log.info("alpaca-signals open interest loaded with gaps, next full load tomorrow");
         }
         for (String s : symbols) {
-            var chain = data.snapshots(s, today, until);
+            List<HttpMarketData.Snap> chain;
+            try {
+                chain = data.snapshots(s, today, until);
+            } catch (IOException e) {
+                log.warn("alpaca-signals options snapshots for {} failed: {}", s, e.getClass().getSimpleName());
+                continue;
+            }
             var activity = OptionsAggregator.aggregate(s, props.optionsFeed(), chain, openInterest, now);
             if (activity != null && !sink.offer(Topics.OPTIONS_ACTIVITY, activity.ticker(), activity)) return;
         }
