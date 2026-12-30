@@ -39,8 +39,21 @@ interface AlertStore {
      */
     List<Due> due(Instant now, int perChannel);
 
+    /**
+     * Marks a due message as being sent, before the send. False if another run or instance has already taken it, so
+     * two schedulers never post the same message.
+     */
+    boolean claim(long id, Instant now);
+
+    /**
+     * Messages taken before staleBefore and never marked sent or failed: the process stopped mid-send, so the outcome
+     * is unknown. With resend they become due again, their text opened by {@code note}; without it they are marked
+     * failed and never sent again. Returns how many were found.
+     */
+    int recoverInterrupted(Instant staleBefore, Instant now, boolean resend, String note);
+
     void markSent(long id, Instant now);
 
-    /** nextAttempt null means give up. */
+    /** nextAttempt null means give up; otherwise the message is due again then. */
     void markFailed(long id, String error, Instant nextAttempt);
 }

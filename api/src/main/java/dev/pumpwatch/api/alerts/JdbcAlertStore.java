@@ -121,19 +121,42 @@ class JdbcAlertStore implements AlertStore {
     }
 
     @Override
+    public boolean claim(long id, Instant now) {
+        return jdbc.update("UPDATE alert_outbox SET status = 'sending', claimed_at = ? WHERE id = ? AND status = 'pending'",
+                Timestamp.from(now), id) == 1;
+    }
+
+    @Override
+    public int recoverInterrupted(Instant staleBefore, Instant now, boolean resend, String note) {
+        if (resend) {
+            // starts_with keeps the note from stacking if the resend is cut off too
+            return jdbc.update("""
+                    UPDATE alert_outbox SET status = 'pending', attempts = attempts + 1, claimed_at = NULL,
+                      next_attempt_at = ?, last_error = 'outcome unknown: stopped mid-send',
+                      payload = CASE WHEN starts_with(payload, ?) THEN payload ELSE ? || payload END
+                    WHERE status = 'sending' AND claimed_at < ?""",
+                    Timestamp.from(now), note, note, Timestamp.from(staleBefore));
+        }
+        return jdbc.update("""
+                UPDATE alert_outbox SET status = 'failed', attempts = attempts + 1, claimed_at = NULL,
+                  last_error = 'outcome unknown: stopped mid-send, not resent'
+                WHERE status = 'sending' AND claimed_at < ?""", Timestamp.from(staleBefore));
+    }
+
+    @Override
     public void markSent(long id, Instant now) {
-        jdbc.update("UPDATE alert_outbox SET status = 'sent', attempts = attempts + 1, sent_at = ?, last_error = NULL "
-                + "WHERE id = ?", Timestamp.from(now), id);
+        jdbc.update("UPDATE alert_outbox SET status = 'sent', attempts = attempts + 1, sent_at = ?, last_error = NULL, "
+                + "claimed_at = NULL WHERE id = ?", Timestamp.from(now), id);
     }
 
     @Override
     public void markFailed(long id, String error, Instant nextAttempt) {
         if (nextAttempt == null) {
-            jdbc.update("UPDATE alert_outbox SET status = 'failed', attempts = attempts + 1, last_error = ? WHERE id = ?",
-                    error, id);
+            jdbc.update("UPDATE alert_outbox SET status = 'failed', attempts = attempts + 1, last_error = ?, "
+                    + "claimed_at = NULL WHERE id = ?", error, id);
         } else {
-            jdbc.update("UPDATE alert_outbox SET attempts = attempts + 1, last_error = ?, next_attempt_at = ? "
-                    + "WHERE id = ?", error, Timestamp.from(nextAttempt), id);
+            jdbc.update("UPDATE alert_outbox SET status = 'pending', attempts = attempts + 1, last_error = ?, "
+                    + "next_attempt_at = ?, claimed_at = NULL WHERE id = ?", error, Timestamp.from(nextAttempt), id);
         }
     }
 }

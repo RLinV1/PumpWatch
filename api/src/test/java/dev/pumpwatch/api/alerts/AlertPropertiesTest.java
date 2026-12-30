@@ -137,7 +137,7 @@ class AlertPropertiesTest {
     void toStringHidesUrlsAndFilters() {
         var s = new AlertProperties(true, List.of(AlertServiceTest.SECRET), "http://127.0.0.1:3000", Duration.ofMinutes(30),
                 5, 3, Duration.ofSeconds(5), Duration.ofMinutes(1), Duration.ofHours(1),
-                List.of(new ChannelFilter(List.of("ZZZZ"), "88")), 10).toString();
+                List.of(new ChannelFilter(List.of("ZZZZ"), "88")), 10, Duration.ofMinutes(2), false).toString();
         assertThat(s).doesNotContain("SECRETTOKEN", "ZZZZ", "88");
     }
 
@@ -145,5 +145,13 @@ class AlertPropertiesTest {
     void channelFilterToStringHidesValues() {
         var s = new ChannelFilter(List.of("GME"), "90").toString();
         assertThat(s).doesNotContain("GME", "90");
+    }
+
+    @Test
+    void aClaimLeaseShorterThanASendIsRejected() {
+        assertThatThrownBy(() -> new AlertProperties(true, List.of(AlertServiceTest.SECRET), "http://127.0.0.1:3000",
+                Duration.ofMinutes(30), 5, 3, Duration.ofSeconds(5), Duration.ofMinutes(1), Duration.ofHours(1),
+                List.of(), 10, Duration.ofSeconds(10), false))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("claim-lease");
     }
 }
