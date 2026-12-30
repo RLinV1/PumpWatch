@@ -25,6 +25,7 @@
 - [x] 4.1 Generate (by code, so schema bumps never stale it) a short synthetic day containing one pump-shaped episode and one news-backed move
 - [x] 4.2 Integration test: replay the recorded day and assert exactly one flag, on the pump, with evidence stating no catalyst
 - [x] 4.3 Replay-parity test: run the same day twice and assert identical flags
+- [x] 4.3a Live-versus-replay test: feed the same recorded inputs once in shuffled live arrival order (up to 60 s late) and once in event-time replay order, and assert identical features (`FeatureReproducibilityTest.liveFeaturesEqualReplayFeaturesOverARecordedHour`); running the same replay twice only shows repeatability
 - [x] 4.4 Failure test: stop the social connector mid-day and assert scoring continues with stale markers
 
 ## 5. Milestones

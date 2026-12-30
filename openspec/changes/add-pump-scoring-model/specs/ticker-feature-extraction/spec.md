@@ -41,8 +41,11 @@ The system SHALL compute, for each ticker and window, the number of 8-K filings 
 ### Requirement: Reproducible features
 The system SHALL produce identical features for a ticker and window whether the inputs arrive live or are replayed from the recorder.
 
+Replay SHALL start from enough history for every lookback (seven days for the baselines, 24 hours for catalysts), or
+from a restored feature-state checkpoint; windows whose lookback reaches before the replayed history are not compared.
+
 #### Scenario: Replay equals live
-- **WHEN** a recorded hour is replayed
+- **WHEN** a recorded hour is replayed together with the history before it (FeatureReproducibilityTest replays a prior hour as baseline history)
 - **THEN** every feature for every ticker and window equals the value computed live for that hour
 
 ### Requirement: No look-ahead

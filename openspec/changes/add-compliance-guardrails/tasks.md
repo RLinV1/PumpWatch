@@ -17,7 +17,7 @@
 
 ## 4. Storage and public output
 
-- [x] 4.1 Reduce social content at ingestion to the derived fields and drop raw text by default
+- [x] 4.1 Reduce social content at ingestion to the derived fields and drop raw text by default: the connector leaves `text` null on `raw-posts` unless a source is explicitly configured to keep it, so the topic itself carries no text (the social-post-ingestion spec says the same)
 - [x] 4.2 Purge stored records when a source reports a deletion
 - [x] 4.3 Add API and page tests that no raw post text or author names are returned or shown
 

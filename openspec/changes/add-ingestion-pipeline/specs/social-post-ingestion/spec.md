@@ -7,7 +7,7 @@ Collects posts about stocks from social sources and publishes them as normalized
 ## ADDED Requirements
 
 ### Requirement: Normalized post records
-The system SHALL publish every fetched post to the raw-posts topic as a record with source, source post id, author id, author account creation time when available, text, post creation time (event time), and fetch time.
+The system SHALL publish every fetched post to the raw-posts topic as a record with source, source post id, author id, author account creation time when available, post creation time (event time), and fetch time. Text SHALL be left out (null) unless that source is explicitly configured to retain it; the connector derives the fingerprint and tickers before publishing.
 
 #### Scenario: Reddit post published
 - **WHEN** a configured subreddit returns a new post

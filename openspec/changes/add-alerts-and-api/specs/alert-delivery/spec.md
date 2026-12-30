@@ -13,15 +13,28 @@ The system SHALL send each flag to every configured webhook with the ticker, sco
 - **WHEN** a flag is emitted and one webhook is configured
 - **THEN** one message with the ticker, score, evidence and link is sent to it
 
-### Requirement: Retry without duplicates
-The system SHALL retry a failed delivery with backoff, and SHALL NOT send the same flag to the same webhook twice.
+### Requirement: Retry with at-least-once delivery
+The system SHALL retry a failed delivery with backoff and SHALL queue each flag at most once per webhook. Delivery is
+at least once: webhooks take no idempotency key, so when a send's outcome is unknown (a read timeout after the receiver
+may have accepted it, or a crash between the send and recording it) the message is sent again and can arrive twice.
 
 #### Scenario: Temporary failure
 - **WHEN** a delivery fails once and then succeeds on retry
-- **THEN** the webhook receives the message exactly once
+- **THEN** the webhook receives the message once
+
+#### Scenario: Unknown outcome
+- **WHEN** a send times out after the receiver may have accepted it
+- **THEN** the message is retried, and the receiver may see it twice
 
 ### Requirement: Cooldown and digest
 The system SHALL respect the per-ticker cooldown, and SHALL combine flags beyond a configured rate into one digest message.
+A flag whose score is at least the escalation margin (default 10, the pipeline's re-flag margin) above the highest
+score already alerted for its ticker SHALL be sent inside the cooldown, because the pipeline raises such a flag inside
+its own cooldown only to report the escalation.
+
+#### Scenario: Escalation inside the cooldown
+- **WHEN** a ticker alerted at 70 is flagged again at 82 ten minutes later
+- **THEN** the second flag is sent; a second flag at 75 would be held back
 
 #### Scenario: Burst of flags
 - **WHEN** more flags arrive in a minute than the configured rate
