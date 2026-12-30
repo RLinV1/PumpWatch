@@ -1,4 +1,4 @@
-"""python -m pumpml train|evaluate|vol-baseline|vol-train|vol-evaluate|replay-bench|bars-fetch|bars-bench|dump-bench|trades-fetch|trades-bench|news-fetch|news-bench|real-fetch|real-bench|outcomes-report|suspensions|crypto-fetch|crypto-bench|crypto-warn|crypto-norm   (add --synthetic to use the fixture data)"""
+"""python -m pumpml train|evaluate|vol-baseline|vol-train|vol-evaluate|replay-bench|bars-fetch|bars-bench|dump-bench|trades-fetch|trades-bench|news-fetch|news-bench|real-fetch|real-bench|outcomes-report|suspensions|crypto-fetch|crypto-bench|crypto-warn|crypto-norm|natsd-fetch|natsd-bench   (add --synthetic to use the fixture data)"""
 import argparse
 import json
 from pathlib import Path
@@ -122,7 +122,23 @@ def main(argv=None):
     cn.add_argument("--data", help="folder from crypto-fetch (default ml/data/sapienza)")
     cn.add_argument("--chunk", default="25S", choices=["5S", "15S", "25S"])
     cn.add_argument("--out", default="data/crypto-norm.json")
+    nf = sub.add_parser("natsd-fetch", help="download the organic spike set (NatSD, MIT) into ml/data/natsd")
+    nf.add_argument("--out", help="output folder (default ml/data/natsd, gitignored)")
+    nb = sub.add_parser("natsd-bench", help="how often each crypto scorer alerts on organic price spikes and drawdowns")
+    nb.add_argument("--data", help="folder from crypto-fetch (default ml/data/sapienza)")
+    nb.add_argument("--natsd", help="folder from natsd-fetch (default ml/data/natsd)")
+    nb.add_argument("--chunk", default="25S", choices=["5S", "15S", "25S"])
+    nb.add_argument("--out", default="data/natsd-bench.json")
     a = p.parse_args(argv)
+
+    if a.cmd in ("natsd-fetch", "natsd-bench"):
+        from . import crypto_bench as C
+        from . import natsd as N
+        if a.cmd == "natsd-fetch":
+            print(f"saved to {N.fetch(Path(a.out) if a.out else N.DEFAULT_DIR)}")
+            return
+        N.run(Path(a.data) if a.data else C.DEFAULT_DIR, Path(a.natsd) if a.natsd else N.DEFAULT_DIR, a.chunk, a.out)
+        return
 
     if a.cmd == "shadow-eval":
         from . import shadow
