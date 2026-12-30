@@ -19,6 +19,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.math.BigDecimal;
 import java.net.URI;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -237,11 +238,32 @@ class AlpacaConnectorTest {
         c.heartbeats(); // within the minute: nothing more
         var all = ticks();
         var beats = all.stream().filter(TickRecord::isHeartbeat).toList();
-        assertThat(beats).extracting(TickRecord::ticker).containsExactly("GME");
+        // GME traded a minute ago; AMC only gets the hourly heartbeat every subscribed symbol gets
+        assertThat(beats).extracting(TickRecord::ticker).containsExactly("GME", "AMC");
         assertThat(beats.get(0).eventTime()).isEqualTo(CLOCK.instant());
         assertThat(all).filteredOn(t -> !t.isHeartbeat()).hasSize(2);
         assertThat(positions.saved).isEmpty(); // a heartbeat never moves the saved position
         assertThat(seen.marked).hasSize(2); // nor is it marked seen
+    }
+
+    @Test
+    void everySubscribedSymbolGetsAHeartbeatOnceAnHour() throws Exception {
+        var now = new Instant[] {CLOCK.instant()};
+        Clock clock = new Clock() {
+            @Override public java.time.ZoneId getZone() { return ZoneOffset.UTC; }
+            @Override public Clock withZone(java.time.ZoneId z) { return this; }
+            @Override public Instant instant() { return now[0]; }
+        };
+        publisher.start();
+        var c = new AlpacaConnector(props(30, KEY, SECRET), List.of("GME", "HALT"), publisher, new FakeStream(),
+                NO_HISTORY, seen, positions, clock);
+        c.heartbeats(); // no trades at all: the hourly round still covers both
+        now[0] = now[0].plus(Duration.ofMinutes(30));
+        c.heartbeats(); // nothing traded recently and the hour is not up
+        now[0] = now[0].plus(Duration.ofMinutes(31));
+        c.heartbeats();
+        assertThat(ticks()).allMatch(TickRecord::isHeartbeat).extracting(TickRecord::ticker)
+                .containsExactly("GME", "HALT", "GME", "HALT");
     }
 
     @Test

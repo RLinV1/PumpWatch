@@ -44,6 +44,12 @@ public final class AlpacaConnector implements Connector {
      * the 2 minute pane grace to close (about 33 minutes), then they stop, so nights and weekends stay quiet.
      */
     static final Duration HEARTBEAT_FOR = Duration.ofMinutes(40);
+    /**
+     * How often every subscribed symbol gets a heartbeat, traded or not. Kafka Streams keeps time per partition, so
+     * a halted stock alone on its partition otherwise froze the clock there, and the flag outcome sweep (which needs
+     * four days without a trade) never ran for it. Once an hour is about 170 records a symbol a week.
+     */
+    static final Duration HEARTBEAT_ALL_EVERY = Duration.ofHours(1);
 
     private final AlpacaProperties props;
     private final List<String> symbols;
@@ -66,6 +72,7 @@ public final class AlpacaConnector implements Connector {
     /** Latest trade time per symbol (ticker key), for the heartbeats. Guarded by this. */
     private final java.util.Map<String, Instant> lastTradeAt = new java.util.HashMap<>();
     private Instant lastHeartbeat = Instant.EPOCH; // session thread only
+    private Instant lastHeartbeatAll = Instant.EPOCH; // session thread only
 
     AlpacaConnector(AlpacaProperties props, List<String> watchlist, ConnectorPublisher publisher,
                     TradeStream stream, TradeHistory history, SeenItems seen, ConnectorPositions positions, Clock clock) {
@@ -266,7 +273,8 @@ public final class AlpacaConnector implements Connector {
 
     /**
      * One heartbeat tick (size 0, see {@link TickRecord#heartbeat}) per symbol that traded in the last
-     * {@link #HEARTBEAT_FOR}, at most once per {@link #HEARTBEAT_EVERY}. It lets the pipeline close the windows of a
+     * {@link #HEARTBEAT_FOR}, at most once per {@link #HEARTBEAT_EVERY}, and one for every subscribed symbol once per
+     * {@link #HEARTBEAT_ALL_EVERY}. It lets the pipeline close the windows of a
      * symbol that went quiet (after the close, or a halt) instead of waiting for its next trade. A heartbeat is not a
      * trade: it is never marked seen and never moves the saved position. Skipped while the buffer is full.
      */
@@ -277,7 +285,12 @@ public final class AlpacaConnector implements Connector {
         List<String> due;
         synchronized (this) {
             lastTradeAt.values().removeIf(at -> at.isBefore(now.minus(HEARTBEAT_FOR)));
-            due = List.copyOf(lastTradeAt.keySet());
+            var set = new java.util.LinkedHashSet<>(lastTradeAt.keySet());
+            if (Duration.between(lastHeartbeatAll, now).compareTo(HEARTBEAT_ALL_EVERY) >= 0) {
+                lastHeartbeatAll = now;
+                symbols.forEach(sym -> set.add(Keys.tickerKey(sym)));
+            }
+            due = List.copyOf(set);
         }
         for (String ticker : due) {
             if (stopped || !publisher.isAcceptingRecords()) return;
