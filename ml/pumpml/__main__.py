@@ -1,4 +1,4 @@
-"""python -m pumpml train|evaluate|vol-baseline|vol-train|vol-evaluate|replay-bench|bars-fetch|bars-bench|dump-bench|trades-fetch|trades-bench|news-fetch|news-bench|real-fetch|real-bench|outcomes-report|suspensions|crypto-fetch|crypto-bench|crypto-warn|crypto-norm|natsd-fetch|natsd-bench   (add --synthetic to use the fixture data)"""
+"""python -m pumpml train|evaluate|vol-baseline|vol-train|vol-evaluate|replay-bench|bars-fetch|bars-bench|dump-bench|trades-fetch|trades-bench|news-fetch|news-bench|real-fetch|real-bench|outcomes-report|suspensions|crypto-fetch|crypto-bench|crypto-warn|crypto-norm|natsd-fetch|natsd-bench|anomaly-bench   (add --synthetic to use the fixture data)"""
 import argparse
 import json
 from pathlib import Path
@@ -129,7 +129,18 @@ def main(argv=None):
     nb.add_argument("--natsd", help="folder from natsd-fetch (default ml/data/natsd)")
     nb.add_argument("--chunk", default="25S", choices=["5S", "15S", "25S"])
     nb.add_argument("--out", default="data/natsd-bench.json")
+    ab = sub.add_parser("anomaly-bench", help="label-free scorers (PCA error, isolation forest) on the crypto pumps and organic moves")
+    ab.add_argument("--data", help="folder from crypto-fetch (default ml/data/sapienza)")
+    ab.add_argument("--natsd", help="folder from natsd-fetch (default ml/data/natsd; skipped if missing)")
+    ab.add_argument("--chunk", default="25S", choices=["5S", "15S", "25S"])
+    ab.add_argument("--out", default="data/anomaly-bench.json")
     a = p.parse_args(argv)
+
+    if a.cmd == "anomaly-bench":
+        from . import anomaly as AN
+        from . import crypto_bench as C
+        AN.run(Path(a.data) if a.data else C.DEFAULT_DIR, Path(a.natsd) if a.natsd else None, a.chunk, a.out)
+        return
 
     if a.cmd in ("natsd-fetch", "natsd-bench"):
         from . import crypto_bench as C
