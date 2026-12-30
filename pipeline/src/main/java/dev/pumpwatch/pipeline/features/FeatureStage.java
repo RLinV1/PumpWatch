@@ -73,7 +73,7 @@ public final class FeatureStage {
     static final String LONG_VIEW_STORE = "long-view";
     private static final Logger log = LoggerFactory.getLogger(FeatureStage.class);
     private static final Serde<Agg> AGG = new AggSerde();
-    private static final Serde<Ctx> CTX = jsonSerde(Ctx.class);
+    private static final Serde<Ctx> CTX = new CtxSerde();
 
     private FeatureStage() {}
 
