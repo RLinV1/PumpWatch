@@ -85,3 +85,12 @@ def test_onnx_export_matches_boosters_and_reference(tmp_path):
     assert abs(max(max(up, med) + info["coverage_shift"], med) - ref["expected_upper"]) < 1e-4
     assert len(info["har_coef"]) == 4 and np.isfinite(info["har_band_shift"])
     assert abs(info["har_band_shift"]) < 1  # a log-range shift (the old log(log-range) residual gave about 5)
+
+
+def test_a_flat_hour_is_left_out_and_qlike_stays_finite():
+    b = vol.synth_bars(tickers=("AAA",), days=3)
+    flat = (b.index >= 400) & (b.index < 600)  # a halt: high == low == close for 200 minutes
+    b.loc[flat, ["high", "low", "close", "open"]] = 10.0
+    d = vol.build(b)
+    assert (d["target"] > 0).all() and (d["naive"] > 0).all()
+    assert np.isfinite(vol.qlike([0.01, 0.0], [0.0, 0.02]))

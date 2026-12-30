@@ -112,6 +112,7 @@ to turn it on is worth one look at the episodes it fired on in `data/bars/dump-r
 
 The rule, written before any stock bar was seen: turn `PIPELINE_SIGNALS_DUMP_ENABLED` on only if it fires on at least
 one pump episode, the share of pump episodes it fires on is at least twice the share of control, news-mover and hype
-episodes it fires on, and it fires on at most 1 in 100 control trading days. Otherwise keep it off. Most SEC pump
+episodes it fires on, and it fires on at most 1 in 100 control trading days. Otherwise keep it off. A turn-on verdict
+also needs at least 5 pump episodes and 100 control trading days with bars; with fewer the bench says undecided. Most SEC pump
 cases are OTC tickers that Alpaca does not serve, so the pump count may be small; the report says how many had bars.
 

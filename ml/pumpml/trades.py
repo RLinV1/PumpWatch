@@ -220,14 +220,8 @@ def windows(minutes: pd.DataFrame, step=5) -> pd.DataFrame:
                           "bursts": r["bursts"].sum(), "trades": r["trades"].sum()})
         traded = w["first"].notna()
         w["return"] = np.where(traded, w["last"] / w["first"] - 1, 0.0)
-        hourly = g["volume"].resample("h").sum()
-        hourly = hourly[hourly > 0]
-        first = hourly.index.searchsorted(w.index - pd.Timedelta(days=7))
-        stop = hourly.index.searchsorted(w.index.floor("h"))
-        total = np.r_[0.0, hourly.to_numpy(dtype=float).cumsum()]
-        hours = stop - first
-        prior = (total[stop] - total[first]) * step / (60 * np.maximum(1, hours))
-        w["volumeRatio"] = np.where(hours > 0, w["volume"] / np.maximum(1.0, prior), 1.0)
+        prior, known = B.hourly_baseline(g["volume"], w.index, step)
+        w["volumeRatio"] = np.where(known, w["volume"] / np.maximum(1.0, prior), 1.0)
         # LongView: only emitted windows (ones with prints) count as history; at least BURST_HISTORY of the last 12
         seen = traded.astype(float).rolling(KEEP, min_periods=1, closed="left").sum().fillna(0)
         before = w["bursts"].where(traded, 0.0).rolling(KEEP, min_periods=1, closed="left").sum().fillna(0)

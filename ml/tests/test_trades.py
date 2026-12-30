@@ -93,7 +93,7 @@ def _minutes(ticker, day, closes, vols, bursts, start="14:30"):
 
 
 def test_volume_baseline_uses_completed_active_hours_within_seven_days():
-    old = _minutes("ABC", "2024-01-01", [10.0], [1200], [0], start="14:30")
+    old = _minutes("ABC", "2024-01-01", [10.0], [1200], [0], start="14:00")  # top of the hour: a full first hour
     recent = _minutes("ABC", "2024-01-05", [10.0], [2400], [0], start="14:30")
     latest = _minutes("ABC", "2024-01-08", [10.0], [2400], [0], start="14:30")
     ratios = T.windows(pd.concat([old, recent, latest]))["volumeRatio"]

@@ -75,3 +75,23 @@ def test_a_slow_climb_flags_on_the_long_views_and_a_flat_day_does_not(tmp_path):
     pumpw = w[w.ticker == "PUMP"]
     assert pumpw["return"].max() < 0.05  # no single 5 minute window would flag
     assert "Episodes with bars" in B.markdown(r)
+
+
+def test_the_open_is_not_a_surge_every_morning():
+    # flat 1,000 shares a minute over two sessions: every window reads as normal volume, at the open too
+    day1 = _bars("FLAT", [10.0] * 390, [1_000] * 390, start="2024-01-04T14:30:00Z")
+    day2 = _bars("FLAT", [10.0] * 390, [1_000] * 390, start="2024-01-05T14:30:00Z")
+    w = B.windows(pd.concat([day1, day2]))
+    second = w[w.window_end > pd.Timestamp("2024-01-05T00:00:00Z")]
+    # the trailing sixty minutes read 12 at 09:35; the pipeline's baseline is within a few percent of 1 all day (each
+    # 09:30 open hour holds 30 minutes but counts as an hour there too, which lowers the rate a little)
+    assert second["volumeRatio"].between(0.9, 1.1).all()
+
+
+def test_the_hour_data_began_in_counts_for_the_minutes_it_covers():
+    vol = pd.Series([1_000.0] * 65, index=pd.date_range("2024-01-05T14:55:00Z", periods=65, freq="1min"))
+    prior, known = B.hourly_baseline(vol, pd.DatetimeIndex([pd.Timestamp("2024-01-05T16:00:00Z")]), 5)
+    assert known[0] and prior[0] == 5_000  # 65,000 shares over 65 minutes: 1,000 a minute
+    late = pd.Series([9_000.0] * 2, index=pd.date_range("2024-01-05T14:58:00Z", periods=2, freq="1min"))
+    prior, known = B.hourly_baseline(late, pd.DatetimeIndex([pd.Timestamp("2024-01-05T16:00:00Z")]), 5)
+    assert not known[0]  # two minutes is too little to call a rate

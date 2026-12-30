@@ -16,8 +16,8 @@ python -m pumpml news-bench --out data/news/report.json
 ```
 
 `news-fetch` reads Yahoo Finance's recent headlines for `WATCHLIST` (or `--symbols A,B,C`), then one-minute bars for
-every day that had a story during market hours within Yahoo's last 30 days, from the previous evening so the first
-story of the morning has its hour of volume baseline. No keys are needed (see [keyless-data.md](keyless-data.md)).
+every day that had a story during market hours within Yahoo's last 30 days, from a week before, so each window has the
+pipeline's seven-day volume baseline (the bench used to read the open as a surge every morning; see `bars.windows`). No keys are needed (see [keyless-data.md](keyless-data.md)).
 `--source alpaca` reads Alpaca news instead, with keys from the environment that are never printed or written. Only each story's id,
 symbol, time and source are kept, never its headline or text. Everything goes to `ml/data/news/`, which is gitignored.
 
@@ -38,5 +38,7 @@ with stale news off than it does live.
 
 Set before any real data was seen, so it stays a test: turn `pipeline.stale-news` on only if it adds flags on at most
 5% of real market-hours stories. Above that, one false flag in twenty news moves outweighs the press-release pumps it
-gains on a watchlist that sees far more news than pumps. Do not change the 20 minute gap to fit this run; that would
+gains on a watchlist that sees far more news than pumps. A turn-on verdict also needs at least 40 stories with bars
+(one extra flag in twenty is already the 5% line); with fewer, the bench says undecided. Keep-off verdicts need no
+minimum. Do not change the 20 minute gap to fit this run; that would
 tune the rule on its own test.
