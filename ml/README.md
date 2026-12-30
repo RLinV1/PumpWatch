@@ -106,6 +106,7 @@ python -m pumpml crypto-fetch                                  # 317 labeled Bin
 python -m pumpml crypto-bench --chunk 25S --out data/crypto-bench-25S.json   # 5S and 15S also work
 python -m pumpml crypto-warn --chunk 25S --out data/early-warning-25S.json   # early warning before the start (docs/ml/early-warning.md)
 python -m pumpml crypto-norm --chunk 25S --out data/crypto-norm-25S.json     # each coin against its own last 6 hours (docs/ml/self-normalized.md)
+python -m pumpml natsd-fetch && python -m pumpml natsd-bench --chunk 25S    # alerts on organic spikes, NatSD (docs/ml/natural-spikes.md)
 ```
 
 Promotional-language classifier (offline only, nothing serves it yet):

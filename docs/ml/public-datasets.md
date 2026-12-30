@@ -29,6 +29,8 @@ events whether a learned model detects pumps better than rules.
 | Hugging Face Go3x3 and reb999 `pump_and_dump_dataset` | two zip files (97 MB), no description; same files in both | MIT tag, unknown origin | No: file host blocked | No |
 | Hu et al. 2023 (SIGMOD), Bayi-Hu/Pump-and-Dump-Detection-on-Cryptocurrency | 1,335 pump calls with channel, coin and time (2019 to 2022) | No licence file | Yes | No: no prices, and no licence to reuse |
 | Xu and Livshits 2019 (USENIX Security), xujiahuayz/pumpdump | pump list from PumpOlymp | not checked | Yes | No: no prices |
+| NatSD, Reibel 2024, DRiXD/autoencoder_pd_detection (checked Dec 30) | 324 organic one-minute spikes and drawdowns on BTC, ETH, XRP (2020 to 2023), same chunk features | MIT | Yes (GitHub) | **Yes**, as hard negatives: [natural-spikes.md](natural-spikes.md) |
+| SuuTTT/crosspump, Solid-Sea/pump-gold-dataset, Derposoft, hnghiem-nlp, xujiahuayz (checked Dec 30) | loaders for other sets, pump.fun token summaries, copies of La Morgia | none or unclear | Yes | No: no licence, or no time series |
 | PumpSense (icbc_2026_reproducibility) | crypto pump-group chat | MIT | Yes | Already used for the promo model |
 | Binance public trades and klines | raw trades to rebuild the features | free | No: blocked | No |
 | SEC litigation releases and suspensions, FINRA OTC data, Yahoo, Stooq, Kaggle | stock labels and prices | public | No: blocked | Stock labels already in `data/labels/episodes.csv` |
@@ -152,6 +154,14 @@ read early. Details and the negative results are in [early-warning.md](early-war
 
 Scoring each coin against its own last 6 hours instead of the global scale drifted less but missed more pumps (94
 against 104 at the strict budget), so the global scale stays: [self-normalized.md](self-normalized.md).
+
+## Organic spikes (Dec 30, 2026)
+
+A second MIT set, NatSD, gives 324 large organic moves on BTC, ETH and XRP with the same features. Levels set on the
+training pumps were applied to them: the price + volume rule alerted on 9 of 52 held-out organic moves, rush orders
+alone on 32 of 52 (and on nearly all of them at 15 and 5 seconds), a logistic regression on 43 of 52, and the same
+logistic trained with older organic moves as hard negatives on 15 of 52. Rules stay; details in
+[natural-spikes.md](natural-spikes.md).
 
 ## What it means for PumpWatch
 
