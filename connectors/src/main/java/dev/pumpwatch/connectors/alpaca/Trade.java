@@ -11,7 +11,16 @@ record Trade(String symbol, BigDecimal price, long size, Instant time, String ex
                 n.path("x").asText(null), n.path("i").asText());
     }
 
+    /**
+     * What makes a print unique across a reconnect and the seven days {@code seen_items} keeps it. On the SIP feed a
+     * trade id is only unique per exchange and day, so the key carries both; keyed by symbol and id alone, a real
+     * print from another venue or a later day that reused an id was dropped as already seen. A print with no id is
+     * keyed by its own time, venue, price and size instead of sharing one empty id with every other such print.
+     */
     String dedupeKey() {
-        return symbol + ":" + id;
+        String day = time.toString().substring(0, 10);
+        String venue = exchange == null ? "" : exchange;
+        if (id == null || id.isEmpty()) return symbol + ":" + venue + ":" + time + ":" + price.toPlainString() + ":" + size;
+        return symbol + ":" + venue + ":" + day + ":" + id;
     }
 }

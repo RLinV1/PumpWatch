@@ -39,7 +39,7 @@ class HttpTradeHistoryTest {
             token = page.nextPageToken();
         } while (token != null);
 
-        assertThat(all).extracting(Trade::dedupeKey).containsExactlyInAnyOrder("GME:1", "AMC:9", "GME:2");
+        assertThat(all).extracting(Trade::dedupeKey).containsExactlyInAnyOrder("GME:V:2026-01-02:1", "AMC:K:2026-01-02:9", "GME:V:2026-01-02:2");
         assertThat(uris).hasSize(2);
         assertThat(uris.get(0).toString()).startsWith("https://data.alpaca.markets/v2/stocks/trades?symbols=GME%2CAMC")
                 .contains("start=2026-01-02T15%3A00%3A00Z").contains("end=2026-01-02T15%3A05%3A00Z")
@@ -56,7 +56,18 @@ class HttpTradeHistoryTest {
                 {"trades":{"GME":[{"t":"2026-01-02T15:00:01Z","x":"V","p":21.5,"s":10,"i":1},
                  {"t":"not a time","x":"V","p":21.5,"s":10,"i":2},{"x":"V","s":10,"i":3},
                  {"t":"2026-01-02T15:00:04Z","x":"V","p":21.7,"s":10,"i":4}]},"next_page_token":"tok"}""");
-        assertThat(page.trades()).extracting(Trade::dedupeKey).containsExactly("GME:1", "GME:4");
+        assertThat(page.trades()).extracting(Trade::dedupeKey).containsExactly("GME:V:2026-01-02:1", "GME:V:2026-01-02:4");
         assertThat(page.nextPageToken()).isEqualTo("tok");
+    }
+
+    @Test
+    void theDedupeKeyKeepsPrintsThatShareAnIdOnAnotherVenueOrDayAndPrintsWithNoId() throws Exception {
+        var page = HttpTradeHistory.parse("""
+                {"trades":{"GME":[{"t":"2026-01-02T15:00:01Z","x":"V","p":21.5,"s":10,"i":7},
+                 {"t":"2026-01-02T15:00:01Z","x":"Q","p":21.5,"s":10,"i":7},
+                 {"t":"2026-01-05T15:00:01Z","x":"V","p":21.5,"s":10,"i":7},
+                 {"t":"2026-01-02T15:00:02Z","x":"V","p":21.5,"s":10},
+                 {"t":"2026-01-02T15:00:03Z","x":"V","p":21.6,"s":5}]},"next_page_token":null}""");
+        assertThat(page.trades()).extracting(Trade::dedupeKey).doesNotHaveDuplicates().hasSize(5);
     }
 }

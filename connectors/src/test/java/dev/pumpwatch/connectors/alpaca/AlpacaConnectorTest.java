@@ -326,7 +326,7 @@ class AlpacaConnectorTest {
         c.session();
         c.stop();
         assertThat(positions.saved.get("alpaca")).isEqualTo("2026-01-02T15:00:01Z");
-        assertThat(seen.marked).containsExactly("alpaca:GME:1");
+        assertThat(seen.marked).containsExactly("alpaca:GME:V:2026-01-02:1");
     }
 
     @Test
