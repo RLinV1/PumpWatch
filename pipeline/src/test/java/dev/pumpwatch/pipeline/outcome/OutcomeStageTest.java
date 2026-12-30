@@ -35,6 +35,8 @@ class OutcomeStageTest {
             TestInputTopic<String, String> ticks = d.createInputTopic(Topics.TICKS, s, s);
             for (Object[] e : events) {
                 if (e[0].equals("flag")) flags.pipeInput((String) e[1], flag((Instant) e[2], (String) e[1]));
+                else if (e[0].equals("beat")) ticks.pipeInput((String) e[1],
+                        Json.toJson(dev.pumpwatch.common.TickRecord.heartbeat((Instant) e[2], (String) e[1])));
                 else ticks.pipeInput((String) e[1], Fx.tick((Instant) e[2], (String) e[1], (String) e[3], 100));
             }
             return d.createOutputTopic(Topics.FLAG_OUTCOMES, Serdes.String().deserializer(),
@@ -147,6 +149,19 @@ class OutcomeStageTest {
             assertThat(o.returnAtHorizon()).isCloseTo(0.5, within(1e-9));
         });
         assertThat(out.get(0).eventTime()).isEqualTo(after(Duration.ofHours(1)));
+    }
+
+    @Test
+    void aHaltedTickerAloneOnItsPartitionIsClosedByItsOwnHeartbeats() {
+        // the connector's hourly heartbeat is the only record on the partition after the halt
+        var events = new java.util.ArrayList<Object[]>(List.of(new Object[][] {
+                {"tick", "HALT", T.minusSeconds(60), "2.00"},
+                {"flag", "HALT", T},
+                {"tick", "HALT", after(Duration.ofMinutes(20)), "3.00"}}));
+        for (int h = 1; h <= 6 * 24; h++) events.add(new Object[] {"beat", "HALT", after(Duration.ofHours(h))});
+        var out = run(events.toArray(new Object[0][]));
+        assertThat(out).extracting(FlagOutcome::horizonMinutes).containsExactly(60, 1440, 7200);
+        assertThat(out).allSatisfy(o -> assertThat(o.priceAtHorizon()).isEqualTo(3.0));
     }
 
     @Test
