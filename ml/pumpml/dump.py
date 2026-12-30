@@ -25,6 +25,8 @@ DRAWDOWN = 0.25
 MIN_TRADE_DOLLARS = 2000.0
 FALSE_ALARM_CLASSES = ("control", "news_mover", "hype_no_manipulation")
 MAX_CONTROL_DAY_RATE = 0.01
+MIN_PUMP_EPISODES = 5  # one pump firing out of one says nothing about the rate
+MIN_CONTROL_DAYS = 100  # a 1-in-100 day rate needs at least 100 days to be seen
 
 
 def fires(bars: pd.DataFrame) -> pd.DataFrame:
@@ -93,6 +95,9 @@ def decision(r: dict) -> str:
     why = (f"fires on {p['fired']} of {p['episodes']} pump episodes ({p['fire_rate']:.0%}) against {neg_rate:.0%} of "
            f"control, news-mover and hype episodes, and {ctrl:.2%} of control trading days")
     if p["fired"] >= 1 and p["fire_rate"] >= 2 * neg_rate and ctrl <= MAX_CONTROL_DAY_RATE:
+        if p["episodes"] < MIN_PUMP_EPISODES or bc["control"]["days"] < MIN_CONTROL_DAYS:
+            return (f"undecided: {why}, but turning it on needs at least {MIN_PUMP_EPISODES} pump episodes and "
+                    f"{MIN_CONTROL_DAYS} control trading days with bars")
         return f"turn on: {why}"
     return f"keep off: {why}"
 

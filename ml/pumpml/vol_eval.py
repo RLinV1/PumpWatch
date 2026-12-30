@@ -19,7 +19,7 @@ STRESSED_MIN_PCT = 80.0  # stressed: test days at or above this percentile
 
 
 def _terms(fc, y):
-    r = (np.asarray(y) / np.asarray(fc)) ** 2
+    r = (np.maximum(np.asarray(y), vol.FLOOR) / np.maximum(np.asarray(fc), vol.FLOOR)) ** 2
     return {"qlike": r - np.log(r) - 1, "mae_log_range": np.abs(np.asarray(fc) - np.asarray(y))}
 
 

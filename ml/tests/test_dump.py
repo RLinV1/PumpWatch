@@ -59,8 +59,11 @@ def test_bench_counts_episodes_and_control_days_and_decides(tmp_path):
     assert r["by_class"]["pump"] == {"episodes": 1, "fired": 1, "fire_rate": 1.0, "days": 1, "fires": 1,
                                      "fires_per_day": 1.0}
     assert r["by_class"]["control"]["fired"] == 0 and r["by_class"]["control"]["days"] == 20
-    assert r["decision"].startswith("turn on")
-    assert "Decision: turn on" in D.markdown(r)
+    assert r["decision"].startswith("undecided")  # passes the rule, but on one pump and 20 control days
+    big = {"pump": {"episodes": 6, "fired": 3, "fire_rate": 0.5, "days": 6, "fires": 3, "fires_per_day": 0.5},
+           "control": {"episodes": 10, "fired": 0, "fire_rate": 0.0, "days": 200, "fires": 0, "fires_per_day": 0.0}}
+    assert D.decision({"by_class": big}).startswith("turn on")
+    assert "Decision: undecided" in D.markdown(r)
 
 
 def by_class(pump_fired, pumps, neg_fired, negs, control_days=1000, control_fires=0):

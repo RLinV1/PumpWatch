@@ -68,7 +68,11 @@ def build(bars: pd.DataFrame) -> pd.DataFrame:
             "target": np.log(fwd_hi / fwd_lo),
         })
         parts.append(f.iloc[::STEP])
-    return pd.concat(parts, ignore_index=True).dropna().sort_values("timestamp").reset_index(drop=True)
+    d = pd.concat(parts, ignore_index=True).dropna()
+    # an hour with high == low (halted, pinned or thin) has a log range of 0: QLIKE is infinite on it for every
+    # forecaster and the report's JSON gets Infinity, so such rows are neither trained on nor scored
+    d = d[(d["target"] > 0) & (d["naive"] > 0)]
+    return d.sort_values("timestamp").reset_index(drop=True)
 
 
 def split(d: pd.DataFrame, fracs=(0.6, 0.8)):
@@ -92,9 +96,12 @@ class HarRV:
         return np.maximum(np.column_stack([np.ones(len(d)), d[self.COLS]]) @ self.coef, 1e-6)
 
 
+FLOOR = 1e-6  # smallest log range a forecast or a target is taken to have, as LinearForecaster.predict floors it
+
+
 def qlike(forecast, target) -> float:
     """QLIKE on squared range as the variance proxy (lower is better)."""
-    ratio = (np.asarray(target) / np.asarray(forecast)) ** 2
+    ratio = (np.maximum(np.asarray(target), FLOOR) / np.maximum(np.asarray(forecast), FLOOR)) ** 2
     return float(np.mean(ratio - np.log(ratio) - 1))
 
 

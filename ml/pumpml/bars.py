@@ -180,21 +180,51 @@ def fetch(episodes, out_dir=DEFAULT_OUT, key=None, secret=None, feed=None, pad_d
     return coverage
 
 
+FIRST_HOUR_MIN_COVER = 1 / 6  # Ctx.MIN_FIRST_HOUR_COVER
+
+
+def hourly_baseline(volume: pd.Series, starts: pd.DatetimeIndex, step: int):
+    """Volume a ``step``-minute window would hold at the trailing rate, and whether any history exists, per start.
+
+    As Ctx.baseline does in the pipeline: completed clock hours with volume from the seven days before the window,
+    divided by active hours only, so nights and weekends do not dilute it. The hour the data began in counts only for
+    the part it covers, and not at all under ten minutes."""
+    traded = volume[volume > 0]
+    hourly = traded.resample("h").sum()
+    hourly = hourly[hourly > 0]
+    weights = np.ones(len(hourly))
+    if len(hourly):
+        first = traded.index.min()
+        cover = 1 - (first - first.floor("h")) / pd.Timedelta(hours=1)
+        if hourly.index[0] == first.floor("h"):
+            if cover < FIRST_HOUR_MIN_COVER:
+                hourly, weights = hourly.iloc[1:], weights[1:]
+            else:
+                weights[0] = cover
+    lo = hourly.index.searchsorted(starts - pd.Timedelta(days=7))
+    hi = hourly.index.searchsorted(starts.floor("h"))
+    total = np.r_[0.0, hourly.to_numpy(dtype=float).cumsum()]
+    hours = np.r_[0.0, weights.cumsum()]
+    active = hours[hi] - hours[lo]
+    prior = (total[hi] - total[lo]) * step / (60 * np.where(active > 0, active, 1.0))
+    return prior, active > 0
+
+
 def windows(bars: pd.DataFrame, minutes=5) -> pd.DataFrame:
     """5 minute windows per ticker with the pipeline's market features, then the 30 and 60 minute views.
-    volumeRatio compares the window's volume with the trailing hour's per-minute rate, as FeatureStage does, and is
-    1 until an hour of bars with volume exists."""
+    volumeRatio compares the window's volume with the trailing seven-day rate of active hours (see
+    :func:`hourly_baseline`), as FeatureStage does, and is 1 until a completed hour with volume exists. A trailing
+    sixty minutes read the open as a surge every morning (the overnight zeros sat in the hour before it) and adapted
+    to a pump within the hour."""
     out = []
     for t, g in bars.sort_values("timestamp").groupby("ticker"):
         g = g.set_index("timestamp")
-        w = pd.DataFrame({"first": g["close"].resample(f"{minutes}min").first(),
-                          "last": g["close"].resample(f"{minutes}min").last(),
-                          "volume": g["volume"].resample(f"{minutes}min").sum()})
+        r = g.resample(f"{minutes}min")
+        w = pd.DataFrame({"first": r["open"].first(), "last": r["close"].last(), "volume": r["volume"].sum()})
         traded = w["first"].notna()
         w["return"] = np.where(traded, w["last"] / w["first"] - 1, 0.0)
-        per_min = w["volume"].rolling("60min", closed="left").sum() / 60
-        known = w["volume"].rolling(12, min_periods=12, closed="left").count() >= 12
-        w["volumeRatio"] = np.where(known & (per_min > 0), w["volume"] / np.maximum(1.0, per_min * minutes), 1.0)
+        prior, known = hourly_baseline(g["volume"], w.index, minutes)
+        w["volumeRatio"] = np.where(known, w["volume"] / np.maximum(1.0, prior), 1.0)
         w = w[traded].copy()
         w["ticker"] = t
         w["window_end"] = w.index + pd.Timedelta(minutes=minutes)

@@ -37,6 +37,8 @@ from .replay_bench import VIEWS, table_score
 
 API = "https://data.alpaca.markets/v1beta1/news"
 DEFAULT_OUT = Path(__file__).resolve().parents[1] / "data" / "news"
+MIN_STORIES = 40  # fewer and a turn-on verdict rests on one or two stories (one extra flag in 20 is the 5% line)
+BASELINE_DAYS = 7  # bars before each news day, for the volume baseline
 NEWS_COLUMNS = ["id", "ticker", "created_at", "source"]
 DAYS = 30
 MAX_PAGES = 20  # 50 stories a page
@@ -125,10 +127,11 @@ def fetch(symbols, out_dir=DEFAULT_OUT, days=DAYS, key=None, secret=None, feed=N
     with B.replacing(out / "bars.csv", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=B.COLUMNS)
         w.writeheader()
+        seen_bars = set()
         for ticker, day in market_days(unique):
             item = {"ticker": ticker, "day": day.isoformat()}
-            # from the previous evening, so the first story of the morning has its hour of volume baseline
-            s = dt.datetime.combine(day - dt.timedelta(days=1), dt.time(20, 0), NY).astimezone(dt.UTC)
+            # a week back, so the morning's windows have the pipeline's seven-day volume baseline
+            s = dt.datetime.combine(day - dt.timedelta(days=BASELINE_DAYS), dt.time(20, 0), NY).astimezone(dt.UTC)
             e = dt.datetime.combine(day, dt.time(20, 0), NY).astimezone(dt.UTC)
             try:
                 rows = B.fetch_symbol(ticker, s.strftime("%Y-%m-%dT%H:%M:%SZ"), e.strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -137,7 +140,9 @@ def fetch(symbols, out_dir=DEFAULT_OUT, days=DAYS, key=None, secret=None, feed=N
                 item.update(bars=0, error=type(ex).__name__)
                 coverage["days"].append(item)
                 continue
-            w.writerows(rows)
+            fresh = [r for r in rows if (r["ticker"], r["timestamp"]) not in seen_bars]  # days of one ticker overlap
+            seen_bars.update((r["ticker"], r["timestamp"]) for r in fresh)
+            w.writerows(fresh)
             item["bars"] = len(rows)
             coverage["days"].append(item)
             if progress:
@@ -227,10 +232,13 @@ def bench(news_csv, bars_csv, level=FLAG_LEVEL) -> dict:
     share = extra / n if n else 0.0
     if not n:
         decision = "no stories during market hours had bars"
-    elif share <= DECISION_MAX_EXTRA:
-        decision = f"turn on: stale news adds flags on {share:.1%} of real stories, at or under {DECISION_MAX_EXTRA:.0%}"
-    else:
+    elif share > DECISION_MAX_EXTRA:
         decision = f"keep off: stale news adds flags on {share:.1%} of real stories, over {DECISION_MAX_EXTRA:.0%}"
+    elif n < MIN_STORIES:
+        decision = (f"undecided: stale news adds flags on {share:.1%} of real stories, but only {n} had bars and at "
+                    f"least {MIN_STORIES} are needed to turn it on; fetch more days or symbols")
+    else:
+        decision = f"turn on: stale news adds flags on {share:.1%} of real stories, at or under {DECISION_MAX_EXTRA:.0%}"
     stories = {"stories": n, "flagged_off": off, "flagged_on": on, "extra_with_stale": extra,
                "extra_share": round(share, 4), "climbing_20_to_60": climbing}
     return {"level": level, **stories, "decision": decision, "rows": rows}

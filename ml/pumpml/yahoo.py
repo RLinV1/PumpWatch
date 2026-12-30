@@ -157,9 +157,11 @@ def fetch_news(symbols, out_dir=N.DEFAULT_OUT, days=N.DAYS, yf=None, now=None, p
     with B.replacing(out / "bars.csv", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=B.COLUMNS)
         w.writeheader()
+        seen_bars = set()
         for ticker, day in N.market_days(stories):
             item = {"ticker": ticker, "day": day.isoformat()}
-            s = dt.datetime.combine(day - dt.timedelta(days=1), dt.time(20, 0), N.NY).astimezone(dt.UTC)
+            # a week back, so the morning's windows have the pipeline's seven-day volume baseline
+            s = dt.datetime.combine(day - dt.timedelta(days=N.BASELINE_DAYS), dt.time(20, 0), N.NY).astimezone(dt.UTC)
             e = dt.datetime.combine(day, dt.time(20, 0), N.NY).astimezone(dt.UTC)
             try:
                 rows, interval = intraday(yf, ticker, s, min(e, now), now)
@@ -167,7 +169,9 @@ def fetch_news(symbols, out_dir=N.DEFAULT_OUT, days=N.DAYS, yf=None, now=None, p
                 item.update(bars=0, error=type(ex).__name__)
                 coverage["days"].append(item)
                 continue
-            w.writerows(rows)
+            fresh = [r for r in rows if (r["ticker"], r["timestamp"]) not in seen_bars]  # days of one ticker overlap
+            seen_bars.update((r["ticker"], r["timestamp"]) for r in fresh)
+            w.writerows(fresh)
             item.update(bars=len(rows), interval=interval)
             coverage["days"].append(item)
             if progress:
