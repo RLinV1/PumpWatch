@@ -26,7 +26,23 @@ public record Ctx(Map<Long, Bucket> hours, List<Cat> cats, long latestMs, long f
     /** Reported as minutesSinceCatalyst when no catalyst is inside the 24 hour lookback. */
     public static final double NO_CATALYST_MINUTES = 1440.0;
 
-    public record Bucket(double mentions, double volume) {}
+    /**
+     * One hour's mentions and volume. volFromMin is the minute of the hour of its first trade, 60 while it has none;
+     * buckets stored before it existed read as 0 (a full hour of trading, the old behaviour).
+     */
+    public record Bucket(double mentions, double volume, int volFromMin) {
+        public Bucket(double mentions, double volume) {
+            this(mentions, volume, 0);
+        }
+
+        Bucket plus(Bucket o) {
+            return new Bucket(mentions + o.mentions, volume + o.volume, Math.min(volFromMin, o.volFromMin));
+        }
+    }
+
+    /** Regular trading opens at 9:30 New York time, so its 9 o'clock hour holds at most 30 minutes of the session. */
+    static final java.time.ZoneId EXCHANGE = java.time.ZoneId.of("America/New_York");
+    static final int OPEN_HOUR = 9, OPEN_MINUTE = 30;
 
     /** Trailing baseline per minute; known is false until one full hour of history exists. */
     public record Baseline(boolean known, double mentionsPerMinute, double volumePerMinute) {}
@@ -42,8 +58,8 @@ public record Ctx(Map<Long, Bucket> hours, List<Cat> cats, long latestMs, long f
         long first = d.mentions() > 0 || d.volume() > 0 ? Math.min(firstMs, d.ms()) : firstMs;
         Map<Long, Bucket> h = new TreeMap<>(hours);
         if (d.mentions() > 0 || d.volume() > 0) {
-            h.merge(Math.floorDiv(d.ms(), HOUR_MS), new Bucket(d.mentions(), d.volume()),
-                    (a, b) -> new Bucket(a.mentions() + b.mentions(), a.volume() + b.volume()));
+            int from = d.volume() > 0 ? (int) (Math.floorMod(d.ms(), HOUR_MS) / 60_000L) : 60;
+            h.merge(Math.floorDiv(d.ms(), HOUR_MS), new Bucket(d.mentions(), d.volume(), from), Bucket::plus);
         }
         long minHour = Math.floorDiv(latest, HOUR_MS) - BASELINE_HOURS - 2;
         h.keySet().removeIf(k -> k < minHour);
@@ -58,7 +74,11 @@ public record Ctx(Map<Long, Bucket> hours, List<Cat> cats, long latestMs, long f
      *  Rates divide by active hours only, so nights and weekends (no bucket) do not dilute the baseline. The hour in
      *  which this ticker's data began counts only for the part it covers: after a deploy or a watchlist change at
      *  10:55 it holds five minutes of activity, and counted as a full hour it made every ratio about twelve times
-     *  too high. Under ten minutes of cover it is left out, since a few seconds of trades say little about a rate. */
+     *  too high. Under ten minutes of cover it is left out, since a few seconds of trades say little about a rate.
+     *  The 9 o'clock New York hour counts as half an hour of volume when its first trade came at or after 9:30: with
+     *  no pre-market trades it held only the session's first 30 minutes, and counted as a full hour it halved that
+     *  hour's rate and pulled the baseline down. Hours are UTC-aligned and New York is a whole number of hours off,
+     *  so the bucket is exactly that hour. */
     public Baseline baseline(long startMs) {
         long lo = startMs - BASELINE_HOURS * HOUR_MS;
         boolean firstKnown = firstMs != 0 && firstMs != Long.MAX_VALUE;
@@ -75,10 +95,17 @@ public record Ctx(Map<Long, Bucket> hours, List<Cat> cats, long latestMs, long f
             m += e.getValue().mentions();
             v += e.getValue().volume();
             if (e.getValue().mentions() > 0) mHours += cover;
-            if (e.getValue().volume() > 0) vHours += cover;
+            if (e.getValue().volume() > 0) vHours += Math.min(cover, sessionCover(e.getKey(), e.getValue()));
         }
         if (any == 0) return new Baseline(false, 0, 0);
         return new Baseline(true, mHours == 0 ? 0 : m / (mHours * 60.0), vHours == 0 ? 0 : v / (vHours * 60.0));
+    }
+
+    /** Share of the hour that regular trading could fill: 0.5 for an opening hour whose first trade was at 9:30 or later. */
+    static double sessionCover(long hour, Bucket b) {
+        if (b.volFromMin() < OPEN_MINUTE || b.volFromMin() >= 60) return 1.0;
+        var at = java.time.Instant.ofEpochMilli(hour * HOUR_MS).atZone(EXCHANGE);
+        return at.getHour() == OPEN_HOUR && at.getMinute() == 0 ? (60.0 - OPEN_MINUTE) / 60.0 : 1.0;
     }
 
     /** Catalyst feature values for the window [startMs, endMs]. Only catalysts at or before endMs are read. */

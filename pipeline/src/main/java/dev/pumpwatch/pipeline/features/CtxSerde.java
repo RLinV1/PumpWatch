@@ -24,10 +24,11 @@ import org.apache.kafka.common.serialization.Serializer;
  *
  * <p>A value starts with {@link #VERSION}. JSON values from earlier versions (they start with '{') still read, so the
  * store and its changelog carry on; the first write after the upgrade turns each one binary. A new {@link Ctx} field
- * needs a new version here, and {@code CtxSerdeTest} fails until it is added.
+ * needs a new version here, and {@code CtxSerdeTest} fails until it is added. Version 2 adds each bucket's
+ * {@link Ctx.Bucket#volFromMin()}; version 1 values still read, with 0 (a full hour) for it.
  */
 public final class CtxSerde implements Serde<Ctx> {
-    static final byte VERSION = 1;
+    static final byte VERSION = 2;
     /** Record components this version writes; {@code CtxSerdeTest} compares it with {@link Ctx}. */
     static final int FIELDS = 4;
 
@@ -52,6 +53,7 @@ public final class CtxSerde implements Serde<Ctx> {
                 out.writeLong(e.getKey());
                 out.writeDouble(e.getValue().mentions());
                 out.writeDouble(e.getValue().volume());
+                out.writeByte(e.getValue().volFromMin());
             }
             out.writeInt(c.cats().size());
             for (Cat cat : c.cats()) {
@@ -76,12 +78,16 @@ public final class CtxSerde implements Serde<Ctx> {
         if (bytes.length > 0 && bytes[0] == '{') return Json.fromJson(new String(bytes, StandardCharsets.UTF_8), Ctx.class);
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(bytes))) {
             byte v = in.readByte();
-            if (v != VERSION) throw new IllegalArgumentException("unknown Ctx format " + v);
+            if (v != 1 && v != VERSION) throw new IllegalArgumentException("unknown Ctx format " + v);
             long latest = in.readLong();
             long first = in.readLong();
             int n = in.readInt();
             Map<Long, Ctx.Bucket> hours = new TreeMap<>();
-            for (int i = 0; i < n; i++) hours.put(in.readLong(), new Ctx.Bucket(in.readDouble(), in.readDouble()));
+            for (int i = 0; i < n; i++) {
+                long hour = in.readLong();
+                double mentions = in.readDouble(), volume = in.readDouble();
+                hours.put(hour, new Ctx.Bucket(mentions, volume, v == 1 ? 0 : in.readByte()));
+            }
             int m = in.readInt();
             List<Cat> cats = new ArrayList<>(m);
             for (int i = 0; i < m; i++) {
