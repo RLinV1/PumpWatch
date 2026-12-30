@@ -268,7 +268,7 @@ public final class FeatureStage {
         try {
             Mention m = Json.fromJson(json, Mention.class);
             return List.of(Agg.mention(m.eventTime().toEpochMilli(), m.authorId(), m.newAccount(), m.simhash(),
-                    m.promotional(), m.otherTickers(), m.ingestTime()));
+                    Agg.postPriority(m.source(), m.postId()), m.promotional(), m.otherTickers(), m.ingestTime()));
         } catch (RuntimeException e) {
             log.warn("dropping unreadable mention: {}", e.getMessage());
             return List.of();

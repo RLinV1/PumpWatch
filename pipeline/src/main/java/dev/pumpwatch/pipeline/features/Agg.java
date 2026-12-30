@@ -25,18 +25,28 @@ import java.util.TreeMap;
  * @param prints  trade prints per millisecond (key = epoch ms); only inside a pane, {@link #closePane()} empties it
  * @param bursts  milliseconds with at least {@link #BURST_PRINTS} prints (one marketable order filling at several
  *                prices or venues at once, the "rush orders" of crypto pump studies), counted when a pane closes
+ * @param prios   sampling priority of each kept hash, in the same order as {@code hashes}: a hash of the post's
+ *                source and id, so the kept sample is a uniform random sample of posts. Empty in values stored
+ *                before it existed; there a hash's own value is its priority (the old sample).
  */
 public record Agg(long mentions, Set<String> authors, long newAccounts, List<Long> hashes, long trades, long volume,
                   long dollarMicros, Map<Long, Pt> secs, long ms, List<Cat> cats, long scoredPosts, long promoPosts,
-                  long campaignMentions, Map<Long, Integer> prints, long bursts, Observation firstPost, Observation firstTrade) {
+                  long campaignMentions, Map<Long, Integer> prints, long bursts, Observation firstPost, Observation firstTrade,
+                  List<Long> prios) {
     /** Prints in one millisecond that make it a burst. */
     public static final int BURST_PRINTS = 2;
     /** An author who pushed this many other tickers in the last 24 hours counts as running a campaign. */
     public static final int CAMPAIGN_TICKERS = 2;
-    /** shortcut: duplicate detection keeps the smallest 2000 hashes per window, to bound state and the O(n^2) pass. */
+    /**
+     * Duplicate detection keeps 2000 posts per window, to bound state and the O(n^2) pass: the ones with the lowest
+     * {@link #postPriority} (a bottom-k sample). Keeping the smallest SimHash values instead, as before, kept or
+     * dropped a whole cluster of copies together, since copies share their hash, so in a rally past 2000 posts a
+     * copy-paste campaign could read as 0% or 100% duplicates depending only on where its hash fell.
+     */
     public static final int MAX_HASHES = 2000;
     public static final Agg EMPTY =
-            new Agg(0, Set.of(), 0, List.of(), 0, 0, 0, Map.of(), Long.MIN_VALUE, List.of(), 0, 0, 0, Map.of(), 0, null, null);
+            new Agg(0, Set.of(), 0, List.of(), 0, 0, 0, Map.of(), Long.MIN_VALUE, List.of(), 0, 0, 0, Map.of(), 0, null, null,
+                    List.of());
 
     // A legacy pane with activity but no timestamp makes the first time unknowable.
     static Observation earliest(long count, Observation a, long otherCount, Observation b) {
@@ -58,10 +68,35 @@ public record Agg(long mentions, Set<String> authors, long newAccounts, List<Lon
         secs = secs == null ? Map.of() : secs;
         cats = cats == null ? List.of() : cats;
         prints = prints == null ? Map.of() : prints;
+        prios = prios == null ? List.of() : prios;
+    }
+
+    /** 64-bit FNV-1a of source and post id, then a SplitMix64 finish: stable across runs and JVMs, so replays match. */
+    public static long postPriority(String source, String postId) {
+        long h = 0xcbf29ce484222325L;
+        String key = (source == null ? "" : source) + '\u0000' + (postId == null ? "" : postId);
+        for (int i = 0; i < key.length(); i++) {
+            h ^= key.charAt(i);
+            h *= 0x100000001b3L;
+        }
+        h ^= h >>> 30;
+        h *= 0xbf58476d1ce4e5b9L;
+        h ^= h >>> 27;
+        h *= 0x94d049bb133111ebL;
+        return h ^ (h >>> 31);
     }
 
     public static Agg mention(long ms, String author, boolean newAccount, long hash) {
         return mention(ms, author, newAccount, hash, null, 0);
+    }
+
+    /** As the shorter forms, with the post's sampling priority (see {@link #postPriority}). */
+    static Agg mention(long ms, String author, boolean newAccount, long hash, long prio, Boolean promotional,
+                       int otherTickers, Instant receivedAt) {
+        return new Agg(1, Set.of(author), newAccount ? 1 : 0, List.of(hash), 0, 0, 0, Map.of(), ms, List.of(),
+                promotional == null ? 0 : 1, Boolean.TRUE.equals(promotional) ? 1 : 0,
+                otherTickers >= CAMPAIGN_TICKERS ? 1 : 0, Map.of(), 0, new Observation(Instant.ofEpochMilli(ms), receivedAt),
+                null, List.of(prio));
     }
 
     /** @param promotional null when the post had no promo score */
@@ -72,9 +107,7 @@ public record Agg(long mentions, Set<String> authors, long newAccounts, List<Lon
 
     static Agg mention(long ms, String author, boolean newAccount, long hash, Boolean promotional,
                        int otherTickers, Instant receivedAt) {
-        return new Agg(1, Set.of(author), newAccount ? 1 : 0, List.of(hash), 0, 0, 0, Map.of(), ms, List.of(),
-                promotional == null ? 0 : 1, Boolean.TRUE.equals(promotional) ? 1 : 0,
-                otherTickers >= CAMPAIGN_TICKERS ? 1 : 0, Map.of(), 0, new Observation(Instant.ofEpochMilli(ms), receivedAt), null);
+        return mention(ms, author, newAccount, hash, hash, promotional, otherTickers, receivedAt);
     }
 
     public static Agg trade(long ms, double price, long size) {
@@ -83,12 +116,13 @@ public record Agg(long mentions, Set<String> authors, long newAccounts, List<Lon
 
     static Agg trade(long ms, double price, long size, Instant receivedAt) {
         return new Agg(0, Set.of(), 0, List.of(), 1, size, Math.round(price * size * 1e6), Map.of(Math.floorDiv(ms, 1000), new Pt(ms, price)),
-                ms, List.of(), 0, 0, 0, Map.of(ms, 1), 0, null, new Observation(Instant.ofEpochMilli(ms), receivedAt));
+                ms, List.of(), 0, 0, 0, Map.of(ms, 1), 0, null, new Observation(Instant.ofEpochMilli(ms), receivedAt), List.of());
     }
 
     /** A delta with no activity, only a time: it moves stream time so quiet windows close. */
     public static Agg heartbeat(long ms) {
-        return new Agg(0, Set.of(), 0, List.of(), 0, 0, 0, Map.of(), ms, List.of(), 0, 0, 0, Map.of(), 0, null, null);
+        return new Agg(0, Set.of(), 0, List.of(), 0, 0, 0, Map.of(), ms, List.of(), 0, 0, 0, Map.of(), 0, null, null,
+                List.of());
     }
 
     /** True when it holds a mention, a trade or a catalyst; false for a heartbeat or a pane of heartbeats. */
@@ -97,16 +131,42 @@ public record Agg(long mentions, Set<String> authors, long newAccounts, List<Lon
     }
 
     public static Agg catalyst(Cat c) {
-        return new Agg(0, Set.of(), 0, List.of(), 0, 0, 0, Map.of(), c.ms(), List.of(c), 0, 0, 0, Map.of(), 0, null, null);
+        return new Agg(0, Set.of(), 0, List.of(), 0, 0, 0, Map.of(), c.ms(), List.of(c), 0, 0, 0, Map.of(), 0, null, null,
+                List.of());
     }
 
     /** Folds a delta into a window total. Catalysts are ignored here; they live in {@link Ctx}. */
     public Agg merge(Agg o) {
         Set<String> a = new HashSet<>(authors);
         a.addAll(o.authors);
-        List<Long> h = new ArrayList<>(hashes);
-        h.addAll(o.hashes);
-        h = h.stream().sorted().limit(MAX_HASHES).toList();
+        // Bottom-k by (priority, hash): ties (a legacy value, or the same post twice) go by hash, so the kept set does
+        // not depend on merge order. Both sides are kept sorted, so this is a linear merge, not a sort.
+        int keep = Math.min(hashes.size() + o.hashes.size(), MAX_HASHES);
+        List<Long> h = new ArrayList<>(keep), pr = new ArrayList<>(keep);
+        int i = 0, j = 0;
+        boolean sortedIn = isSorted() && o.isSorted();
+        if (sortedIn) {
+            while (h.size() < keep) {
+                boolean left = j >= o.hashes.size() || (i < hashes.size() && before(prio(i), hashes.get(i), o.prio(j),
+                        o.hashes.get(j)));
+                if (left) {
+                    pr.add(prio(i));
+                    h.add(hashes.get(i++));
+                } else {
+                    pr.add(o.prio(j));
+                    h.add(o.hashes.get(j++));
+                }
+            }
+        } else { // a value stored in another order before priorities existed
+            List<long[]> pairs = new ArrayList<>(hashes.size() + o.hashes.size());
+            for (int k = 0; k < hashes.size(); k++) pairs.add(new long[] {prio(k), hashes.get(k)});
+            for (int k = 0; k < o.hashes.size(); k++) pairs.add(new long[] {o.prio(k), o.hashes.get(k)});
+            pairs.sort((x, y) -> before(x[0], x[1], y[0], y[1]) ? -1 : before(y[0], y[1], x[0], x[1]) ? 1 : 0);
+            for (int k = 0; k < keep; k++) {
+                pr.add(pairs.get(k)[0]);
+                h.add(pairs.get(k)[1]);
+            }
+        }
         Map<Long, Pt> s = new TreeMap<>(secs);
         o.secs.forEach((k, p) -> s.merge(k, p, (x, y) -> y.ms() > x.ms() || (y.ms() == x.ms() && y.price() > x.price()) ? y : x));
         Map<Long, Integer> p = prints.isEmpty() && o.prints.isEmpty() ? Map.of() : new TreeMap<>(prints);
@@ -115,7 +175,23 @@ public record Agg(long mentions, Set<String> authors, long newAccounts, List<Lon
                 dollarMicros + o.dollarMicros, s, Math.max(ms, o.ms), List.of(), scoredPosts + o.scoredPosts,
                 promoPosts + o.promoPosts, campaignMentions + o.campaignMentions, p, bursts + o.bursts,
                 earliest(mentions, firstPost, o.mentions, o.firstPost),
-                earliest(trades, firstTrade, o.trades, o.firstTrade));
+                earliest(trades, firstTrade, o.trades, o.firstTrade), pr);
+    }
+
+    private static boolean before(long p1, long h1, long p2, long h2) {
+        return p1 != p2 ? p1 < p2 : h1 < h2;
+    }
+
+    private boolean isSorted() {
+        for (int k = 1; k < hashes.size(); k++) {
+            if (before(prio(k), hashes.get(k), prio(k - 1), hashes.get(k - 1))) return false;
+        }
+        return true;
+    }
+
+    /** Priority of the i-th kept hash; a value stored before priorities existed uses the hash itself. */
+    long prio(int i) {
+        return prios.size() == hashes.size() ? prios.get(i) : hashes.get(i);
     }
 
     /**
@@ -127,7 +203,7 @@ public record Agg(long mentions, Set<String> authors, long newAccounts, List<Lon
         if (prints.isEmpty()) return this;
         long n = prints.values().stream().filter(c -> c >= BURST_PRINTS).count();
         return new Agg(mentions, authors, newAccounts, hashes, trades, volume, dollarMicros, secs, ms, cats, scoredPosts,
-                promoPosts, campaignMentions, Map.of(), bursts + n, firstPost, firstTrade);
+                promoPosts, campaignMentions, Map.of(), bursts + n, firstPost, firstTrade, prios);
     }
 
     private TreeMap<Long, Pt> sorted() {

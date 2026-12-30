@@ -19,7 +19,7 @@ class AggSerdeTest {
         Cat c = new Cat(900, Cat.FILING, "sec", List.of("8.01", "2.02"));
         return new Agg(a.mentions(), a.authors(), a.newAccounts(), a.hashes(), a.trades(), a.volume(), a.dollarMicros(),
                 a.secs(), a.ms(), List.of(c, new Cat(950, Cat.NEWS, null, List.of())), a.scoredPosts(), a.promoPosts(),
-                a.campaignMentions(), a.prints(), a.bursts(), a.firstPost(), a.firstTrade());
+                a.campaignMentions(), a.prints(), a.bursts(), a.firstPost(), a.firstTrade(), a.prios());
     }
 
     @Test

@@ -27,15 +27,18 @@ import org.apache.kafka.common.serialization.Serializer;
  *
  * <p>A value starts with {@link #VERSION}. Values written as JSON by earlier versions (they start with '{') still
  * read, so state stores and changelogs from before the switch carry on. Fields are written in record order; a new
- * {@link Agg} field needs a new version here, and {@code AggSerdeTest} fails until it is added.
+ * {@link Agg} field needs a new version here, and {@code AggSerdeTest} fails until it is added. The duplicate
+ * sample's priorities ride in an optional tail after the timing tail, so values without it still read.
  */
 public final class AggSerde implements Serde<Agg> {
     /** Format marker; JSON values start with '{' (0x7B) instead. */
     static final byte VERSION = 1;
     /** Record components this version writes; {@code AggSerdeTest} compares it with {@link Agg}. */
-    static final int FIELDS = 17;
+    static final int FIELDS = 18;
     // V1 readers finish after bursts, so they can still read the prefix during a rolling upgrade.
     static final byte TIMING_VERSION = 2;
+    /** Marks the optional tail with {@link Agg#prios()}; values without it read with none (the old sample). */
+    static final byte PRIO_VERSION = 3;
 
     @Override
     public Serializer<Agg> serializer() {
@@ -89,6 +92,11 @@ public final class AggSerde implements Serde<Agg> {
             writeObservation(out, a.firstPost());
             writeObservation(out, a.firstTrade());
             for (Cat c : a.cats()) writeArrival(out, c.receivedAt());
+            if (!a.prios().isEmpty()) {
+                out.writeByte(PRIO_VERSION);
+                out.writeInt(a.prios().size());
+                for (long p : a.prios()) out.writeLong(p);
+            }
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -129,6 +137,7 @@ public final class AggSerde implements Serde<Agg> {
             for (int i = 0; i < n; i++) prints.put(in.readLong(), in.readInt());
             long bursts = in.readLong();
             Observation post = null, trade = null;
+            List<Long> prios = List.of();
             if (in.available() > 0) {
                 if (in.readByte() != TIMING_VERSION) throw new IllegalArgumentException("unknown Agg timing format");
                 post = readObservation(in);
@@ -137,9 +146,15 @@ public final class AggSerde implements Serde<Agg> {
                     Cat c = cats.get(i);
                     cats.set(i, new Cat(c.ms(), c.kind(), c.source(), c.items(), readArrival(in)));
                 }
+                if (in.available() > 0) {
+                    if (in.readByte() != PRIO_VERSION) throw new IllegalArgumentException("unknown Agg sample format");
+                    n = in.readInt();
+                    prios = new ArrayList<>(n);
+                    for (int i = 0; i < n; i++) prios.add(in.readLong());
+                }
             }
             return new Agg(mentions, authors, newAccounts, hashes, trades, volume, dollarMicros, secs, ms, cats, scored,
-                    promo, campaign, prints, bursts, post, trade);
+                    promo, campaign, prints, bursts, post, trade, prios);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
