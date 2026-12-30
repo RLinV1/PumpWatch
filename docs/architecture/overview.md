@@ -145,7 +145,11 @@ four-thread pool.
 Daily retention jobs delete live `api_scores` older than 7 days, `seen_items` older than 7 days (31
 for Bluesky, so a delete still reaches a recorded post) and `recorded_events` older than
 `replay.retention-days` (default 30; 0 keeps all
-recordings, but a Bluesky delete only reaches posts recorded in the last 31 days). Replay-run scores are kept. The browser also
+recordings, but a Bluesky delete only reaches posts recorded in the last 31 days). A nightly API job (`RetentionJob`)
+deletes replay-run scores, flags, signals and outcomes stored more than `RETENTION_REPLAY_DAYS` ago (default 30), live
+signals older than `RETENTION_LIVE_SIGNAL_DAYS` (default 90), and sent or failed alert messages and alert decisions
+older than `RETENTION_ALERT_HISTORY_DAYS` (default 30, never inside the alert cooldown window). 0 keeps that kind.
+Live flags and flag outcomes are never deleted, because the track record is built from them. The browser also
 refreshes REST history on stream connection/reconnection to recover gaps and retries
 failed reads.
 
