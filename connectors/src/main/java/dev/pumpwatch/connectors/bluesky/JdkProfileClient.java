@@ -30,10 +30,20 @@ public class JdkProfileClient implements ProfileClient {
                 .timeout(Duration.ofSeconds(3)).GET().build();
         var response = http.send(request, HttpResponse.BodyHandlers.ofString());
         if (response.statusCode() != 200) throw new java.io.IOException("getProfiles HTTP " + response.statusCode());
+        return parse(response.body());
+    }
+
+    static Map<String, Instant> parse(String body) throws java.io.IOException {
         Map<String, Instant> out = new HashMap<>();
-        for (var p : MAPPER.readTree(response.body()).path("profiles")) {
+        for (var p : MAPPER.readTree(body).path("profiles")) {
             var created = p.path("createdAt").asText(null);
-            if (created != null) out.put(p.path("did").asText(), OffsetDateTime.parse(created).toInstant());
+            if (created == null) continue;
+            try {
+                out.put(p.path("did").asText(), OffsetDateTime.parse(created).toInstant());
+            } catch (java.time.format.DateTimeParseException e) {
+                // the user writes their own profile record: a bad date means "unknown" for that account only, and
+                // the connector caches it as such instead of pausing every lookup
+            }
         }
         return out;
     }

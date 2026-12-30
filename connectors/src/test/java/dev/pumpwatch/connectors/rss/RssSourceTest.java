@@ -196,6 +196,16 @@ class RssSourceTest {
     }
 
     @Test
+    void aFutureDatedItemIsKeptAtTheFetchTime() throws Exception {
+        script.put(FEED, List.of(ok(rss(item("g-9", "Embargoed (NASDAQ: ABCD)", "d", "Fri, 01 Jan 2027 15:00:00 EST")),
+                null, null)));
+        source(FEED).run(sink);
+        var a = articles().get(0);
+        assertThat(a.eventTime()).isEqualTo(CLOCK.instant());
+        assertThat(Validator.validate(a)).isEmpty();
+    }
+
+    @Test
     void itemWithoutUsableDateOrIdIsSkipped() throws Exception {
         script.put(FEED, List.of(ok(rss(item("g-1", "No date", "d", "yesterday-ish"),
                 "<item><title>No id</title><pubDate>Fri, 02 Jan 2026 15:00:00 GMT</pubDate></item>"), null, null)));

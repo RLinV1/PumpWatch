@@ -104,19 +104,39 @@ public final class RssSource implements NewsSource {
         String id = i.guid() != null ? i.guid() : i.link();
         Instant time = parseDate(i.pubDate());
         if (id == null || time == null) return null;
+        Instant now = clock.instant();
+        if (time.isAfter(now)) time = now; // an embargoed item or a wrong zone would fail the ingest skew check
         String headline = i.title() == null ? "" : i.title();
         var tickers = tickers(headline + " " + (i.description() == null ? "" : i.description()));
         return new ArticleRecord(SchemaVersions.ARTICLE, time, clock.instant(), source, id, headline, i.link(), tickers,
                 Fingerprints.fingerprint(headline));
     }
 
-    private static Instant parseDate(String s) {
-        if (s == null) return null;
+    /** RFC 822 dates as feeds really write them: zone names (UTC, EST), "Z", a wrong weekday, or ISO 8601. */
+    private static final List<DateTimeFormatter> DATES = java.util.stream.Stream.of(
+                    "d MMM uuuu H:mm[:ss] Z", "d MMM uuuu H:mm[:ss] X", "d MMM uuuu H:mm[:ss] z",
+                    "d MMMM uuuu H:mm[:ss] z")
+            .map(p -> new java.time.format.DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern(p)
+                    .toFormatter(Locale.ENGLISH).withResolverStyle(java.time.format.ResolverStyle.STRICT))
+            .toList();
+
+    static Instant parseDate(String s) {
+        if (s == null || s.isBlank()) return null;
+        String t = s.strip();
         try {
-            return ZonedDateTime.parse(s, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
-        } catch (DateTimeParseException e) {
-            return null;
+            return java.time.OffsetDateTime.parse(t).toInstant();
+        } catch (DateTimeParseException ignored) {
+            // not ISO 8601
         }
+        t = t.replaceFirst("^[A-Za-z]+,\\s*", "").replaceAll("\\s+", " "); // the weekday is often wrong; the date decides
+        for (var f : DATES) {
+            try {
+                return ZonedDateTime.parse(t, f).toInstant();
+            } catch (DateTimeParseException ignored) {
+                // try the next form
+            }
+        }
+        return null;
     }
 
     /** Tickers named next to an exchange in the item text; nothing is guessed from other words. */

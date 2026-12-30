@@ -105,6 +105,32 @@ class AlpacaSignalsConnectorTest {
     }
 
     @Test
+    void oneSymbolFailingDoesNotStopOptionsForTheOthers() throws Exception {
+        var calls = new ArrayList<String>();
+        HttpTradeHistory.Http http = (uri, key, secret) -> {
+            calls.add(uri.getPath());
+            String q = uri.getQuery() == null ? "" : uri.getQuery();
+            boolean bad = q.contains("underlying_symbols=BAD") || uri.getPath().endsWith("/snapshots/BAD");
+            if (bad) return new HttpTradeHistory.Response(422, "{}", null);
+            String p = uri.getPath();
+            String body = p.equals("/v2/stocks/bars") ? BARS : p.equals("/v2/options/contracts") ? CONTRACTS
+                    : q.contains("page_token=p2") ? SNAPS_2 : SNAPS_1;
+            return new HttpTradeHistory.Response(200, body, null);
+        };
+        var data = new HttpMarketData(http, props(true), new RateLimiter(6000, Clock.systemUTC()), Clock.systemUTC());
+        var c = new AlpacaSignalsConnector(props(true), List.of("BAD", "ABC"), data, null, Clock.systemUTC());
+        var sent = new ArrayList<Sent>();
+        c.poll(NOW, (t, k, r) -> sent.add(new Sent(t, k, r)));
+        assertThat(sent).filteredOn(s -> s.topic().equals(Topics.OPTIONS_ACTIVITY)).extracting(Sent::key)
+                .containsExactly("ABC");
+
+        calls.clear();
+        c.poll(NOW.plus(Duration.ofMinutes(15)), (t, k, r) -> true);
+        assertThat(calls).as("open interest is not reloaded for every symbol each cycle because one failed")
+                .doesNotContain("/v2/options/contracts");
+    }
+
+    @Test
     void outsideMarketHoursOnlyBarsAreRead() throws Exception {
         var paths = new ArrayList<String>();
         HttpTradeHistory.Http http = (uri, key, secret) -> {
