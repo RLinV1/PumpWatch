@@ -68,9 +68,11 @@ class AlertServiceTest {
             if (any) out(ch, payload, now);
         }
         public void suppress(String ch, List<FlagView> fs) { fs.forEach(f -> decide(ch, f, false)); }
-        public List<Due> due(Instant now, int limit) {
+        public List<Due> due(Instant now, int perChannel) {
+            var taken = new java.util.HashMap<String, Integer>();
             return outbox.stream().filter(d -> !sent.contains(d.id()) && !failed.contains(d.id())
                     && !nextAt.get(d.id()).isAfter(now))
+                    .filter(d -> taken.merge(d.channel(), 1, Integer::sum) <= perChannel)
                     .map(d -> new Due(d.id(), d.channel(), d.payload(), attempts.get(d.id()))).toList();
         }
         public void markSent(long id, Instant now) { sent.add(id); }
@@ -300,5 +302,22 @@ class AlertServiceTest {
         assertThat(posts.stream().filter(SECRET2::equals).count()).isEqualTo(2);
         assertThat(store.attempts.values()).containsOnly(0, 1);
         assertThat(store.attempts.values().stream().filter(a -> a == 1).count()).isEqualTo(1);
+    }
+
+    @Test
+    void aLongQueueOnADeadWebhookDoesNotStarveTheOtherChannel() {
+        var store = new FakeStore();
+        for (int i = 0; i < 120; i++) store.out(AlertProperties.channel(0), "{}", T); // older, all due
+        store.out(AlertProperties.channel(1), "{}", T);
+        var posts = new ArrayList<String>();
+        WebhookSender sender = (url, msg) -> {
+            posts.add(url);
+            if (url.equals(SECRET)) throw new java.net.ConnectException("refused");
+            return 200;
+        };
+        var svc = new AlertService(store, sender, props(5, List.of(SECRET, SECRET2), List.of()), new MutableClock());
+        svc.deliver();
+        assertThat(posts).containsExactly(SECRET, SECRET2);
+        assertThat(store.sent).containsExactly(121L);
     }
 }

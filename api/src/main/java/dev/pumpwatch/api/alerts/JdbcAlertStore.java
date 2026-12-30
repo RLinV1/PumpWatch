@@ -95,13 +95,15 @@ class JdbcAlertStore implements AlertStore {
     }
 
     @Override
-    public List<Due> due(Instant now, int limit) {
+    public List<Due> due(Instant now, int perChannel) {
         return jdbc.query("""
-                SELECT id, channel, payload, attempts FROM alert_outbox
-                WHERE status = 'pending' AND next_attempt_at <= ? ORDER BY id LIMIT ?""",
+                SELECT id, channel, payload, attempts FROM (
+                  SELECT id, channel, payload, attempts, row_number() OVER (PARTITION BY channel ORDER BY id) AS n
+                  FROM alert_outbox WHERE status = 'pending' AND next_attempt_at <= ?) d
+                WHERE n <= ? ORDER BY id""",
                 (rs, i) -> new Due(rs.getLong("id"), rs.getString("channel"), rs.getString("payload"),
                         rs.getInt("attempts")),
-                Timestamp.from(now), limit);
+                Timestamp.from(now), perChannel);
     }
 
     @Override

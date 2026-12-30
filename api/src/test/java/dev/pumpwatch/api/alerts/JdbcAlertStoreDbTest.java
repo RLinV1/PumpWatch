@@ -63,6 +63,20 @@ class JdbcAlertStoreDbTest {
     }
 
     @Test
+    void dueTakesAtMostTheLimitFromEachChannel() {
+        for (int i = 0; i < 5; i++)
+            jdbc.update("INSERT INTO alert_outbox (channel, kind, payload, next_attempt_at, created_at) VALUES (?,?,?,?,?)",
+                    "webhook-dead", "flag", "m", java.sql.Timestamp.from(T), java.sql.Timestamp.from(T));
+        jdbc.update("INSERT INTO alert_outbox (channel, kind, payload, next_attempt_at, created_at) VALUES (?,?,?,?,?)",
+                "webhook-ok", "flag", "m", java.sql.Timestamp.from(T), java.sql.Timestamp.from(T));
+        var due = store.due(T, 2).stream().filter(d -> d.channel().startsWith("webhook-dead")
+                || d.channel().equals("webhook-ok")).toList();
+        assertThat(due).extracting(AlertStore.Due::channel)
+                .containsExactly("webhook-dead", "webhook-dead", "webhook-ok");
+        assertThat(due.get(0).id()).isLessThan(due.get(1).id());
+    }
+
+    @Test
     void failureSchedulesRetryThenGivesUp() {
         save(repo, "live", "flags", 2, "TSLA");
         var f = store.pendingFlags("webhook-9", T.minusSeconds(60), 10).get(0);
