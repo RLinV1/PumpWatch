@@ -42,6 +42,7 @@ GEMINI_MODELS_DEFAULT = ("gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3.
 MAX_TOOL_STEPS = 6           # model turns that may call tools before the loop is cut off
 ASSISTANT_TIMEOUT_SEC = 40   # whole run; the web route allows 45
 GEMINI_CALL_TIMEOUT_SEC = 12  # one generate_content call; a hung model counts as failed and the next is tried
+TOOL_CALL_TIMEOUT_SEC = 12   # one MCP tool call on the Gemini path
 MOCK_RESERVE_SEC = 5         # kept back from the run deadline so the mock fallback can still answer
 
 

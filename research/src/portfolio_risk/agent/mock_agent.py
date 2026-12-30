@@ -150,6 +150,15 @@ def _sentiment(o: dict) -> str:
             f"{o['neutral']} neutral, {o['negative']} negative. {o['note']}")
 
 
+def _whole(v) -> str:
+    """A score as a whole number, or "unknown" for a stored flag missing one, so one bad row cannot fail the run."""
+    return f"{v:.0f}" if isinstance(v, (int, float)) and not isinstance(v, bool) else "unknown"
+
+
+def _signed(v) -> str:
+    return f"{v:+.0f}" if isinstance(v, (int, float)) and not isinstance(v, bool) else "?"
+
+
 def _pump(o: dict) -> str:
     if (e := _err(o)):
         return e
@@ -160,11 +169,12 @@ def _pump(o: dict) -> str:
         answer = (f"Pumpwatch rules-v1 scores {o['ticker']} {o['score']:.0f} of 100: {o['verdict']}{window}. "
                   "Current signal breakdown unavailable; current catalyst evidence unavailable.")
     for flag in o.get("recent_flags", [])[:1]:
-        why = ", ".join(f"{c['featureGroup']} ({c['delta']:+.0f})" for c in flag["top_contributors"]) or "no breakdown available"
+        why = ", ".join(f"{c.get('featureGroup', 'unknown')} ({_signed(c.get('delta'))})"
+                        for c in flag.get("top_contributors") or []) or "no breakdown available"
         cat = flag.get("catalyst")
-        catalyst = (f"possible catalyst: {', '.join(cat.get('items', [])) or 'details unavailable'}"
+        catalyst = (f"possible catalyst: {', '.join(map(str, cat.get('items') or [])) or 'details unavailable'}"
                     if cat and cat.get("found") else "no catalyst recorded")
-        answer += f" Historical flag at {flag['raised_at']}, score {flag['score']:.0f} of 100: {why}; {catalyst}."
+        answer += f" Historical flag at {flag.get('raised_at', 'an unknown time')}, score {_whole(flag.get('score'))} of 100: {why}; {catalyst}."
     return (f"{answer} This is a risk signal about possible coordinated hype, not a price prediction. [{o['data_mode']} data]\n"
             f"Sentiment context: {_sentiment(o['sentiment'])}")
 

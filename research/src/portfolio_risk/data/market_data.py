@@ -43,13 +43,29 @@ class DataUnavailableError(RuntimeError):
 _MAX_INFO_AGE_DAYS = 2
 
 
-def _price_is_fresh(last_bar, now=None) -> bool:
-    """Fresh when the last bar is on or after the previous weekday (US/Eastern market dates; weekends roll back to Friday)."""
+_CLOSE_SETTLED = pd.Timedelta(hours=16, minutes=15)  # after 16:00 New York, plus time for the closing print
+
+
+def _price_is_fresh(last_bar, now=None, fetched_at=None) -> bool:
+    """Fresh when the last bar is on or after the previous weekday (US/Eastern market dates; weekends roll back to Friday).
+
+    A cache fetched during a session holds that day's bar as it stood then, not its close. It stops being fresh once
+    that session has closed, so Tuesday never reads Monday 10:00 as Monday's close.
+    """
     # shortcut: market holidays are ignored (a cache across one just refetches), add a trading calendar if that matters.
     try:
         clock = pd.Timestamp.now(tz="America/New_York") if now is None else pd.Timestamp(now).tz_convert("America/New_York")
         previous = clock.tz_localize(None).normalize() - pd.offsets.BDay(1)  # Mon, Sat, Sun -> Fri; Tue -> Mon
-        return pd.Timestamp(last_bar).normalize() >= previous
+        bar_day = pd.Timestamp(last_bar).normalize()
+        if bar_day < previous:
+            return False
+        if fetched_at is not None:
+            got = pd.Timestamp(fetched_at)
+            got = (got.tz_localize("UTC") if got.tzinfo is None else got).tz_convert("America/New_York").tz_localize(None)
+            settled = bar_day + _CLOSE_SETTLED
+            if got < settled <= clock.tz_localize(None):
+                return False
+        return True
     except SOFT_ERRORS:
         return False
 
@@ -101,6 +117,7 @@ def _write_cache(ticker: str, series: pd.Series, lookback_days: int) -> None:
     config.ensure_dirs()
     df = pd.DataFrame({"adj_close": series})
     df.attrs["lookback_days"] = lookback_days
+    df.attrs["fetched_at"] = pd.Timestamp.now(tz="UTC").isoformat()  # tells a partial session bar from a close
     _replace(_cache_path(ticker), df.to_parquet)
 
 
@@ -167,7 +184,7 @@ def get_prices(
         fresh = (
             series is not None
             and (len(series) >= lookback_days or series.attrs.get("lookback_days", 0) >= lookback_days)
-            and _price_is_fresh(series.index.max())
+            and _price_is_fresh(series.index.max(), fetched_at=series.attrs.get("fetched_at"))
         )
         if fresh:
             cached[t] = series

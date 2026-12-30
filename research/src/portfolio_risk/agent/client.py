@@ -19,6 +19,7 @@ import time
 from collections.abc import Awaitable, Callable
 
 from .. import config, tools
+from . import guard
 from .base import AgentResult
 from .prompts import SYSTEM_PROMPT
 
@@ -80,12 +81,23 @@ def run_agent(question: str, context: str = "") -> AgentResult:
     if config.use_mock_llm():
         return _run_mock(question, context, deadline)
     try:
-        return asyncio.run(asyncio.wait_for(_run_gemini(question, context), max(_remaining(deadline) - config.MOCK_RESERVE_SEC, 1)))
+        result = asyncio.run(asyncio.wait_for(_run_gemini(question, context), max(_remaining(deadline) - config.MOCK_RESERVE_SEC, 1)))
     except Exception as exc:  # noqa: BLE001 (only the failure type is logged)
         print(f"gemini agent failed: {type(exc).__name__}", file=sys.stderr)
         result = _run_mock(question, context, deadline)
         result.note = "Gemini was unavailable, so the rule-based mock agent answered."
         return result
+    if not guard.looks_like_advice(result.answer):
+        return result
+    print("gemini answer read as trade advice; replaced", file=sys.stderr)
+    try:
+        replaced = _run_mock(question, context, deadline)
+    except Exception:  # noqa: BLE001 (out of time: the fixed refusal still answers)
+        replaced = AgentResult(answer=guard.REFUSAL, tool_calls=result.tool_calls, llm="mock")
+    if guard.looks_like_advice(replaced.answer):
+        replaced.answer = guard.REFUSAL
+    replaced.note = "Gemini's answer read as buy or sell advice, so the rule-based mock agent answered instead."
+    return replaced
 
 
 MAX_CALLS_PER_TURN = 4
@@ -169,7 +181,10 @@ async def _run_gemini(question: str, context: str) -> AgentResult:
         async def call_tool(name: str, args: dict) -> dict:
             if name not in allowed:
                 return {"error": "unknown tool"}
-            res = await session.call_tool(name, args)
+            try:  # one slow tool must not use up the whole run, which would leave the fallback no time
+                res = await asyncio.wait_for(session.call_tool(name, args), config.TOOL_CALL_TIMEOUT_SEC)
+            except TimeoutError:
+                return {"error": "tool timed out"}
             if res.structuredContent is not None:
                 return res.structuredContent
             text = "".join(getattr(c, "text", "") for c in res.content)
