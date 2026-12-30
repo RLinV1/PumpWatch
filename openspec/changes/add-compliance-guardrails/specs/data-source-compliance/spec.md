@@ -7,11 +7,15 @@ Keeps the system free to run and inside each source's terms, by recording the te
 ## ADDED Requirements
 
 ### Requirement: Source register
-The system SHALL keep a register listing every external data source with its plan, rate limit, terms link and the date the terms were last verified, and SHALL fail the build when a configured source has no register entry.
+The system SHALL keep a register listing every external data source with its plan, rate limit, terms link and the date the terms were last verified, SHALL fail the build when a configured source has no register entry, and SHALL fail it when a source that is enabled by default is not marked verified. A source whose terms are unverified stays disabled until an operator enables it knowingly.
 
 #### Scenario: New connector without an entry
 - **WHEN** a connector for a new source is added without a register entry
 - **THEN** the build fails and names the missing source
+
+#### Scenario: Unverified source on by default
+- **WHEN** a register row says a source is enabled by default and its status is unverified
+- **THEN** the build fails and names the source
 
 ### Requirement: Free tier by default
 The system SHALL run every source on its free plan by default, SHALL keep paid feeds disabled unless explicitly enabled in configuration, and SHALL log the active plan of each source at startup.
@@ -47,6 +51,16 @@ The system SHALL store, for social content, only the post identifier, the author
 #### Scenario: Source deletes a post
 - **WHEN** a source reports that a post was deleted
 - **THEN** the stored record and any raw text for it are removed
+
+### Requirement: Cleanup when access to a source ends
+The system SHALL keep the source of every stored social record and derived dataset (the `source` field on posts and
+mentions, and the source list in each dataset's or model's card), so that when access to a source ends, or its terms
+require it, an operator can find and delete that source's stored records, the feature datasets built from them and any
+model trained on them. The runbook in `docs/data/terms.md` SHALL list the steps.
+
+#### Scenario: Access to a source ends
+- **WHEN** access to a social source is revoked
+- **THEN** the operator disables the connector and deletes its records, datasets and models, identified by their recorded source
 
 ### Requirement: No raw content in public output
 The system SHALL NOT show raw post text, author names or full third-party articles in the public web page, the API or alerts, and SHALL show only counts, scores and short evidence summaries.

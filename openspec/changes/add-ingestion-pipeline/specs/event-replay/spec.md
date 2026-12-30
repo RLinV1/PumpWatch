@@ -14,7 +14,7 @@ The system SHALL persist every record published to the raw-posts and ticks topic
 - **THEN** the record is still available for replay
 
 ### Requirement: Replay into live topics
-The system SHALL re-publish recorded records for a requested time range to the same topics and record format as live ingestion.
+The system SHALL re-publish recorded records for a requested time range in the same record format as live ingestion, to the live topic names under the run's prefix by default (see define-system-architecture, replay isolation), so a replay never mixes with live flags.
 
 #### Scenario: Replay a past hour
 - **WHEN** an operator requests replay of a recorded one-hour range

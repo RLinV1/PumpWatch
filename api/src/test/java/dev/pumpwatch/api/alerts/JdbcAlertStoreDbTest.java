@@ -60,6 +60,8 @@ class JdbcAlertStoreDbTest {
         assertThat(store.lastAlerted("webhook-1")).containsKey("GME");
         assertThat(store.lastAlerted("webhook-1", T.minusSeconds(60))).containsKey("GME");
         assertThat(store.lastAlerted("webhook-1", T.plusSeconds(60))).doesNotContainKey("GME"); // too old to matter
+        assertThat(store.lastAlertedScores("webhook-1", T.minusSeconds(60))).containsEntry("GME", 70.0);
+        assertThat(store.lastAlertedScores("webhook-2", T.minusSeconds(60))).isEmpty();
     }
 
     @Test

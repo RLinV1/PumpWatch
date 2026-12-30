@@ -15,6 +15,8 @@ The system SHALL return, for every watchlist ticker, its latest score, scorer ty
 
 ### Requirement: Ticker timeline
 The system SHALL return, for a ticker and a time range, aligned series of chatter, price, news and filing markers and score, using event time.
+The range SHALL be at most 48 hours, between 1970 and tomorrow; a longer or reversed range is rejected with 400, so one
+request cannot ask for an unbounded history read.
 
 #### Scenario: Chart a flagged ticker
 - **WHEN** a client requests the timeline of a flagged ticker for the last six hours

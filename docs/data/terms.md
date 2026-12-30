@@ -23,6 +23,19 @@ Conflicts with current code (no code changed here):
 
 Until the owner confirms these, keep recorded news local and do not replay it publicly.
 
+## When access to a source ends
+
+Some terms (Reddit's Data API terms, for example) require deleting stored content, and data and models derived from it,
+once access ends. Every stored social record keeps its source, so the steps are:
+
+1. Turn the connector off (its env flag, for example `BLUESKY_ENABLED=false`) and restart the connectors.
+2. Delete its recorded inputs: `DELETE FROM recorded_events WHERE topic = 'raw-posts' AND payload::jsonb->>'source' = '<source>'`,
+   and its seen-item keys: `DELETE FROM seen_items WHERE source = '<source>'`.
+3. Let the Kafka topics age out (default retention), or delete and recreate `raw-posts` and `mentions` if the terms ask
+   for it sooner.
+4. Delete feature datasets and models whose card lists the source, and retrain without it.
+5. Record the date and the source in the register row in [sources.md](sources.md).
+
 ## Alpaca market data and Reddit: terms findings
 
 Drafted 2026-11-11 from official pages; owner to confirm. Covers tasks 7.1 and 7.2 of `add-ingestion-pipeline`.

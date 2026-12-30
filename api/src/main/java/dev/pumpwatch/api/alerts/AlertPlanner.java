@@ -21,7 +21,19 @@ final class AlertPlanner {
      */
     static Plan plan(List<FlagView> pending, AlertProperties.ChannelFilter filter, Map<String, Instant> lastAlerted,
                      int sentLastMinute, Duration cooldown, int maxPerMinute) {
+        return plan(pending, filter, lastAlerted, Map.of(), Double.NaN, sentLastMinute, cooldown, maxPerMinute);
+    }
+
+    /**
+     * @param lastScores highest score already alerted per ticker on this channel inside the cooldown
+     * @param margin a flag at least this far above that score is an escalation and goes out inside the cooldown, the
+     *               same exception the pipeline makes when it re-flags a ticker; NaN or negative means none
+     */
+    static Plan plan(List<FlagView> pending, AlertProperties.ChannelFilter filter, Map<String, Instant> lastAlerted,
+                     Map<String, Double> lastScores, double margin, int sentLastMinute, Duration cooldown,
+                     int maxPerMinute) {
         var last = new HashMap<>(lastAlerted);
+        var best = new HashMap<>(lastScores);
         var singles = new ArrayList<FlagView>();
         var digest = new ArrayList<FlagView>();
         var suppressed = new ArrayList<FlagView>();
@@ -32,11 +44,15 @@ final class AlertPlanner {
                 continue;
             }
             Instant prev = last.get(f.ticker());
-            if (prev != null && f.raisedAt().isBefore(prev.plus(cooldown))) {
+            double score = f.evidence() == null ? Double.NaN : f.evidence().score();
+            Double before = best.get(f.ticker());
+            boolean escalation = margin >= 0 && before != null && score >= before + margin;
+            if (prev != null && f.raisedAt().isBefore(prev.plus(cooldown)) && !escalation) {
                 suppressed.add(f);
                 continue;
             }
             last.put(f.ticker(), f.raisedAt());
+            if (!Double.isNaN(score)) best.merge(f.ticker(), score, Math::max);
             if (singles.size() < room) singles.add(f);
             else digest.add(f);
         }

@@ -18,11 +18,15 @@ The system SHALL order, window and join all records by their event time, not by 
 - **THEN** it is counted in a late-data metric and does not change already-emitted scores
 
 ### Requirement: Replay parity
-The system SHALL produce the same scores and flags when a recorded day is replayed as it produced live, given the same model version and configuration.
+The system SHALL produce the same scores and flags when a recorded day is replayed as it produced live, given the same model version and configuration. Parity compares finalized windows: windows are emitted once, after stream time passes their end plus the grace, so a live input that arrived out of order but inside the grace gives the same result as replay's event-time order. Inputs later than the grace are dropped in both and counted.
 
 #### Scenario: Replay of a recorded day
 - **WHEN** a recorded day is replayed at any speed with the model version used that day
 - **THEN** the emitted flags match the live flags for the same tickers and event times
+
+#### Scenario: Out-of-order live arrival
+- **WHEN** live inputs arrive up to a minute out of order and replay delivers them in event-time order
+- **THEN** every finalized window's features, and so its score and flag, are the same
 
 ### Requirement: Flag latency
 The system SHALL emit a flag within 60 seconds, at the 95th percentile, of the record that first pushes a ticker's score over the flag level.

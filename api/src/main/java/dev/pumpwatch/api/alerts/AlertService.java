@@ -63,8 +63,10 @@ public class AlertService {
             String ch = AlertProperties.channel(i);
             List<FlagView> pending = store.pendingFlags(ch, now.minus(props.maxFlagAge()), BATCH);
             if (pending.isEmpty()) continue;
-            var plan = AlertPlanner.plan(pending, props.filter(i), store.lastAlerted(ch, now.minus(props.maxFlagAge()).minus(props.cooldown())),
-                    store.singlesSince(ch, now.minusSeconds(60)), props.cooldown(), props.maxPerMinute());
+            Instant since = now.minus(props.maxFlagAge()).minus(props.cooldown());
+            var plan = AlertPlanner.plan(pending, props.filter(i), store.lastAlerted(ch, since),
+                    store.lastAlertedScores(ch, since), props.escalationMargin(), store.singlesSince(ch, now.minusSeconds(60)),
+                    props.cooldown(), props.maxPerMinute());
             plan.singles().forEach(f -> store.enqueueSingle(ch, f, AlertMessages.single(f, props.linkBase()), now));
             if (!plan.digest().isEmpty())
                 store.enqueueDigest(ch, plan.digest(), AlertMessages.digest(plan.digest(), props.linkBase()), now);

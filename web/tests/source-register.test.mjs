@@ -31,3 +31,17 @@ test("a source verification date older than 90 days fails the register check", (
 
   assert.match(validateSourceRegister(["demo"], markdown, "2026-10-30").join("\n"), /demo.*stale/);
 });
+
+test("a source that is on by default needs verified terms", () => {
+  const head = [
+    "| Config key | Source | Plan | Limit | Terms link | Last verified | Status | Allows storage | Allows training | Enabled by default |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+  ];
+  const row = (status, enabled) => `| demo | Demo | free | 1 | https://example.com/terms | 2026-10-01 | ${status} | yes | no | ${enabled} |`;
+  const check = (status, enabled) => validateSourceRegister(["demo"], [...head, row(status, enabled)].join("\n"), "2026-10-30");
+
+  assert.match(check("unverified", "yes").join("\n"), /demo.*enabled by default.*unverified/);
+  assert.match(check("", "yes, once a key is set").join("\n"), /demo.*not recorded/);
+  assert.deepEqual(check("verified", "yes"), []);
+  assert.deepEqual(check("unverified", "no"), []);
+});

@@ -28,10 +28,10 @@ The system SHALL compare every model with the rule-based score and with a chatte
 - **THEN** the report says so and the model is not promoted
 
 ### Requirement: Promotion gate
-The system SHALL replace the live model only when the candidate beats the current one on a held-out period and passes the catalyst monotonicity test.
+The system SHALL replace the live model only when the candidate beats the current model, the rule-based score and the chatter-volume-only score on the held-out test period, and passes the catalyst monotonicity test. Calibration and the flag level SHALL be chosen on a separate validation period before that test period.
 
 #### Scenario: Candidate passes
-- **WHEN** a candidate beats the current model and passes the catalyst test
+- **WHEN** a candidate beats the current model and both baselines and passes the catalyst test
 - **THEN** it is written as the next model version with its model card
 
 ### Requirement: Model card
