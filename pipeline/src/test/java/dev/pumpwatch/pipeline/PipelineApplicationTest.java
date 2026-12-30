@@ -27,6 +27,8 @@ class PipelineApplicationTest {
                     var config = new StreamsConfig(factory.getStreamsConfiguration());
                     assertThatCode(() -> config.getProducerConfigs("pipeline-startup-test"))
                             .doesNotThrowAnyException();
+                    assertThat(context.getBean(StreamHealth.class).health().getDetails())
+                            .containsEntry("state", "CREATED");
                 });
     }
 }

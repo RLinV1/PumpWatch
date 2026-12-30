@@ -19,6 +19,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.apache.kafka.streams.StreamsBuilder;
 import org.apache.kafka.streams.Topology;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -62,10 +63,21 @@ public class PipelineApplication {
         return builder.build();
     }
 
-    /** Exposes Kafka Streams metrics, including dropped-records (late data beyond grace), to Micrometer. */
     @Bean
-    StreamsBuilderFactoryBeanConfigurer metrics(MeterRegistry registry) {
-        return fb -> fb.addListener(new KafkaStreamsMicrometerListener(registry));
+    StreamHealth streamHealth(@Value("${pipeline.exit-on-stream-error:true}") boolean exitOnError) {
+        return new StreamHealth(exitOnError);
+    }
+
+    /**
+     * Exposes Kafka Streams metrics, including dropped-records (late data beyond grace), to Micrometer, and reports
+     * the client's state to {@link StreamHealth}.
+     */
+    @Bean
+    StreamsBuilderFactoryBeanConfigurer metrics(MeterRegistry registry, StreamHealth streamHealth) {
+        return fb -> {
+            fb.addListener(new KafkaStreamsMicrometerListener(registry));
+            fb.setStateListener(streamHealth);
+        };
     }
 
     public static void build(StreamsBuilder b, PipelineProperties p, Scorer scorer) {

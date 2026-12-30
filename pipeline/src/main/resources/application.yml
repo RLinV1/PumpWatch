@@ -22,6 +22,8 @@ spring:
         state.dir: ${STREAMS_STATE_DIR:/tmp/pumpwatch-streams}
 pipeline:
   watchlist: ${WATCHLIST:GME,AMC,SNDL}
+  # a Kafka Streams client in ERROR never recovers: exit so the container restarts it (false = only report DOWN)
+  exit-on-stream-error: ${PIPELINE_EXIT_ON_STREAM_ERROR:true}
   scoring-window-minutes: 5
   # rules-v1 also scores the 30 minute view of each 5 minute window (catches slow climbs); false = 5 minutes only
   long-view: true
