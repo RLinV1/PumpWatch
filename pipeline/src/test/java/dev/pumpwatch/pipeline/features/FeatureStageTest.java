@@ -249,7 +249,7 @@ class FeatureStageTest {
 
     @Test
     void volumeJumpAgainstTrailingBaselineShowsInVolumeRatio() {
-        tick(at(5, 0), "10.00", 600); // hour 0: 600 shares
+        tick(at(0, 0), "10.00", 600); // hour 0: 600 shares, data from the top of the hour
         tick(at(125, 0), "10.00", 1000); // hour 2
         mentions.pipeInput("GME", mentionJson(at(5, 1), "a", false, "x"), FAR);
         mentions.pipeInput("GME", mentionJson(at(125, 1), "b", false, "y"), FAR);
@@ -259,6 +259,28 @@ class FeatureStageTest {
         assertThat(w.values().get("volumeRatio")).isCloseTo(100.0, within(1e-9));
         // mention baseline = 1 mention / 60 min, so 1 mention in a 1 minute window is 60 times baseline
         assertThat(w.values().get("mentionRatio")).isCloseTo(60.0, within(1e-9));
+    }
+
+    @Test
+    void theHourDataBeganInCountsOnlyForTheMinutesItCovers() {
+        tick(at(55, 0), "10.00", 50); // data starts at 00:55: five minutes, 10 shares a minute
+        tick(at(65, 0), "10.00", 600); // hour 1: a full hour, 10 shares a minute
+        tick(at(125, 0), "10.00", 10); // hour 2
+        close();
+        // baseline = (50 + 600) shares / (5/60 + 1) active hours / 60 = 10 a minute; counting 00:55 as a full hour
+        // gave 650 / 120 = 5.4 a minute and a ratio near 1.8
+        Features w = latest(drain(), 1, at(126, 0));
+        assertThat(w.values().get("volumeRatio")).isCloseTo(1.0, within(1e-9));
+    }
+
+    @Test
+    void aFirstHourWithUnderTenMinutesIsLeftOutOfTheBaseline() {
+        tick(at(58, 0), "10.00", 5000); // two minutes of a busy open
+        tick(at(65, 0), "10.00", 600);
+        tick(at(125, 0), "10.00", 10);
+        close();
+        Features w = latest(drain(), 1, at(126, 0));
+        assertThat(w.values().get("volumeRatio")).isCloseTo(1.0, within(1e-9)); // hour 1 alone: 10 a minute
     }
 
     @Test
@@ -296,7 +318,8 @@ class FeatureStageTest {
         // window [day 2 13:05, 13:06): trading-hour baseline is 10 a minute, so the ratio is 1; a baseline that
         // counts the overnight gap as hours would read about 4
         Features w = latest(drain(), 1, at(day2 + 13 * 60 + 6, 0));
-        assertThat(w.values().get("volumeRatio")).isCloseTo(1.0, within(1e-9));
+        // the first hour's data starts at 10:00:05, so that hour covers 3595 of its 3600 seconds
+        assertThat(w.values().get("volumeRatio")).isCloseTo(1.0, within(1e-3));
     }
 
     @Test
