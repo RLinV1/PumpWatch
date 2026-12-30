@@ -95,7 +95,7 @@ class AlertServiceTest {
 
     static AlertProperties props(int maxPerMinute, List<String> urls, List<AlertProperties.ChannelFilter> filters) {
         return new AlertProperties(true, urls, "http://localhost:3000/", Duration.ofMinutes(30),
-                maxPerMinute, 3, Duration.ofSeconds(5), Duration.ofMinutes(1), Duration.ofHours(1), filters);
+                maxPerMinute, 3, Duration.ofSeconds(5), Duration.ofMinutes(1), Duration.ofHours(1), filters, 10);
     }
 
     @Test
@@ -157,11 +157,11 @@ class AlertServiceTest {
         store.flags.add(flag(2, "BBB", T, 71));
         store.flags.add(flag(3, "CCC", T, 72));
         store.flags.add(flag(4, "DDD", T, 73));
-        store.flags.add(flag(5, "AAA", T.plusSeconds(60), 90)); // inside AAA cooldown
+        store.flags.add(flag(5, "AAA", T.plusSeconds(60), 75)); // inside AAA cooldown, under the escalation margin
         var posts = new ArrayList<String>();
         new AlertService(store, (u, m) -> { posts.add(m); return 204; }, props(2), new MutableClock()).tick();
         assertThat(posts).hasSize(3); // 2 singles + 1 digest
-        assertThat(posts.get(2)).contains("digest").contains("CCC 72").contains("DDD 73").doesNotContain("AAA 90");
+        assertThat(posts.get(2)).contains("digest").contains("CCC 72").contains("DDD 73").doesNotContain("AAA 75");
     }
 
     @Test

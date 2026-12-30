@@ -39,6 +39,8 @@ alerts:
   link-base: ${ALERTS_LINK_BASE:http://localhost:3000}
   cooldown: ${ALERTS_COOLDOWN:PT30M}
   max-per-minute: ${ALERTS_MAX_PER_MINUTE:5}
+  # a flag this many points above the last one alerted for its ticker is sent inside the cooldown (pipeline reflag-margin)
+  escalation-margin: ${ALERTS_ESCALATION_MARGIN:10}
 server:
   port: ${API_PORT:8083}
   forward-headers-strategy: native

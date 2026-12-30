@@ -21,6 +21,21 @@ class AlertPlannerTest {
     }
 
     @Test
+    void anEscalationInsideTheCooldownStillGoesOut() {
+        // the pipeline re-flags GME inside its own cooldown only because the score rose by its margin
+        var pending = List.of(AlertServiceTest.flag(1, "GME", T.plusSeconds(60), 74),
+                AlertServiceTest.flag(2, "GME", T.plusSeconds(120), 82),
+                AlertServiceTest.flag(3, "GME", T.plusSeconds(180), 88));
+        var plan = AlertPlanner.plan(pending, AlertProperties.ChannelFilter.NONE, Map.of("GME", T), Map.of("GME", 70.0),
+                10, 0, Duration.ofMinutes(30), 5);
+        assertThat(plan.suppressed()).extracting(f -> f.id()).containsExactly(1L, 3L); // 74 < 80, then 88 < 82 + 10
+        assertThat(plan.singles()).extracting(f -> f.id()).containsExactly(2L);
+        var off = AlertPlanner.plan(pending, AlertProperties.ChannelFilter.NONE, Map.of("GME", T), Map.of("GME", 70.0),
+                Double.NaN, 0, Duration.ofMinutes(30), 5);
+        assertThat(off.singles()).isEmpty();
+    }
+
+    @Test
     void flagsBeyondRateGoToDigestAndRecentSendsCount() {
         var pending = List.of(AlertServiceTest.flag(1, "A", T, 70), AlertServiceTest.flag(2, "B", T, 70),
                 AlertServiceTest.flag(3, "C", T, 70));

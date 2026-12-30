@@ -24,7 +24,10 @@ public record AlertProperties(
         @DefaultValue("PT5S") Duration backoffBase,
         @DefaultValue("PT15M") Duration backoffMax,
         @DefaultValue("PT1H") Duration maxFlagAge,
-        @DefaultValue List<ChannelFilter> channelFilters) {
+        @DefaultValue List<ChannelFilter> channelFilters,
+        /** A flag this many points above the last one alerted for its ticker goes out inside the cooldown, as the
+         *  pipeline's re-flag margin lets it be raised there; NaN or a negative value turns escalations off. */
+        @DefaultValue("10") double escalationMargin) {
 
     private static final Pattern FILTER_NAME = Pattern.compile("ALERTS_CHANNEL_FILTERS_(0|[1-9][0-9]*)_(TICKERS|MIN_SCORE)");
 

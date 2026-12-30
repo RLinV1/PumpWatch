@@ -52,6 +52,20 @@ class JdbcAlertStore implements AlertStore {
     }
 
     @Override
+    public Map<String, Double> lastAlertedScores(String channel, Instant since) {
+        var out = new HashMap<String, Double>();
+        jdbc.query("""
+                SELECT a.ticker, MAX((f.evidence->>'score')::float8) AS score FROM alert_flags a
+                JOIN api_flags f ON f.id = a.flag_id
+                WHERE a.channel = ? AND a.outcome <> 'suppressed' AND a.raised_at >= ? GROUP BY a.ticker""",
+                rs -> {
+                    double s = rs.getDouble("score");
+                    if (!rs.wasNull()) out.put(rs.getString("ticker"), s);
+                }, channel, Timestamp.from(since));
+        return out;
+    }
+
+    @Override
     public int singlesSince(String channel, Instant since) {
         Integer n = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM alert_outbox WHERE channel = ? AND kind = 'flag' AND created_at >= ?",

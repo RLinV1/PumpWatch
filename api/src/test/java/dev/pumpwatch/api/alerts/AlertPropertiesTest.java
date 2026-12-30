@@ -137,7 +137,7 @@ class AlertPropertiesTest {
     void toStringHidesUrlsAndFilters() {
         var s = new AlertProperties(true, List.of(AlertServiceTest.SECRET), "http://127.0.0.1:3000", Duration.ofMinutes(30),
                 5, 3, Duration.ofSeconds(5), Duration.ofMinutes(1), Duration.ofHours(1),
-                List.of(new ChannelFilter(List.of("ZZZZ"), "88"))).toString();
+                List.of(new ChannelFilter(List.of("ZZZZ"), "88")), 10).toString();
         assertThat(s).doesNotContain("SECRETTOKEN", "ZZZZ", "88");
     }
 

@@ -13,6 +13,11 @@ interface AlertStore {
 
     Map<String, Instant> lastAlerted(String channel);
 
+    /** Highest score alerted per ticker at or after since (suppressed flags do not count). */
+    default Map<String, Double> lastAlertedScores(String channel, Instant since) {
+        return Map.of();
+    }
+
     /** As {@link #lastAlerted(String)}, reading only alerts at or after since: older ones cannot affect a cooldown. */
     default Map<String, Instant> lastAlerted(String channel, Instant since) {
         return lastAlerted(channel);
