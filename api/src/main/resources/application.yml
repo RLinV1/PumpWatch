@@ -43,6 +43,11 @@ alerts:
   escalation-margin: ${ALERTS_ESCALATION_MARGIN:10}
   # a message cut off mid-send by a crash is marked failed (never twice); true sends it again marked as a possible repeat
   resend-after-crash: ${ALERTS_RESEND_AFTER_CRASH:false}
+# Nightly cleanup, in days (0 keeps everything). Live flags and flag outcomes are never deleted (track record).
+retention:
+  replay-days: ${RETENTION_REPLAY_DAYS:30}
+  alert-history-days: ${RETENTION_ALERT_HISTORY_DAYS:30}
+  live-signal-days: ${RETENTION_LIVE_SIGNAL_DAYS:90}
 server:
   port: ${API_PORT:8083}
   forward-headers-strategy: native
