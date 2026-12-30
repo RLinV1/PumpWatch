@@ -33,6 +33,12 @@ export function validateSourceRegister(sourceKeys, markdown, today, maxAgeDays =
     if (Number.isFinite(verified) && now - verified > maxAgeDays * 86_400_000) {
       errors.push(`${key}: verification date is stale`);
     }
+    // a source that starts by default must have had its official terms read, not only a row in the register
+    const status = (row[7] ?? "").toLowerCase();
+    const onByDefault = /^yes\b/i.test(row[10] ?? "");
+    if (onByDefault && status !== "verified") {
+      errors.push(`${key}: enabled by default but its terms are ${status || "not recorded"}, not verified`);
+    }
   }
   return errors;
 }
