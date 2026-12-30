@@ -14,9 +14,12 @@ The system SHALL send each flag to every configured webhook with the ticker, sco
 - **THEN** one message with the ticker, score, evidence and link is sent to it
 
 ### Requirement: Retry with at-least-once delivery
-The system SHALL retry a failed delivery with backoff and SHALL queue each flag at most once per webhook. Delivery is
-at least once: webhooks take no idempotency key, so when a send's outcome is unknown (a read timeout after the receiver
-may have accepted it, or a crash between the send and recording it) the message is sent again and can arrive twice.
+The system SHALL retry a failed delivery with backoff and SHALL queue each flag at most once per webhook. Webhooks take
+no idempotency key, so when a send's outcome is unknown after a read timeout (the receiver may have accepted it) the
+message is sent again and can arrive twice. The system SHALL mark a message as being sent before it posts it, so two
+schedulers never post the same message. A message still marked as being sent after the claim lease (default 2 minutes)
+was cut off by a crash or stop: by default it SHALL be marked failed and not sent again, so a crash never makes it
+arrive twice; with `ALERTS_RESEND_AFTER_CRASH=true` it SHALL be sent again, opened by a note that it may be a repeat.
 
 #### Scenario: Temporary failure
 - **WHEN** a delivery fails once and then succeeds on retry
@@ -25,6 +28,11 @@ may have accepted it, or a crash between the send and recording it) the message 
 #### Scenario: Unknown outcome
 - **WHEN** a send times out after the receiver may have accepted it
 - **THEN** the message is retried, and the receiver may see it twice
+
+#### Scenario: Crash mid-send
+- **WHEN** the process stops after posting a message and before recording it as sent
+- **THEN** after the claim lease the message is marked failed and the receiver sees it once
+- **AND** with `ALERTS_RESEND_AFTER_CRASH=true` it is sent again, opened by "Resent after a restart"
 
 ### Requirement: Cooldown and digest
 The system SHALL respect the per-ticker cooldown, and SHALL combine flags beyond a configured rate into one digest message.

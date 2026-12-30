@@ -27,13 +27,22 @@ public record AlertProperties(
         @DefaultValue List<ChannelFilter> channelFilters,
         /** A flag this many points above the last one alerted for its ticker goes out inside the cooldown, as the
          *  pipeline's re-flag margin lets it be raised there; NaN or a negative value turns escalations off. */
-        @DefaultValue("10") double escalationMargin) {
+        @DefaultValue("10") double escalationMargin,
+        /** A message still marked as being sent this long after it was taken was cut off by a crash or a stop: its
+         *  outcome is unknown. Longer than a send can take (5 s connect plus 10 s request). */
+        @DefaultValue("PT2M") Duration claimLease,
+        /** False (default): a message cut off mid-send is marked failed, so it can never arrive twice. True: it is
+         *  sent again with a note that it may be a repeat (at least once, never lost). */
+        @DefaultValue("false") boolean resendAfterCrash) {
 
     private static final Pattern FILTER_NAME = Pattern.compile("ALERTS_CHANNEL_FILTERS_(0|[1-9][0-9]*)_(TICKERS|MIN_SCORE)");
 
     public AlertProperties {
         webhookUrls = webhookUrls.stream().map(String::strip).filter(s -> !s.isEmpty()).toList();
         channelFilters = List.copyOf(channelFilters);
+        if (claimLease == null || claimLease.compareTo(Duration.ofSeconds(30)) < 0) {
+            throw new IllegalArgumentException("alerts.claim-lease must be at least PT30S, longer than a send can take");
+        }
         if (enabled && channelFilters.size() > webhookUrls.size()) {
             throw new IllegalArgumentException("alerts.channel-filters has " + channelFilters.size()
                     + " entries for " + webhookUrls.size() + " webhook(s)");

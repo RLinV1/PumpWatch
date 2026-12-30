@@ -23,6 +23,7 @@ public class AlertService {
     private static final Logger log = LoggerFactory.getLogger(AlertService.class);
     private static final int BATCH = 200;
     private static final int PER_CHANNEL = 50;
+    static final String RESENT_NOTE = "Resent after a restart: this alert may have arrived already.\n\n";
 
     private final AlertStore store;
     private final WebhookSender sender;
@@ -76,6 +77,11 @@ public class AlertService {
 
     void deliver() {
         Instant now = clock.instant();
+        int cut = store.recoverInterrupted(now.minus(props.claimLease()), now, props.resendAfterCrash(), RESENT_NOTE);
+        if (cut > 0) {
+            log.warn("{} alert(s) were cut off mid-send by a stop; {}", cut,
+                    props.resendAfterCrash() ? "sending again marked as a possible repeat" : "marked failed, not resent");
+        }
         var unreachable = new java.util.HashSet<String>();
         for (var d : store.due(now, PER_CHANNEL)) {
             // After a transport error (connect or read timeout) the channel's other messages wait for the next run
@@ -86,6 +92,9 @@ public class AlertService {
                 store.markFailed(d.id(), "channel no longer configured", null);
                 continue;
             }
+            // Taken before the send: a crash from here until markSent leaves it 'sending', and recoverInterrupted
+            // decides it once instead of the next run posting it again. Another instance may have taken it first.
+            if (!store.claim(d.id(), clock.instant())) continue;
             String error;
             boolean permanent = false;
             try {

@@ -42,6 +42,8 @@ class AlertServiceTest {
         final Map<Long, Integer> attempts = new HashMap<>();
         final Set<Long> sent = new HashSet<>();
         final Set<Long> failed = new HashSet<>();
+        final Map<Long, Instant> sending = new HashMap<>();
+        final Map<Long, String> payloads = new HashMap<>();
         final List<Instant> singles = new ArrayList<>();
         long seq;
 
@@ -71,12 +73,36 @@ class AlertServiceTest {
         public List<Due> due(Instant now, int perChannel) {
             var taken = new java.util.HashMap<String, Integer>();
             return outbox.stream().filter(d -> !sent.contains(d.id()) && !failed.contains(d.id())
-                    && !nextAt.get(d.id()).isAfter(now))
+                    && !sending.containsKey(d.id()) && !nextAt.get(d.id()).isAfter(now))
                     .filter(d -> taken.merge(d.channel(), 1, Integer::sum) <= perChannel)
-                    .map(d -> new Due(d.id(), d.channel(), d.payload(), attempts.get(d.id()))).toList();
+                    .map(d -> new Due(d.id(), d.channel(), payloads.getOrDefault(d.id(), d.payload()),
+                            attempts.get(d.id()))).toList();
         }
-        public void markSent(long id, Instant now) { sent.add(id); }
+        public boolean claim(long id, Instant now) {
+            if (sent.contains(id) || failed.contains(id) || sending.containsKey(id)) return false;
+            sending.put(id, now);
+            return true;
+        }
+        public int recoverInterrupted(Instant staleBefore, Instant now, boolean resend, String note) {
+            var cut = sending.entrySet().stream().filter(e -> e.getValue().isBefore(staleBefore)).map(Map.Entry::getKey)
+                    .toList();
+            for (long id : cut) {
+                sending.remove(id);
+                attempts.merge(id, 1, Integer::sum);
+                if (resend) {
+                    nextAt.put(id, now);
+                    String p = payloads.getOrDefault(id, outbox.stream().filter(d -> d.id() == id).findFirst()
+                            .orElseThrow().payload());
+                    payloads.put(id, p.startsWith(note) ? p : note + p);
+                } else {
+                    failed.add(id);
+                }
+            }
+            return cut.size();
+        }
+        public void markSent(long id, Instant now) { sending.remove(id); sent.add(id); }
         public void markFailed(long id, String err, Instant next) {
+            sending.remove(id);
             attempts.merge(id, 1, Integer::sum);
             if (next == null) failed.add(id); else nextAt.put(id, next);
         }
@@ -95,7 +121,77 @@ class AlertServiceTest {
 
     static AlertProperties props(int maxPerMinute, List<String> urls, List<AlertProperties.ChannelFilter> filters) {
         return new AlertProperties(true, urls, "http://localhost:3000/", Duration.ofMinutes(30),
-                maxPerMinute, 3, Duration.ofSeconds(5), Duration.ofMinutes(1), Duration.ofHours(1), filters, 10);
+                maxPerMinute, 3, Duration.ofSeconds(5), Duration.ofMinutes(1), Duration.ofHours(1), filters, 10,
+                Duration.ofMinutes(2), false);
+    }
+
+    /** A store whose markSent throws once, like a process that dies right after the webhook accepted the post. */
+    static class CrashAfterSendStore extends FakeStore {
+        boolean crash = true;
+        @Override public void markSent(long id, Instant now) {
+            if (crash) { crash = false; throw new IllegalStateException("stopped"); }
+            super.markSent(id, now);
+        }
+    }
+
+    @Test
+    void aSendCutOffByACrashIsNeverPostedTwiceByDefault() {
+        var store = new CrashAfterSendStore();
+        store.flags.add(flag(1, "GME", T, 72));
+        var clock = new MutableClock();
+        var posts = new ArrayList<String>();
+        var svc = new AlertService(store, (url, msg) -> { posts.add(msg); return 200; }, props(5), clock);
+
+        svc.tick(); // posted, then the "crash" before it was recorded
+        assertThat(posts).hasSize(1);
+        svc.tick(); // still taken: not posted again inside the lease
+        clock.now = T.plusSeconds(121);
+        svc.tick(); // lease over: outcome unknown, marked failed instead of posted again
+        clock.now = T.plusSeconds(600);
+        svc.tick();
+        assertThat(posts).hasSize(1);
+        assertThat(store.failed).hasSize(1);
+    }
+
+    @Test
+    void withResendOnACutOffSendGoesAgainMarkedAsAPossibleRepeat() {
+        var store = new CrashAfterSendStore();
+        store.flags.add(flag(1, "GME", T, 72));
+        var clock = new MutableClock();
+        var posts = new ArrayList<String>();
+        var p = props(5);
+        p = new AlertProperties(true, p.webhookUrls(), p.linkBase(), p.cooldown(), p.maxPerMinute(), p.maxAttempts(),
+                p.backoffBase(), p.backoffMax(), p.maxFlagAge(), p.channelFilters(), p.escalationMargin(),
+                p.claimLease(), true);
+        var svc = new AlertService(store, (url, msg) -> { posts.add(msg); return 200; }, p, clock);
+
+        svc.tick();
+        clock.now = T.plusSeconds(121);
+        svc.tick();
+        svc.tick();
+        assertThat(posts).hasSize(2);
+        assertThat(posts.get(1)).startsWith(AlertService.RESENT_NOTE).endsWith(posts.get(0));
+        assertThat(store.sent).hasSize(1);
+    }
+
+    @Test
+    void aMessageAnotherInstanceTookIsNotPosted() {
+        // This scheduler read the row as due just before another instance took it.
+        var store = new FakeStore() {
+            List<Due> seen;
+            @Override public List<Due> due(Instant now, int perChannel) {
+                return seen != null ? seen : super.due(now, perChannel);
+            }
+        };
+        store.flags.add(flag(1, "GME", T, 72));
+        var clock = new MutableClock();
+        var posts = new ArrayList<String>();
+        var svc = new AlertService(store, (url, msg) -> { posts.add(msg); return 200; }, props(5), clock);
+        svc.plan();
+        store.seen = store.due(T, 50);
+        assertThat(store.claim(store.seen.get(0).id(), T)).isTrue();
+        svc.deliver();
+        assertThat(posts).isEmpty();
     }
 
     @Test

@@ -101,4 +101,46 @@ class JdbcAlertStoreDbTest {
         assertThat(jdbc.queryForObject("SELECT outcome FROM alert_flags WHERE channel = 'webhook-7' AND flag_id = ?",
                 String.class, f.id())).isEqualTo("suppressed");
     }
+
+    @Test
+    void aClaimedMessageIsTakenOnceAndACutOffSendIsDecidedOnce() {
+        save(repo, "live", "flags", 4, "AMD");
+        var f = store.pendingFlags("webhook-5", T.minusSeconds(60), 10).get(0);
+        store.enqueueSingle("webhook-5", f, "msg", T);
+        long id = store.due(T, 10).stream().filter(d -> d.channel().equals("webhook-5")).findFirst().orElseThrow().id();
+        assertThat(store.claim(id, T)).isTrue();
+        assertThat(store.claim(id, T)).isFalse(); // a second scheduler cannot take it
+        assertThat(store.due(T, 10)).noneMatch(d -> d.id() == id);
+
+        assertThat(store.recoverInterrupted(T, T, false, "note: ")).isZero(); // still inside the lease
+        assertThat(store.recoverInterrupted(T.plusSeconds(1), T.plusSeconds(200), true, "note: ")).isEqualTo(1);
+        var again = store.due(T.plusSeconds(200), 10).stream().filter(d -> d.id() == id).findFirst().orElseThrow();
+        assertThat(again.payload()).isEqualTo("note: msg");
+        assertThat(store.claim(id, T.plusSeconds(200))).isTrue();
+        store.recoverInterrupted(T.plusSeconds(201), T.plusSeconds(400), true, "note: ");
+        assertThat(store.due(T.plusSeconds(400), 10).stream().filter(d -> d.id() == id).findFirst().orElseThrow()
+                .payload()).isEqualTo("note: msg"); // the note does not stack
+
+        store.claim(id, T.plusSeconds(400));
+        assertThat(store.recoverInterrupted(T.plusSeconds(401), T.plusSeconds(600), false, "note: ")).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT status FROM alert_outbox WHERE id = ?", String.class, id))
+                .isEqualTo("failed");
+        assertThat(store.due(T.plusSeconds(999), 10)).noneMatch(d -> d.id() == id);
+    }
+
+    @Test
+    void aRetryPutsAClaimedMessageBackAsDue() {
+        save(repo, "live", "flags", 5, "INTC");
+        var f = store.pendingFlags("webhook-6", T.minusSeconds(60), 10).get(0);
+        store.enqueueSingle("webhook-6", f, "msg", T);
+        long id = store.due(T, 10).stream().filter(d -> d.channel().equals("webhook-6")).findFirst().orElseThrow().id();
+        store.claim(id, T);
+        store.markFailed(id, "HTTP 503", T.plusSeconds(5));
+        assertThat(store.due(T.plusSeconds(5), 10)).anyMatch(d -> d.id() == id);
+        store.claim(id, T.plusSeconds(5));
+        store.markSent(id, T.plusSeconds(6));
+        assertThat(store.recoverInterrupted(T.plusSeconds(999), T.plusSeconds(999), true, "n")).isZero();
+        assertThat(jdbc.queryForObject("SELECT status FROM alert_outbox WHERE id = ?", String.class, id))
+                .isEqualTo("sent");
+    }
 }
