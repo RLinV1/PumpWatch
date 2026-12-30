@@ -1,5 +1,5 @@
 # Runs the real server (server.mjs): mock/live API handling, header sanitising and the /api proxy.
-FROM node:22-bookworm-slim AS build
+FROM node:22.24.0-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS build
 WORKDIR /app
 # Next bakes rewrites into the build, so the private API upstream must be set here.
 ARG API_ORIGIN=http://api:8083
@@ -13,7 +13,7 @@ ENV SENTIMENT_MODEL_DIR=/app/models
 RUN node scripts/fetch-sentiment-model.mjs
 RUN npm run build && npm prune --omit=dev
 
-FROM node:22-bookworm-slim
+FROM node:22.24.0-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
 WORKDIR /app
 ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0 SENTIMENT_MODEL_DIR=/app/models
 COPY --from=build --chown=node:node /app ./

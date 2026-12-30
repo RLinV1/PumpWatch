@@ -30,7 +30,7 @@ for mode in mock live; do
 done
 for want in mock=web:3000 live=api:8083; do
   mode=${want%%=*}
-  route=$(docker run --rm -i -e DATA_MODE="$mode" caddy:2-alpine caddy adapt --adapter caddyfile --config /dev/stdin \
+  route=$(docker run --rm -i -e DATA_MODE="$mode" caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 caddy adapt --adapter caddyfile --config /dev/stdin \
     <deploy/Caddyfile | node -e '
       const find = (o) => o && typeof o === "object" && (JSON.stringify(o.match ?? []).includes("\"/api/v1/flags/stream\"")
         ? o : Object.values(o).map(find).find(Boolean));

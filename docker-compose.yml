@@ -64,7 +64,7 @@ services:
   postgres:
     logging: *default-logging
     mem_limit: ${POSTGRES_MEM_LIMIT:-1g}
-    image: postgres:17
+    image: postgres:17.12@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
     restart: unless-stopped
     ports:
       - "127.0.0.1:5432:5432"
@@ -259,7 +259,7 @@ services:
     logging: *default-logging
     mem_limit: ${PROXY_MEM_LIMIT:-128m}
     profiles: ["apps"]
-    image: caddy:2-alpine
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     environment:
       DATA_MODE: ${DATA_MODE:-mock}
     ports:
