@@ -22,6 +22,7 @@ import org.springframework.stereotype.Component;
 public class AlertService {
     private static final Logger log = LoggerFactory.getLogger(AlertService.class);
     private static final int BATCH = 200;
+    private static final int PER_CHANNEL = 50;
 
     private final AlertStore store;
     private final WebhookSender sender;
@@ -74,7 +75,7 @@ public class AlertService {
     void deliver() {
         Instant now = clock.instant();
         var unreachable = new java.util.HashSet<String>();
-        for (var d : store.due(now, 50)) {
+        for (var d : store.due(now, PER_CHANNEL)) {
             // After a transport error (connect or read timeout) the channel's other messages wait for the next run
             // with no attempt counted, so one dead host does not hold every channel for minutes.
             if (unreachable.contains(d.channel())) continue;

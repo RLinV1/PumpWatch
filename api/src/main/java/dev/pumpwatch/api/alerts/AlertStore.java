@@ -28,7 +28,11 @@ interface AlertStore {
 
     void suppress(String channel, List<FlagView> flags);
 
-    List<Due> due(Instant now, int limit);
+    /**
+     * Due messages, oldest first, at most {@code perChannel} from each channel: a dead webhook with a long queue must
+     * not fill the batch and hold back the healthy channels behind it.
+     */
+    List<Due> due(Instant now, int perChannel);
 
     void markSent(long id, Instant now);
 
