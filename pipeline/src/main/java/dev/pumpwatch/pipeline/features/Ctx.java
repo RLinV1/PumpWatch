@@ -14,10 +14,13 @@ import java.util.TreeMap;
  * time seen, never the wall clock. Reads are always bounded by the asking window's own start and end, so records
  * that arrived after the window ended cannot change its features.
  */
-public record Ctx(Map<Long, Bucket> hours, List<Cat> cats, long latestMs) {
-    public static final Ctx EMPTY = new Ctx(Map.of(), List.of(), Long.MIN_VALUE);
+public record Ctx(Map<Long, Bucket> hours, List<Cat> cats, long latestMs, long firstMs) {
+    /** firstMs 0 (state written before it existed) means unknown: no hour is treated as partial. */
+    public static final Ctx EMPTY = new Ctx(Map.of(), List.of(), Long.MIN_VALUE, Long.MAX_VALUE);
     public static final long HOUR_MS = Duration.ofHours(1).toMillis();
     public static final int BASELINE_HOURS = 168;
+    /** The first hour of a ticker's data counts toward the baseline only if it covers at least this share. */
+    static final double MIN_FIRST_HOUR_COVER = 1.0 / 6;
     public static final Duration FILING_LOOKBACK = Duration.ofHours(24);
     public static final Duration NEWS_LOOKBACK = Duration.ofHours(6);
     /** Reported as minutesSinceCatalyst when no catalyst is inside the 24 hour lookback. */
@@ -36,6 +39,7 @@ public record Ctx(Map<Long, Bucket> hours, List<Cat> cats, long latestMs) {
     /** Folds one delta in: its mentions and volume into an hour bucket, its catalysts into the list. */
     public Ctx add(Agg d) {
         long latest = Math.max(latestMs, d.ms());
+        long first = d.mentions() > 0 || d.volume() > 0 ? Math.min(firstMs, d.ms()) : firstMs;
         Map<Long, Bucket> h = new TreeMap<>(hours);
         if (d.mentions() > 0 || d.volume() > 0) {
             h.merge(Math.floorDiv(d.ms(), HOUR_MS), new Bucket(d.mentions(), d.volume()),
@@ -47,23 +51,31 @@ public record Ctx(Map<Long, Bucket> hours, List<Cat> cats, long latestMs) {
         c.addAll(d.cats());
         long minCat = latest - FILING_LOOKBACK.toMillis() - Duration.ofHours(1).toMillis();
         c.removeIf(x -> x.ms() < minCat);
-        return new Ctx(h, c, latest);
+        return new Ctx(h, c, latest, first);
     }
 
     /** Baseline over complete hour buckets that end at or before {@code startMs}, within the previous seven days.
-     *  Rates divide by active hours only, so nights and weekends (no bucket) do not dilute the baseline. */
+     *  Rates divide by active hours only, so nights and weekends (no bucket) do not dilute the baseline. The hour in
+     *  which this ticker's data began counts only for the part it covers: after a deploy or a watchlist change at
+     *  10:55 it holds five minutes of activity, and counted as a full hour it made every ratio about twelve times
+     *  too high. Under ten minutes of cover it is left out, since a few seconds of trades say little about a rate. */
     public Baseline baseline(long startMs) {
         long lo = startMs - BASELINE_HOURS * HOUR_MS;
-        double m = 0, v = 0;
-        int mHours = 0, vHours = 0, any = 0;
+        boolean firstKnown = firstMs != 0 && firstMs != Long.MAX_VALUE;
+        long firstHour = firstKnown ? Math.floorDiv(firstMs, HOUR_MS) : Long.MIN_VALUE;
+        double firstCover = firstKnown ? (HOUR_MS - Math.floorMod(firstMs, HOUR_MS)) / (double) HOUR_MS : 1.0;
+        double m = 0, v = 0, mHours = 0, vHours = 0;
+        int any = 0;
         for (Map.Entry<Long, Bucket> e : hours.entrySet()) {
             long bs = e.getKey() * HOUR_MS;
             if (bs < lo || bs + HOUR_MS > startMs) continue;
+            double cover = e.getKey() == firstHour ? firstCover : 1.0;
+            if (cover < MIN_FIRST_HOUR_COVER) continue;
             any++;
             m += e.getValue().mentions();
             v += e.getValue().volume();
-            if (e.getValue().mentions() > 0) mHours++;
-            if (e.getValue().volume() > 0) vHours++;
+            if (e.getValue().mentions() > 0) mHours += cover;
+            if (e.getValue().volume() > 0) vHours += cover;
         }
         if (any == 0) return new Baseline(false, 0, 0);
         return new Baseline(true, mHours == 0 ? 0 : m / (mHours * 60.0), vHours == 0 ? 0 : v / (vHours * 60.0));
