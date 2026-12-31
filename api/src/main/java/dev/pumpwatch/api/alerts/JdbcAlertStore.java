@@ -67,9 +67,18 @@ class JdbcAlertStore implements AlertStore {
 
     @Override
     public int singlesSince(String channel, Instant since) {
+        return countSince(channel, "flag", since);
+    }
+
+    @Override
+    public int digestsSince(String channel, Instant since) {
+        return countSince(channel, "digest", since);
+    }
+
+    private int countSince(String channel, String kind, Instant since) {
         Integer n = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM alert_outbox WHERE channel = ? AND kind = 'flag' AND created_at >= ?",
-                Integer.class, channel, Timestamp.from(since));
+                "SELECT COUNT(*) FROM alert_outbox WHERE channel = ? AND kind = ? AND created_at >= ?",
+                Integer.class, channel, kind, Timestamp.from(since));
         return n == null ? 0 : n;
     }
 

@@ -25,6 +25,9 @@ interface AlertStore {
 
     int singlesSince(String channel, Instant since);
 
+    /** Digest messages created on this channel at or after since. */
+    int digestsSince(String channel, Instant since);
+
     /** Records the flag and queues one message, atomically. False if the flag was already decided on this channel. */
     boolean enqueueSingle(String channel, FlagView flag, String payload, Instant now);
 

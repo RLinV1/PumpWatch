@@ -83,8 +83,10 @@ public class ReadRepository {
                 ORDER BY raised_at DESC, horizon_minutes, id DESC LIMIT ?""", OUTCOME, runId, ticker, ticker, limit);
     }
 
-    /** Score bands of the flag-level rule table: 60 to 79, 80 to 99, and 100 or more. */
-    static final String BAND = "CASE WHEN score < 80 THEN '60-79' WHEN score < 100 THEN '80-99' ELSE '100+' END";
+    /** Score bands of the flag-level rule table: 60 to 79, 80 to 99, and 100 or more; flags under 60 (a lowered flag
+     *  level) get their own band rather than counting as 60 to 79. */
+    static final String BAND =
+            "CASE WHEN score < 60 THEN 'under 60' WHEN score < 80 THEN '60-79' WHEN score < 100 THEN '80-99' ELSE '100+' END";
 
     /** Flags raised since the given time, per horizon and score band, smallest horizon and lowest band first. */
     public List<OutcomeBand> outcomeSummary(String runId, Instant since) {
@@ -110,23 +112,34 @@ public class ReadRepository {
                 ORDER BY raised_at DESC, id DESC LIMIT ?""", SIGNAL, runId, ticker, ticker, kind, kind, limit);
     }
 
-    /** Only the run's last day of scores is scanned, measured from its newest row so replay runs work too. */
+    /**
+     * The newest score per ticker of the run, for tickers scored within a day of the run's newest row (measured from
+     * that row so replay runs work too). A DISTINCT ON over the day read and sorted every row of it, about 5,760 per
+     * ticker since the window advances every 15 seconds. This walks the (run_id, ticker, window_end DESC) index
+     * instead: one probe for each next ticker, then one for its newest row.
+     */
     public List<ScoreView> latestScores(String runId) {
         return jdbc.query("""
-                SELECT DISTINCT ON (ticker) ticker, score, model_version, window_end, ingest_time, stale_sources, swing
-                FROM api_scores
-                WHERE run_id = ? AND window_end > (SELECT MAX(window_end) FROM api_scores WHERE run_id = ?) - interval '1 day'
-                ORDER BY ticker, window_end DESC, id DESC""", SCORE, runId, runId);
+                WITH RECURSIVE t(ticker) AS (
+                    (SELECT ticker FROM api_scores WHERE run_id = ? ORDER BY ticker LIMIT 1)
+                    UNION ALL
+                    SELECT (SELECT s.ticker FROM api_scores s WHERE s.run_id = ? AND s.ticker > t.ticker
+                            ORDER BY s.ticker LIMIT 1)
+                    FROM t WHERE t.ticker IS NOT NULL
+                ), newest AS (SELECT MAX(window_end) AS at FROM api_scores WHERE run_id = ?)
+                SELECT l.ticker, l.score, l.model_version, l.window_end, l.ingest_time, l.stale_sources, l.swing
+                FROM t CROSS JOIN LATERAL (
+                    SELECT ticker, score, model_version, window_end, ingest_time, stale_sources, swing FROM api_scores s
+                    WHERE s.run_id = ? AND s.ticker = t.ticker ORDER BY s.window_end DESC, s.id DESC LIMIT 1) l
+                CROSS JOIN newest
+                WHERE t.ticker IS NOT NULL AND l.window_end > newest.at - interval '1 day'
+                ORDER BY l.ticker LIMIT ?""", SCORE, runId, runId, runId, runId, MAX_WATCHLIST);
     }
+
+    /** More tickers than a watchlist response carries; the pipeline scores the configured watchlist only. */
+    static final int MAX_WATCHLIST = 1000;
 
     static final int SCORE_RETENTION_DAYS = 7;
-
-    /** Live scores older than a week are never read; replay runs are left alone. */
-    @Scheduled(cron = "0 17 3 * * *")
-    public int purgeOldLiveScores() {
-        return jdbc.update("DELETE FROM api_scores WHERE run_id = 'live' AND window_end < now() - make_interval(days => ?)",
-                SCORE_RETENTION_DAYS);
-    }
 
     public List<ScoreView> scores(String runId, String ticker, Instant from, Instant to) {
         return jdbc.query("""
