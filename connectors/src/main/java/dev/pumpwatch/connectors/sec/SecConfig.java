@@ -34,7 +34,8 @@ class SecConfig {
 
     @Bean(initMethod = "start", destroyMethod = "stop")
     SecConnector secConnector(SecProperties props, ConnectorPublishers publishers, SourceRegistry registry,
-                              SeenItems seen, JdbcTemplate jdbc, Clock clock) {
+                              SeenItems seen, JdbcTemplate jdbc, Clock clock,
+                              @org.springframework.beans.factory.annotation.Value("${pumpwatch.watchlist:}") java.util.List<String> watchlist) {
         var http = new SecHttp(SecHttp.jdk(HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(10)).build()), registry.rateLimiter(SecConnector.NAME),
                 registry.userAgent(SecConnector.NAME), d -> Thread.sleep(d));
         var publisher = publishers.create(SecConnector.NAME);
@@ -47,6 +48,6 @@ class SecConfig {
                 publisher.markFetched();
             }
         };
-        return new SecConnector(props, http, new JdbcTickerStore(jdbc), sink, seen, clock);
+        return new SecConnector(props, http, new JdbcTickerStore(jdbc), sink, seen, clock, watchlist);
     }
 }

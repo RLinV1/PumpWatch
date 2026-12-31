@@ -25,8 +25,9 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Alpaca News over WebSocket. Each {@link #run} is one connection: after subscribing it backfills over REST from the
- * newest article seen (or {@code backfill-minutes} ago on the first run and after a restart), so a drop or restart
- * leaves no gap; the sink's seen-item check removes the overlap. The scheduler restarts it with capped backoff.
+ * newest article seen (or {@code backfill-minutes} ago on the very first run), so a drop or restart leaves no gap;
+ * the sink's seen-item check removes the overlap. That position is saved, so a restart after hours of downtime
+ * backfills from it (at most a day back). The scheduler restarts it with capped backoff.
  */
 public final class AlpacaNewsSource implements NewsSource {
     static final String NAME = "alpaca-news";
@@ -44,17 +45,56 @@ public final class AlpacaNewsSource implements NewsSource {
 
     private volatile boolean stopped;
     private volatile TradeStream.Connection current;
-    private volatile Instant lastSeen; // newest created_at seen; in memory only, a restart falls back to backfill-minutes
+    private volatile Instant lastSeen; // newest created_at seen; saved, so a restart backfills from it
+    private final dev.pumpwatch.connectors.core.ConnectorPositions positions; // null: in memory only
+    private volatile Instant savedAt = Instant.MIN;
+    /** A restart backfills at most this far back, however long the connector was down. */
+    static final Duration MAX_RESUME = Duration.ofHours(24);
+    static final Duration SAVE_EVERY = Duration.ofSeconds(5);
     /** Start of a backfill that has not finished (a page failed or the source stopped), or null. */
     private volatile Instant unfinishedGapFrom;
 
     AlpacaNewsSource(AlpacaNewsProperties props, List<String> watchlist, TradeStream stream, NewsHistory history,
                      Clock clock) {
+        this(props, watchlist, stream, history, null, clock);
+    }
+
+    AlpacaNewsSource(AlpacaNewsProperties props, List<String> watchlist, TradeStream stream, NewsHistory history,
+                     dev.pumpwatch.connectors.core.ConnectorPositions positions, Clock clock) {
         this.symbols = validate(props, watchlist);
         this.props = props;
         this.stream = stream;
         this.history = history;
         this.clock = clock;
+        this.positions = positions;
+        this.lastSeen = resumeFrom(positions == null ? null : positions.load(NAME), clock.instant());
+    }
+
+    /** The saved position, no older than {@link #MAX_RESUME} and never in the future; null when none is usable. */
+    static Instant resumeFrom(String saved, Instant now) {
+        if (saved == null) return null;
+        try {
+            Instant at = Instant.parse(saved);
+            Instant floor = now.minus(MAX_RESUME);
+            return at.isBefore(floor) ? floor : at.isAfter(now) ? now : at;
+        } catch (java.time.format.DateTimeParseException e) {
+            return null;
+        }
+    }
+
+    /** Saves where a restart should backfill from: an unfinished backfill's start, else the newest article. */
+    private void savePosition(boolean force) {
+        if (positions == null) return;
+        Instant now = clock.instant();
+        if (!force && now.isBefore(savedAt.plus(SAVE_EVERY))) return;
+        Instant at = unfinishedGapFrom != null ? unfinishedGapFrom : lastSeen;
+        if (at == null) return;
+        try {
+            positions.save(NAME, at.toString());
+            savedAt = now;
+        } catch (RuntimeException e) { // the database being away must not stop the news; the next save retries
+            log.warn("Alpaca News position not saved: {}", e.getClass().getSimpleName());
+        }
     }
 
     /** Returns the normalized symbols (empty when subscribing to everything) or throws so the app refuses to start. */
@@ -91,6 +131,7 @@ public final class AlpacaNewsSource implements NewsSource {
     @Override
     public void stop() {
         stopped = true;
+        savePosition(true);
         var c = current;
         if (c != null) c.close();
     }
@@ -129,7 +170,10 @@ public final class AlpacaNewsSource implements NewsSource {
             }
             if (!subscribed.isDone()) throw new IllegalStateException("Alpaca News closed before subscribing (auth failed?)");
             unfinishedGapFrom = from; // live articles move lastSeen during the backfill; resume from here if it fails
-            if (gapFill(sink, from)) unfinishedGapFrom = null;
+            if (gapFill(sink, from)) {
+                unfinishedGapFrom = null;
+                savePosition(true);
+            }
             while (!closed.isDone() && !stopped) {
                 try {
                     closed.get(10, TimeUnit.SECONDS);
@@ -202,7 +246,10 @@ public final class AlpacaNewsSource implements NewsSource {
             return;
         }
         // false means stopped or interrupted (or already seen): keep the checkpoint so the next backfill covers it
-        if (sink.publish(a) && (lastSeen == null || a.eventTime().isAfter(lastSeen))) lastSeen = a.eventTime();
+        if (sink.publish(a) && (lastSeen == null || a.eventTime().isAfter(lastSeen))) {
+            lastSeen = a.eventTime();
+            savePosition(false);
+        }
     }
 
     /** Works for both the stream frame and the REST item. Invalid symbols (e.g. crypto pairs) are dropped. */

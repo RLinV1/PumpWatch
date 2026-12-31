@@ -18,6 +18,7 @@ import dev.pumpwatch.connectors.core.RateLimiter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.net.URI;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -159,6 +160,33 @@ class AlpacaNewsSourceTest {
 
         assertThat(asked).containsExactly(NOW.minusSeconds(3600), Instant.parse("2026-01-02T15:00:01Z"));
         assertThat(articles()).extracting(ArticleRecord::itemId).containsExactlyInAnyOrder("1", "2", "3", "4");
+    }
+
+    @Test
+    void aRestartBackfillsFromTheSavedPositionNotJustTheLastHour() throws Exception {
+        var positions = new dev.pumpwatch.connectors.core.FakePositions();
+        var s = new FakeStream();
+        s.connections.add(List.of("[" + news(9, "Nine", "2026-01-02T15:30:00Z", "GME") + "]"));
+        var asked = new ArrayList<Instant>();
+        NewsHistory history = (sy, start, end, tok) -> { asked.add(start); return new NewsHistory.Page(List.of(), null); };
+        publisher.start();
+        var first = new AlpacaNewsSource(props(true), List.of(), s, history, positions, CLOCK);
+        first.run(sink);
+        first.stop();
+        assertThat(positions.saved).containsEntry("alpaca-news", "2026-01-02T15:30:00Z");
+
+        positions.saved.put("alpaca-news", "2026-01-02T12:00:00Z"); // down for four hours
+        s.connections.add(List.of());
+        new AlpacaNewsSource(props(true), List.of(), s, history, positions, CLOCK).run(sink);
+        assertThat(asked).containsExactly(NOW.minusSeconds(3600), Instant.parse("2026-01-02T12:00:00Z"));
+    }
+
+    @Test
+    void aSavedPositionIsCappedAtADayAndIgnoredWhenUnreadable() {
+        assertThat(AlpacaNewsSource.resumeFrom("2025-12-20T00:00:00Z", NOW)).isEqualTo(NOW.minus(Duration.ofHours(24)));
+        assertThat(AlpacaNewsSource.resumeFrom("2030-01-01T00:00:00Z", NOW)).isEqualTo(NOW);
+        assertThat(AlpacaNewsSource.resumeFrom("not a time", NOW)).isNull();
+        assertThat(AlpacaNewsSource.resumeFrom(null, NOW)).isNull();
     }
 
     @Test

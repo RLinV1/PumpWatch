@@ -81,4 +81,16 @@ class SecParsersTest {
                 dev.pumpwatch.common.SchemaVersions.FILING, Instant.EPOCH, Instant.EPOCH, "a", e.cik(), e.ticker(),
                 "8-K", List.of()))).isEmpty());
     }
+
+    @Test
+    void aWatchlistShareClassWinsOverTheFirstListedOne() throws Exception {
+        String json = """
+                {"0":{"cik_str":1652044,"ticker":"GOOGL","title":"Alphabet Inc."},
+                 "1":{"cik_str":1652044,"ticker":"GOOG","title":"Alphabet Inc."}}""";
+        assertThat(TickerStore.parse(json)).extracting(TickerStore.Entry::ticker).containsExactly("GOOGL");
+        assertThat(TickerStore.parse(json, java.util.Set.of("GOOG"))).extracting(TickerStore.Entry::ticker)
+                .containsExactly("GOOG");
+        assertThat(TickerStore.parse(json, java.util.Set.of("GOOG", "GOOGL"))).extracting(TickerStore.Entry::ticker)
+                .containsExactly("GOOGL");
+    }
 }

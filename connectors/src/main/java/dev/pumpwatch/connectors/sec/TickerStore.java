@@ -22,19 +22,26 @@ interface TickerStore {
         return s.isEmpty() ? "0" : s;
     }
 
-    /**
-     * Parses company_tickers.json. A company with several tickers keeps the first usable one. SEC writes share classes
-     * with a dash (BRK-B); the pipeline uses a dot (BRK.B), and a ticker that still does not fit is left unmapped so
-     * the filing goes out with no ticker instead of being rejected.
-     */
     static List<Entry> parse(String json) throws IOException {
+        return parse(json, java.util.Set.of());
+    }
+
+    /**
+     * Parses company_tickers.json. A company with several tickers keeps the first usable one, unless another of its
+     * tickers is on the watchlist (Alphabet lists GOOGL first; a watchlist with GOOG gets GOOG). SEC writes share
+     * classes with a dash (BRK-B); the pipeline uses a dot (BRK.B), and a ticker that still does not fit is left
+     * unmapped so the filing goes out with no ticker instead of being rejected.
+     */
+    static List<Entry> parse(String json, java.util.Set<String> watchlist) throws IOException {
         ObjectMapper m = Json.newMapper();
         var byCik = new LinkedHashMap<String, Entry>();
         for (var n : m.readTree(json)) {
             var cik = n.path("cik_str").asText("");
             var ticker = pipelineTicker(n.path("ticker").asText(""));
             if (cik.isEmpty() || ticker == null) continue;
-            byCik.putIfAbsent(normalize(cik), new Entry(normalize(cik), ticker, n.path("title").asText(null)));
+            var e = new Entry(normalize(cik), ticker, n.path("title").asText(null));
+            var kept = byCik.get(e.cik());
+            if (kept == null || (watchlist.contains(ticker) && !watchlist.contains(kept.ticker()))) byCik.put(e.cik(), e);
         }
         return new ArrayList<>(byCik.values());
     }
