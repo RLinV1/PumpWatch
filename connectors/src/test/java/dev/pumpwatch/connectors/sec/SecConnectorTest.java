@@ -73,7 +73,8 @@ class SecConnectorTest {
             }
             public void markFetched() {}
         };
-        connector = new SecConnector(new SecProperties(null, null, null, null), http, store, sink, seenItems, clock);
+        connector = new SecConnector(new SecProperties(null, null, null, null), http, store, sink, seenItems, clock,
+                List.of("PCG", " goog "));
     }
 
     static String entry(String form, String name, String cik, String acc, String updated) {
@@ -94,6 +95,22 @@ class SecConnectorTest {
 
     void page(String acc, String... items) {
         pages.put("https://www.sec.gov/Archives/" + acc + "-index.htm", index(items));
+    }
+
+    @Test
+    void aFilingWithSeveralFilersGoesOutOnceAsTheWatchedCompany() {
+        tickers.put("1004980", "PCG");
+        // the subsidiary (no ticker) is listed first, the parent second, both with one accession number
+        feed = feedOf(entry("8-K", "PARENT", "0001004980", "j1", "2026-01-05T16:30:12-05:00"),
+                entry("8-K", "UTILITY", "0000075488", "j1", "2026-01-05T16:30:12-05:00"));
+        page("j1", "8.01");
+        connector.pollOnce();
+        assertThat(published).singleElement().satisfies(f -> {
+            assertThat(f.ticker()).isEqualTo("PCG");
+            assertThat(f.cik()).isEqualTo("0001004980");
+        });
+        connector.pollOnce();
+        assertThat(published).hasSize(1);
     }
 
     @Test
