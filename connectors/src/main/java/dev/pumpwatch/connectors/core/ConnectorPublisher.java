@@ -100,7 +100,9 @@ public final class ConnectorPublisher implements AutoCloseable {
 
     private String deadLetter(String topic, String reason, String payload) {
         Instant now = clock.instant();
-        String kept = payload.length() > DEAD_LETTER_PAYLOAD_CHARS ? payload.substring(0, DEAD_LETTER_PAYLOAD_CHARS) : payload;
+        int cut = DEAD_LETTER_PAYLOAD_CHARS;
+        if (payload.length() > cut && Character.isHighSurrogate(payload.charAt(cut - 1))) cut--; // never half an emoji
+        String kept = payload.length() > cut ? payload.substring(0, cut) : payload;
         return Json.toJson(new DeadLetter(topic, reason, kept, now, now, SchemaVersions.DEAD_LETTER));
     }
 
