@@ -59,3 +59,18 @@ test("a headline that never finishes times out instead of holding the queue", as
   assert.equal((await load("GME")).sentimentStatus, "error");
   assert.equal((await load("GME")).sentimentStatus, "ready");
 });
+
+test("a slow model sends the headlines by the deadline and labels them for the next poll", async () => {
+  let release;
+  const load = createNewsSentimentLoader({ loadNews: async () => news, enabled: true, responseDeadlineMs: 20,
+    loadClassifier: () => new Promise((resolve) => { release = () => resolve(async () => [{ label: "negative" }]); }) });
+  const first = await load("GME");
+  assert.equal(first.sentimentStatus, "busy");
+  assert.equal(first.items[0].title, news.items[0].title);
+  assert.equal(first.items[0].sentiment, undefined);
+  release();
+  await new Promise((r) => setTimeout(r, 10));
+  const next = await load("GME");
+  assert.equal(next.sentimentStatus, "ready");
+  assert.equal(next.items[0].sentiment, "negative");
+});
