@@ -104,8 +104,10 @@ def bench(bars_dir=bars.DEFAULT_OUT, trades_dir=trades.DEFAULT_OUT, news_dir=new
         bc = results["bars"]["by_class"]
         verdicts["market rules"] = ", ".join(f"{c} {v['flagged']} of {v['episodes_with_bars']} flagged"
                                              for c, v in bc.items()) or "no episode had bars"
+        verdicts["opening hour baseline (#202)"] = results["bars"]["opening_hour"]["decision"]
     else:
         verdicts["market rules"] = "not measured: run real-fetch (bars) first"
+        verdicts["opening hour baseline (#202)"] = "not measured: run real-fetch (bars) first"
     report = {"verdicts": verdicts, **results}
     md = ["# Real-data benchmark", "", "Each opt-in setting stays off unless its line below says turn on.", ""]
     md += [f"- **{k}:** {v}" for k, v in verdicts.items()]

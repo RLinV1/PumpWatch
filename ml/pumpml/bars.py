@@ -183,24 +183,41 @@ def fetch(episodes, out_dir=DEFAULT_OUT, key=None, secret=None, feed=None, pad_d
 FIRST_HOUR_MIN_COVER = 1 / 6  # Ctx.MIN_FIRST_HOUR_COVER
 
 
-def hourly_baseline(volume: pd.Series, starts: pd.DatetimeIndex, step: int):
+OPEN_HOUR, OPEN_MINUTE = 9, 30  # Ctx.OPEN_HOUR, Ctx.OPEN_MINUTE: regular trading opens at 9:30 New York time
+
+
+def session_cover(hourly_index: pd.DatetimeIndex, first_minute: np.ndarray) -> np.ndarray:
+    """Ctx.sessionCover: 0.5 for the 9 o'clock New York hour when its first trade came at 9:30 or later (no
+    pre-market trades, so it held only the session's first 30 minutes), 1 for every other hour."""
+    ny = hourly_index.tz_convert(NY)
+    opening = (ny.hour == OPEN_HOUR) & (ny.minute == 0) & (first_minute >= OPEN_MINUTE) & (first_minute < 60)
+    return np.where(opening, (60 - OPEN_MINUTE) / 60, 1.0)
+
+
+def hourly_baseline(volume: pd.Series, starts: pd.DatetimeIndex, step: int, opening_half=True):
     """Volume a ``step``-minute window would hold at the trailing rate, and whether any history exists, per start.
 
     As Ctx.baseline does in the pipeline: completed clock hours with volume from the seven days before the window,
     divided by active hours only, so nights and weekends do not dilute it. The hour the data began in counts only for
-    the part it covers, and not at all under ten minutes."""
+    the part it covers, and not at all under ten minutes. The 9 o'clock New York hour counts as half an hour when its
+    first trade came at 9:30 or later (#202); ``opening_half=False`` gives the baseline from before that change, which
+    bars-bench reports beside it."""
     traded = volume[volume > 0]
     hourly = traded.resample("h").sum()
     hourly = hourly[hourly > 0]
     weights = np.ones(len(hourly))
     if len(hourly):
+        if opening_half:
+            first_min = traded.index.to_series().groupby(traded.index.floor("h")).min()
+            first_min = ((first_min - first_min.index) / pd.Timedelta(minutes=1)).reindex(hourly.index)
+            weights = session_cover(hourly.index, first_min.to_numpy())
         first = traded.index.min()
         cover = 1 - (first - first.floor("h")) / pd.Timedelta(hours=1)
         if hourly.index[0] == first.floor("h"):
             if cover < FIRST_HOUR_MIN_COVER:
                 hourly, weights = hourly.iloc[1:], weights[1:]
             else:
-                weights[0] = cover
+                weights[0] = min(weights[0], cover)
     lo = hourly.index.searchsorted(starts - pd.Timedelta(days=7))
     hi = hourly.index.searchsorted(starts.floor("h"))
     total = np.r_[0.0, hourly.to_numpy(dtype=float).cumsum()]
@@ -210,7 +227,7 @@ def hourly_baseline(volume: pd.Series, starts: pd.DatetimeIndex, step: int):
     return prior, active > 0
 
 
-def windows(bars: pd.DataFrame, minutes=5) -> pd.DataFrame:
+def windows(bars: pd.DataFrame, minutes=5, opening_half=True) -> pd.DataFrame:
     """5 minute windows per ticker with the pipeline's market features, then the 30 and 60 minute views.
     volumeRatio compares the window's volume with the trailing seven-day rate of active hours (see
     :func:`hourly_baseline`), as FeatureStage does, and is 1 until a completed hour with volume exists. A trailing
@@ -223,7 +240,7 @@ def windows(bars: pd.DataFrame, minutes=5) -> pd.DataFrame:
         w = pd.DataFrame({"first": r["open"].first(), "last": r["close"].last(), "volume": r["volume"].sum()})
         traded = w["first"].notna()
         w["return"] = np.where(traded, w["last"] / w["first"] - 1, 0.0)
-        prior, known = hourly_baseline(g["volume"], w.index, minutes)
+        prior, known = hourly_baseline(g["volume"], w.index, minutes, opening_half)
         w["volumeRatio"] = np.where(known, w["volume"] / np.maximum(1.0, prior), 1.0)
         w = w[traded].copy()
         w["ticker"] = t
@@ -263,11 +280,7 @@ def market_score(df: pd.DataFrame) -> np.ndarray:
     return np.max(np.vstack(scores), axis=0)
 
 
-def bench(bars_csv, episodes, level=FLAG_LEVEL) -> dict:
-    bars = pd.read_csv(bars_csv)
-    bars["timestamp"] = pd.to_datetime(bars["timestamp"], utc=True)
-    w = windows(bars)
-    w["score"] = market_score(w) if len(w) else []
+def _episodes(w: pd.DataFrame, episodes, level):
     rows = []
     for ep in episodes:
         # New York days, as trades-bench uses: 00:00 UTC is the previous evening in New York
@@ -285,8 +298,42 @@ def bench(bars_csv, episodes, level=FLAG_LEVEL) -> dict:
         rs = [r for r in rows if r["class"] == c]
         by_class[c] = {"episodes_with_bars": len(rs), "flagged": sum(r["flagged"] for r in rs),
                        "flag_rate": round(sum(r["flagged"] for r in rs) / len(rs), 3)}
+    return rows, by_class
+
+
+def opening_decision(half: dict, full: dict) -> str:
+    """Verdict on the #202 opening-hour baseline, written before any real run: keep it unless counting the opening
+    hour as a full hour (the old baseline) flags more pump episodes without flagging more of the other classes. The
+    shipped baseline is never lower than the old one, so it can only flag fewer episodes, never more."""
+    def count(by_class, pumps):
+        return sum(v["flagged"] for c, v in by_class.items() if (c == "pump") == pumps)
+    if not half.get("pump", {}).get("episodes_with_bars"):
+        return "not measured: no pump episode has minute bars (Yahoo keeps the last 30 days only)"
+    hp, fp, hn, fn = count(half, True), count(full, True), count(half, False), count(full, False)
+    line = (f"half-hour opening (shipped) flags {hp} pump and {hn} other episodes; full hour (before #202) "
+            f"{fp} and {fn}")
+    if fp > hp and fn <= hn:
+        return line + ": revisit, the old baseline caught more pumps at no false-flag cost"
+    return line + ": keep"
+
+
+def bench(bars_csv, episodes, level=FLAG_LEVEL) -> dict:
+    bars = pd.read_csv(bars_csv)
+    bars["timestamp"] = pd.to_datetime(bars["timestamp"], utc=True)
+    w = windows(bars)
+    w["score"] = market_score(w) if len(w) else []
+    rows, by_class = _episodes(w, episodes, level)
+    old = windows(bars, opening_half=False)
+    old["score"] = market_score(old) if len(old) else []
+    old_rows, old_by_class = _episodes(old, episodes, level)
+    was = {r["id"]: r for r in old_rows}
+    changed = [{"id": r["id"], "class": r["class"], "max_score": r["max_score"],
+                "max_score_full_hour": was[r["id"]]["max_score"]}
+               for r in rows if r["id"] in was and r["flagged"] != was[r["id"]]["flagged"]]
+    opening = {"full_hour_by_class": old_by_class, "flag_changed": changed,
+               "decision": opening_decision(by_class, old_by_class)}
     return {"bars": str(bars_csv), "level": level, "episodes_total": len(episodes), "episodes_with_bars": len(rows),
-            "by_class": by_class, "episodes": rows}
+            "by_class": by_class, "episodes": rows, "opening_hour": opening}
 
 
 def markdown(r: dict) -> str:
@@ -294,4 +341,10 @@ def markdown(r: dict) -> str:
              "| Class | Episodes with bars | Flagged | Rate |", "| --- | --- | --- | --- |"]
     for c, v in r["by_class"].items():
         lines.append(f"| {c} | {v['episodes_with_bars']} | {v['flagged']} | {v['flag_rate']:.0%} |")
+    if "opening_hour" in r:
+        o = r["opening_hour"]
+        lines += ["", f"Opening hour in the volume baseline: {o['decision']}."]
+        if o["flag_changed"]:
+            lines.append("Episodes whose flag differs: " + ", ".join(
+                f"{e['id']} ({e['class']}, {e['max_score_full_hour']:.0f} to {e['max_score']:.0f})" for e in o["flag_changed"]))
     return "\n".join(lines)

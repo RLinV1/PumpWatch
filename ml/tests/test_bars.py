@@ -3,6 +3,7 @@ import json
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from pumpml import bars as B
 
@@ -83,9 +84,41 @@ def test_the_open_is_not_a_surge_every_morning():
     day2 = _bars("FLAT", [10.0] * 390, [1_000] * 390, start="2024-01-05T14:30:00Z")
     w = B.windows(pd.concat([day1, day2]))
     second = w[w.window_end > pd.Timestamp("2024-01-05T00:00:00Z")]
-    # the trailing sixty minutes read 12 at 09:35; the pipeline's baseline is within a few percent of 1 all day (each
-    # 09:30 open hour holds 30 minutes but counts as an hour there too, which lowers the rate a little)
-    assert second["volumeRatio"].between(0.9, 1.1).all()
+    # the trailing sixty minutes read 12 at 09:35; the pipeline's baseline reads 1 all day, since each 09:30 open
+    # hour holds 30 minutes and counts as half an hour (Ctx.sessionCover)
+    assert np.allclose(second["volumeRatio"], 1.0)
+    old = B.windows(pd.concat([day1, day2]), opening_half=False)
+    old = old[old.window_end > pd.Timestamp("2024-01-05T00:00:00Z")]
+    assert old["volumeRatio"].between(1.0, 1.1).all() and old["volumeRatio"].max() > 1.05
+
+
+def _rate(vol, at):
+    prior, known = B.hourly_baseline(vol, pd.DatetimeIndex([pd.Timestamp(at)]), 1)
+    assert known[0]
+    return prior[0]
+
+
+def _minutes(start, n, size):
+    return pd.Series([float(size)] * n, index=pd.date_range(start, periods=n, freq="1min"))
+
+
+def test_the_opening_hour_counts_as_half_an_hour_as_ctx_does():
+    # CtxOpeningHourTest: Jan 2, 9:30 New York is 14:30 UTC. One share at 05:00 (data began early), then 10 a minute
+    vol = pd.concat([_minutes("2026-01-02T05:00:00Z", 1, 1), _minutes("2026-01-02T14:30:00Z", 90, 10)])
+    # hours 05 (1 share, a full hour), 14 (300 shares, half an hour) and 15 (600 shares): 901 over 2.5 hours
+    assert _rate(vol, "2026-01-02T16:00:00Z") == pytest.approx(901 / 2.5 / 60)
+
+
+def test_summer_time_moves_the_opening_hour():
+    vol = pd.concat([_minutes("2026-07-01T05:00:00Z", 60, 10), _minutes("2026-07-01T13:30:00Z", 30, 10)])
+    assert _rate(vol, "2026-07-01T15:00:00Z") == pytest.approx(10.0)  # 13:30 UTC is 9:30 in New York in July
+    winter = pd.concat([_minutes("2026-01-02T05:00:00Z", 60, 10), _minutes("2026-01-02T13:30:00Z", 30, 10)])
+    assert _rate(winter, "2026-01-02T15:00:00Z") == pytest.approx(900 / 2 / 60)  # 8:30 in January: an ordinary hour
+
+
+def test_pre_market_trades_keep_the_opening_hour_full():
+    vol = pd.concat([_minutes("2026-01-02T05:00:00Z", 60, 10), _minutes("2026-01-02T14:10:00Z", 50, 12)])
+    assert _rate(vol, "2026-01-02T15:00:00Z") == pytest.approx((600 + 600) / 2 / 60)
 
 
 def test_the_hour_data_began_in_counts_for_the_minutes_it_covers():
@@ -95,3 +128,33 @@ def test_the_hour_data_began_in_counts_for_the_minutes_it_covers():
     late = pd.Series([9_000.0] * 2, index=pd.date_range("2024-01-05T14:58:00Z", periods=2, freq="1min"))
     prior, known = B.hourly_baseline(late, pd.DatetimeIndex([pd.Timestamp("2024-01-05T16:00:00Z")]), 5)
     assert not known[0]  # two minutes is too little to call a rate
+
+
+def test_bench_reports_the_opening_hour_baseline_beside_the_old_one(tmp_path):
+    # a pump that starts at the open on its second day: both baselines see it, and the report says so
+    rows = []
+    for day in ("2024-01-04", "2024-01-05"):
+        start = pd.Timestamp(f"{day}T14:30:00Z")
+        for m in range(390):
+            pump = day == "2024-01-05" and 5 <= m < 40
+            price = 1.0 * (1 + 0.02 * (m - 4)) if pump else (1.7 if day == "2024-01-05" and m >= 40 else 1.0)
+            rows.append({"ticker": "PMP", "timestamp": start + pd.Timedelta(minutes=m), "open": price, "high": price,
+                         "low": price, "close": price * (1.02 if pump else 1.0), "volume": 50_000 if pump else 1_000})
+    pd.DataFrame(rows).to_csv(tmp_path / "bars.csv", index=False)
+    eps = [{"id": "P1", "ticker": "PMP", "class": "pump", "start": "2024-01-05", "end": "2024-01-05"}]
+    r = B.bench(tmp_path / "bars.csv", eps)
+    o = r["opening_hour"]
+    assert o["full_hour_by_class"]["pump"]["flagged"] == r["by_class"]["pump"]["flagged"] == 1
+    assert o["flag_changed"] == [] and o["decision"].endswith(": keep")
+    assert "Opening hour in the volume baseline" in B.markdown(r)
+
+
+def test_the_opening_decision_only_asks_to_revisit_when_the_old_baseline_does_strictly_better():
+    half = {"pump": {"episodes_with_bars": 5, "flagged": 3}, "control": {"episodes_with_bars": 4, "flagged": 1}}
+    more_pumps = {"pump": {"flagged": 4}, "control": {"flagged": 1}}
+    assert B.opening_decision(half, more_pumps).endswith("revisit, the old baseline caught more pumps at no "
+                                                         "false-flag cost")
+    more_both = {"pump": {"flagged": 4}, "control": {"flagged": 1}, "news_mover": {"flagged": 1}}
+    assert B.opening_decision(half, more_both).endswith(": keep")
+    assert B.opening_decision(half, half).endswith(": keep")
+    assert B.opening_decision({"control": {"episodes_with_bars": 2, "flagged": 0}}, {}).startswith("not measured")
