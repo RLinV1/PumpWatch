@@ -112,7 +112,7 @@ class RetentionJobDbTest {
             jdbc.update("""
                     INSERT INTO api_scores (run_id, topic, kafka_partition, kafka_offset, ticker, window_end, score,
                       model_version, ingest_time) VALUES ('live', 't', 0, ?, 'GME', now() - ?::interval, 50, 'rules-1', now())""",
-                    100 + i, i == 2 ? "1 day" : "8 days");
+                    100 + i, i == 2 ? "1 day" : (8 + i) + " days");
         }
         var out = new RetentionJob(jdbc, Clock.systemUTC(), 0, 0, 0, Duration.ofMinutes(90)).purge();
         assertThat(out).containsEntry("live scores", 2);
