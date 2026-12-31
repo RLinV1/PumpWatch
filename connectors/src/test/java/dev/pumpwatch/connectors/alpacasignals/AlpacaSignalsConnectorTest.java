@@ -193,4 +193,37 @@ class AlpacaSignalsConnectorTest {
         c.poll(NOW, (t, k, r) -> sent.add(new Sent(t, k, r)));
         assertThat(sent).extracting(Sent::topic).containsExactly(Topics.OPTIONS_ACTIVITY);
     }
+
+    @Test
+    void anUnreadableTimeSkipsOneItemNotTheCycle() throws Exception {
+        String bars = BARS.replace("\"t\":\"2026-03-02T05:00:00Z\"", "\"t\":\"yesterday\"");
+        String snaps = SNAPS_1.replace("\"dailyBar\":{\"t\":\"2026-03-04T05:00:00Z\",\"c\":0.05",
+                "\"dailyBar\":{\"c\":0.05").replace("\"next_page_token\":\"p2\"", "\"next_page_token\":null");
+        var fetched = new java.util.concurrent.atomic.AtomicInteger();
+        HttpTradeHistory.Http http = (uri, key, secret) -> {
+            String p = uri.getPath();
+            return new HttpTradeHistory.Response(200, p.equals("/v2/stocks/bars") ? bars
+                    : p.equals("/v2/options/contracts") ? CONTRACTS : snaps, null);
+        };
+        var data = new HttpMarketData(http, props(true), new RateLimiter(6000, Clock.systemUTC()), Clock.systemUTC());
+        data.onFetched(fetched::incrementAndGet);
+        var c = new AlpacaSignalsConnector(props(true), List.of("ABC"), data, null, Clock.systemUTC());
+        var sent = new ArrayList<Sent>();
+        c.poll(NOW, (t, k, r) -> sent.add(new Sent(t, k, r)));
+        assertThat(sent).filteredOn(s -> s.topic().equals(Topics.DAILY_BARS)).extracting(s -> ((DailyBar) s.record()).day())
+                .containsExactly("2026-03-03");
+        var o = (OptionsActivity) sent.stream().filter(s -> s.topic().equals(Topics.OPTIONS_ACTIVITY)).findFirst()
+                .orElseThrow().record();
+        assertThat(o.putVolume()).as("a put bar with no time is not today's").isZero();
+        assertThat(fetched.get()).as("every response counts as a fetch for health").isEqualTo(3);
+    }
+
+    @Test
+    void timesThatAreNotInstantsReadAsMissing() throws Exception {
+        var m = dev.pumpwatch.common.Json.newMapper();
+        assertThat(HttpMarketData.time(m.readTree("{\"t\":\"2026-03-04T05:00:00Z\"}"))).isEqualTo(Instant.parse("2026-03-04T05:00:00Z"));
+        assertThat(HttpMarketData.time(m.readTree("{\"t\":12}"))).isNull();
+        assertThat(HttpMarketData.time(m.readTree("{\"t\":\"soon\"}"))).isNull();
+        assertThat(HttpMarketData.time(m.readTree("{}"))).isNull();
+    }
 }

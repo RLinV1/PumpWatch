@@ -46,6 +46,14 @@ public final class ConnectorPublisher implements AutoCloseable {
 
     private static final Logger log = LoggerFactory.getLogger(ConnectorPublisher.class);
 
+    /**
+     * Largest payload sent as is. The producer keeps Kafka's 1 MB max.request.size, and a record over it used to fail
+     * on every retry and hold the whole outbox behind it. Larger records go to the dead-letter topic, cut to
+     * {@link #DEAD_LETTER_PAYLOAD_CHARS}.
+     */
+    static final int MAX_RECORD_BYTES = 512 * 1024;
+    static final int DEAD_LETTER_PAYLOAD_CHARS = 4096;
+
     private final String name;
     private final OutboxStore outbox;
     private final Sender sender;
@@ -83,11 +91,28 @@ public final class ConnectorPublisher implements AutoCloseable {
     public boolean offer(String topic, String key, Object record) {
         if (!isAcceptingRecords()) return false;
         String json = Json.toJson(record);
-        List<String> problems = problems(record);
+        List<String> problems = new ArrayList<>(problems(record));
+        int bytes = json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+        if (bytes > MAX_RECORD_BYTES) problems.add("record is " + bytes + " bytes, over the " + MAX_RECORD_BYTES + " byte limit");
         if (problems.isEmpty()) return add(topic, key, json);
+        return add(Topics.INGEST_DLQ, key, deadLetter(topic, String.join("; ", problems), json));
+    }
+
+    private String deadLetter(String topic, String reason, String payload) {
         Instant now = clock.instant();
-        var dl = new DeadLetter(topic, String.join("; ", problems), json, now, now, SchemaVersions.DEAD_LETTER);
-        return add(Topics.INGEST_DLQ, key, Json.toJson(dl));
+        String kept = payload.length() > DEAD_LETTER_PAYLOAD_CHARS ? payload.substring(0, DEAD_LETTER_PAYLOAD_CHARS) : payload;
+        return Json.toJson(new DeadLetter(topic, reason, kept, now, now, SchemaVersions.DEAD_LETTER));
+    }
+
+    /** A send the broker will refuse however often it is retried, so the row must leave the outbox. */
+    static boolean permanent(Throwable ex) {
+        for (Throwable t = ex; t != null; t = t.getCause()) {
+            if (t instanceof org.apache.kafka.common.errors.RecordTooLargeException
+                    || t instanceof org.apache.kafka.common.errors.InvalidTopicException
+                    || t instanceof org.apache.kafka.common.errors.SerializationException) return true;
+            if (t.getCause() == t) break;
+        }
+        return false;
     }
 
     private boolean add(String topic, String key, String payload) {
@@ -168,6 +193,15 @@ public final class ConnectorPublisher implements AutoCloseable {
                 ok = false;
                 break;
             } catch (Exception ex) {
+                var done = batch.get(acked.size());
+                if (permanent(ex) && !done.topic().equals(Topics.INGEST_DLQ)) {
+                    // a refused record would block every row behind it forever: dead-letter it and go on
+                    log.warn("[{}] broker refused a record for {}, sending it to the dead-letter topic: {}", name,
+                            done.topic(), ex.toString());
+                    add(Topics.INGEST_DLQ, done.key(), deadLetter(done.topic(), "broker refused: " + ex, done.payload()));
+                    acked.add(done.id());
+                    continue;
+                }
                 ok = false;
                 log.warn("[{}] broker did not acknowledge, keeping {} records: {}", name, size.get(), ex.toString());
                 break;

@@ -100,13 +100,17 @@ public final class RssSource implements NewsSource {
         sink.fetched();
     }
 
+    static final int MAX_HEADLINE_CHARS = 1000;
+
     private ArticleRecord normalize(String source, RssParser.Item i) {
         String id = i.guid() != null ? i.guid() : i.link();
         Instant time = parseDate(i.pubDate());
         if (id == null || time == null) return null;
         Instant now = clock.instant();
         if (time.isAfter(now)) time = now; // an embargoed item or a wrong zone would fail the ingest skew check
-        String headline = i.title() == null ? "" : i.title();
+        String headline = i.title() == null ? "" : i.title().strip();
+        // a feed can carry a title of megabytes; a headline is a line, and the record must fit the broker's size limit
+        if (headline.length() > MAX_HEADLINE_CHARS) headline = headline.substring(0, MAX_HEADLINE_CHARS);
         var tickers = tickers(headline + " " + (i.description() == null ? "" : i.description()));
         return new ArticleRecord(SchemaVersions.ARTICLE, time, clock.instant(), source, id, headline, i.link(), tickers,
                 Fingerprints.fingerprint(headline));

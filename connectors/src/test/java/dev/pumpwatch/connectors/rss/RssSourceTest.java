@@ -114,6 +114,16 @@ class RssSourceTest {
     }
 
     @Test
+    void aHugeTitleIsCutToOneHeadline() throws Exception {
+        String title = "ABCD " + "x".repeat(300_000);
+        script.put(FEED, List.of(ok(rss(item("g-1", title, "(NASDAQ: ABCD)", "Fri, 02 Jan 2026 15:00:00 GMT")), null, null)));
+        source(FEED).run(sink);
+        var a = articles().get(0);
+        assertThat(a.headline()).hasSize(RssSource.MAX_HEADLINE_CHARS).startsWith("ABCD x");
+        assertThat(sent.get(0).topic()).isEqualTo(Topics.RAW_NEWS);
+    }
+
+    @Test
     void aStopMidFeedKeepsTheOldValidatorsSoTheSkippedItemsAreFetchedAgain() throws Exception {
         store.save(FEED, new FeedState("\"e0\"", null));
         script.put(FEED, List.of(ok(rss(item("g-1", "ABCD Wins Contract", "(NASDAQ: ABCD)",

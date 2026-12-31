@@ -191,4 +191,54 @@ class ConnectorPublisherTest {
         assertThat(second.drainOnce()).isFalse();
         assertThat(outbox.count("alpaca")).isEqualTo(2);
     }
+
+    private dev.pumpwatch.common.ArticleRecord article(String headline) {
+        var now = clock.instant();
+        return new dev.pumpwatch.common.ArticleRecord(SchemaVersions.ARTICLE, now, now, "rss:x", "1", headline,
+                "https://example.com/a", List.of("AAA"), "f");
+    }
+
+    @Test
+    void aRecordOverTheSizeLimitIsDeadLetteredInsteadOfBlockingTheOutbox() {
+        var p = publisher(10);
+        assertThat(p.offer(Topics.RAW_NEWS, "AAA", article("x".repeat(ConnectorPublisher.MAX_RECORD_BYTES)))).isTrue();
+        assertThat(p.offer(Topics.TICKS, "AAA", tick("AAA", 1, 1))).isTrue();
+        assertThat(p.drainOnce()).isTrue();
+        assertThat(sender.sent).extracting(Sent::topic).containsExactly(Topics.INGEST_DLQ, Topics.TICKS);
+        var dl = Json.fromJson(sender.sent.getFirst().value(), DeadLetter.class);
+        assertThat(dl.sourceTopic()).isEqualTo(Topics.RAW_NEWS);
+        assertThat(dl.reason()).contains("byte limit");
+        assertThat(dl.originalPayload()).hasSize(ConnectorPublisher.DEAD_LETTER_PAYLOAD_CHARS);
+    }
+
+    @Test
+    void aSendTheBrokerRefusesForGoodIsDeadLetteredAndTheRowsBehindItStillGo() {
+        var refused = new java.util.concurrent.atomic.AtomicBoolean(true);
+        var props = new PumpwatchKafkaProperties(10, Duration.ofMinutes(2), Duration.ofSeconds(10), 5, 10, 100,
+                Duration.ofMillis(1), Duration.ofMillis(5), Duration.ofSeconds(60), Duration.ofSeconds(120));
+        var sent = new CopyOnWriteArrayList<Sent>();
+        ConnectorPublisher.Sender s = (topic, key, value) -> {
+            if (topic.equals(Topics.TICKS) && refused.getAndSet(false))
+                return CompletableFuture.failedFuture(new RuntimeException("send failed",
+                        new org.apache.kafka.common.errors.RecordTooLargeException("too large")));
+            sent.add(new Sent(topic, key, value));
+            return CompletableFuture.completedFuture(null);
+        };
+        var p = new ConnectorPublisher("alpaca", outbox, s, props, meters, clock);
+        p.offer(Topics.TICKS, "AAA", tick("AAA", 1, 1));
+        p.offer(Topics.TICKS, "BBB", tick("BBB", 1, 2));
+        assertThat(p.drainOnce()).isTrue(); // the refused row left; the send stopped there, as for any failed send
+        assertThat(p.drainOnce()).isTrue();
+        assertThat(sent).extracting(Sent::topic).containsExactly(Topics.TICKS, Topics.INGEST_DLQ);
+        assertThat(sent.getFirst().key()).isEqualTo("BBB");
+        assertThat(Json.fromJson(sent.get(1).value(), DeadLetter.class).reason()).contains("broker refused");
+        assertThat(p.bufferSize()).isZero();
+    }
+
+    @Test
+    void anOrdinaryBrokerFailureIsNotPermanent() {
+        assertThat(ConnectorPublisher.permanent(new RuntimeException("broker down"))).isFalse();
+        assertThat(ConnectorPublisher.permanent(new java.util.concurrent.ExecutionException(
+                new org.apache.kafka.common.errors.TimeoutException("t")))).isFalse();
+    }
 }

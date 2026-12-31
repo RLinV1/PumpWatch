@@ -7,8 +7,9 @@ import java.util.regex.Pattern;
 
 /** Keeps a post if it has a watchlist cashtag, or a watchlist ticker (upper case) plus a finance term. */
 final class PostFilter {
-    private static final Pattern CASHTAG = Pattern.compile("(?<![\\w$])\\$([A-Za-z]{1,5})\\b");
-    private static final Pattern WORD = Pattern.compile("\\b[A-Z]{1,5}\\b");
+    /** A cashtag with an optional share class, as TickerLinker reads it later: $BRK.B is BRK.B, not BRK. */
+    private static final Pattern CASHTAG = Pattern.compile("(?<![\\w$])\\$([A-Za-z]{1,5}(?:\\.[A-Za-z]{1,2})?)(?![A-Za-z0-9])");
+    private static final Pattern WORD = Pattern.compile("\\b[A-Z]{1,5}(?:\\.[A-Z]{1,2})?(?![A-Za-z0-9])");
 
     private final Set<String> tickers;
     private final List<String> terms;
@@ -20,11 +21,18 @@ final class PostFilter {
 
     boolean keep(String text) {
         var m = CASHTAG.matcher(text);
-        while (m.find()) if (tickers.contains(m.group(1).toUpperCase(Locale.ROOT))) return true;
+        while (m.find()) if (watched(m.group(1).toUpperCase(Locale.ROOT))) return true;
         var lower = text.toLowerCase(Locale.ROOT);
         if (terms.stream().noneMatch(lower::contains)) return false;
         var w = WORD.matcher(text);
-        while (w.find()) if (tickers.contains(w.group())) return true;
+        while (w.find()) if (watched(w.group())) return true;
         return false;
+    }
+
+    /** The symbol as written, or without its share class ("$GME.U" still reads as GME when only GME is watched). */
+    private boolean watched(String symbol) {
+        if (tickers.contains(symbol)) return true;
+        int dot = symbol.indexOf('.');
+        return dot > 0 && tickers.contains(symbol.substring(0, dot));
     }
 }
