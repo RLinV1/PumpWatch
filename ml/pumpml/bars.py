@@ -186,6 +186,14 @@ FIRST_HOUR_MIN_COVER = 1 / 6  # Ctx.MIN_FIRST_HOUR_COVER
 OPEN_HOUR, OPEN_MINUTE = 9, 30  # Ctx.OPEN_HOUR, Ctx.OPEN_MINUTE: regular trading opens at 9:30 New York time
 
 
+def regular_session(index: pd.DatetimeIndex) -> np.ndarray:
+    """Session.regular in the pipeline: 9:30 to 16:00 New York time on weekdays. Pre-market and after-hours bars stay
+    out of the volume baseline, as they do live."""
+    ny = index.tz_convert(NY)
+    minute = ny.hour * 60 + ny.minute
+    return np.asarray((ny.dayofweek < 5) & (minute >= 9 * 60 + 30) & (minute < 16 * 60))
+
+
 def session_cover(hourly_index: pd.DatetimeIndex, first_minute: np.ndarray) -> np.ndarray:
     """Ctx.sessionCover: 0.5 for the 9 o'clock New York hour when its first trade came at 9:30 or later (no
     pre-market trades, so it held only the session's first 30 minutes), 1 for every other hour."""
@@ -199,10 +207,11 @@ def hourly_baseline(volume: pd.Series, starts: pd.DatetimeIndex, step: int, open
 
     As Ctx.baseline does in the pipeline: completed clock hours with volume from the seven days before the window,
     divided by active hours only, so nights and weekends do not dilute it. The hour the data began in counts only for
-    the part it covers, and not at all under ten minutes. The 9 o'clock New York hour counts as half an hour when its
-    first trade came at 9:30 or later (#202); ``opening_half=False`` gives the baseline from before that change, which
+    the part it covers, and not at all under ten minutes. Only regular-session bars count (pre-market and after-hours
+    trading is thin and made the rate read low). The 9 o'clock New York hour counts as half an hour when its first
+    trade came at 9:30 or later (#202); ``opening_half=False`` gives the baseline from before that change, which
     bars-bench reports beside it."""
-    traded = volume[volume > 0]
+    traded = volume[(volume > 0) & regular_session(volume.index)]
     hourly = traded.resample("h").sum()
     hourly = hourly[hourly > 0]
     weights = np.ones(len(hourly))

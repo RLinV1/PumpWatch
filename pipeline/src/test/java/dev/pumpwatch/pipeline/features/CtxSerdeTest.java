@@ -16,7 +16,9 @@ class CtxSerdeTest {
     /** A busy ticker's context: a week of hour buckets and a day of catalysts. */
     static Ctx busy() {
         Ctx c = Ctx.EMPTY;
-        for (int h = 0; h < 168; h++) c = c.add(Agg.trade(T0 + h * Ctx.HOUR_MS + 1234, 10, 100 + h));
+        // a mention every hour keeps all 168 buckets; only the session hours carry volume
+        for (int h = 0; h < 168; h++) c = c.add(Agg.trade(T0 + h * Ctx.HOUR_MS + 1234, 10, 100 + h))
+                .add(Agg.mention(T0 + h * Ctx.HOUR_MS + 2000, "m" + h, false, (long) h));
         c = c.add(Agg.mention(T0 + 3_000, "a", false, 1L));
         c = c.add(Agg.catalyst(new Cat(T0 + 167 * Ctx.HOUR_MS, Cat.FILING, "sec", List.of("8.01", "2.02"),
                 Instant.parse("2026-01-08T00:00:01.5Z"))));

@@ -98,7 +98,8 @@ public final class SignalRules {
         double price = t.price().doubleValue(), notional = price * t.size();
         List<Day> prior = new ArrayList<>(); // newest first, before today
         for (int i = s.days().size() - 1; i >= 0; i--) if (s.days().get(i).day().compareTo(today) < 0) prior.add(s.days().get(i));
-        State next = new State(addTrade(s.days(), today, price, notional), s.hour(), s.fired());
+        boolean setsClose = !dev.pumpwatch.pipeline.features.Session.afterClose(t.eventTime().toEpochMilli());
+        State next = new State(addTrade(s.days(), today, price, notional, setsClose), s.hour(), s.fired());
         List<Signal> out = new ArrayList<>();
         Instant at = t.eventTime();
 
@@ -201,12 +202,17 @@ public final class SignalRules {
         return known.size() < MIN_HISTORY_DAYS ? 0 : known.stream().mapToDouble(Day::dollars).average().orElse(0);
     }
 
-    private static List<Day> addTrade(List<Day> days, String today, double price, double notional) {
+    /**
+     * An after-hours print (setsClose false) adds its dollars and can set the high, but keeps the close at the last
+     * session price: "since the last close" run-ups compared today's price with a thin evening print.
+     */
+    private static List<Day> addTrade(List<Day> days, String today, double price, double notional, boolean setsClose) {
         List<Day> out = new ArrayList<>(days);
         for (int i = 0; i < out.size(); i++) {
             Day d = out.get(i);
             if (!d.day().equals(today)) continue;
-            if (!d.bar()) out.set(i, new Day(today, price, d.dollars() + notional, false, Math.max(d.high(), price)));
+            if (!d.bar()) out.set(i, new Day(today, setsClose ? price : d.close(), d.dollars() + notional, false,
+                    Math.max(d.high(), price)));
             return out;
         }
         out.add(new Day(today, price, notional, false, price));

@@ -12,9 +12,10 @@ import org.apache.kafka.streams.StreamsConfig;
 import org.apache.kafka.streams.Topology;
 import org.apache.kafka.streams.TopologyTestDriver;
 
-/** Test fixtures shared by the stage tests. All times are minutes:seconds after 2026-01-01T00:00:00Z. */
+/** Test fixtures shared by the stage tests. All times are minutes:seconds after 2026-01-06T15:00:00Z, 10:00 in New York on a Tuesday, so trades fall in the
+ * regular session that the volume baseline counts. */
 public final class Fx {
-    public static final Instant T0 = Instant.parse("2026-01-01T00:00:00Z");
+    public static final Instant T0 = Instant.parse("2026-01-06T15:00:00Z");
 
     private Fx() {}
 
