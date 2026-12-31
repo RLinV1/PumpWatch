@@ -86,7 +86,8 @@ export type OutcomeBand = { horizonMinutes: number; band: string; flags: number;
   medianReturn: number; medianPeakReturn: number; noTrade: number };
 export type OutcomeSummary = { days: number; since: string; bands: OutcomeBand[] };
 export const OUTCOME_HORIZONS = [60, 1440, 7200] as const;
-export const OUTCOME_BANDS = ["60-79", "80-99", "100+"] as const;
+// "under 60" appears only when the flag level is set below 60
+export const OUTCOME_BANDS = ["under 60", "60-79", "80-99", "100+"] as const;
 
 const count = (n: unknown) => Number.isInteger(n) && (n as number) >= 0;
 export function validOutcomeSummary(d: OutcomeSummary): boolean {

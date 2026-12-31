@@ -16,9 +16,9 @@ import org.springframework.stereotype.Component;
 
 /**
  * Nightly cleanup of data nothing reads any more. Each setting is in days, and 0 keeps everything of that kind.
- * Live flags and flag outcomes are never deleted, because the track record is built from them. Live scores have
- * their own 7-day purge in {@link ReadRepository#purgeOldLiveScores()}. Deletes run in batches so a big backlog never
- * holds a long lock against ingest.
+ * Live flags and flag outcomes are never deleted, because the track record is built from them. Live scores are
+ * kept {@link ReadRepository#SCORE_RETENTION_DAYS} days whatever the settings. Deletes run in batches so a big backlog
+ * never holds a long lock against ingest.
  */
 @Component
 public class RetentionJob {
@@ -69,6 +69,9 @@ public class RetentionJob {
     Map<String, Integer> purge() {
         Instant now = clock.instant();
         var out = new LinkedHashMap<String, Integer>();
+        // live scores are never read after a week; batched like the rest so a backlog never holds long locks
+        Timestamp scoreCut = Timestamp.from(now.minus(Duration.ofDays(ReadRepository.SCORE_RETENTION_DAYS)));
+        out.put("live scores", batched("api_scores", "run_id = 'live' AND window_end < ?", scoreCut));
         if (replayDays > 0) {
             Timestamp cut = Timestamp.from(now.minus(Duration.ofDays(replayDays)));
             out.put("replay scores", batched("api_scores", "run_id <> 'live' AND ingest_time < ?", cut));

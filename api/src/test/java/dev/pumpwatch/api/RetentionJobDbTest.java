@@ -105,4 +105,17 @@ class RetentionJobDbTest {
         new RetentionJob(jdbc, Clock.systemUTC(), 30, 30, 90, Duration.ofMinutes(90)).purge();
         assertThat(count("SELECT COUNT(*) FROM api_flags WHERE run_id = 'run-x'")).isEqualTo(1);
     }
+
+    @Test
+    void liveScoresOlderThanAWeekGoWhateverTheSettings() {
+        for (int i = 0; i < 3; i++) {
+            jdbc.update("""
+                    INSERT INTO api_scores (run_id, topic, kafka_partition, kafka_offset, ticker, window_end, score,
+                      model_version, ingest_time) VALUES ('live', 't', 0, ?, 'GME', now() - ?::interval, 50, 'rules-1', now())""",
+                    100 + i, i == 2 ? "1 day" : (8 + i) + " days");
+        }
+        var out = new RetentionJob(jdbc, Clock.systemUTC(), 0, 0, 0, Duration.ofMinutes(90)).purge();
+        assertThat(out).containsEntry("live scores", 2);
+        assertThat(count("SELECT COUNT(*) FROM api_scores WHERE run_id = 'live' AND kafka_offset >= 100")).isEqualTo(1);
+    }
 }

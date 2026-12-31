@@ -45,6 +45,7 @@ class AlertServiceTest {
         final Map<Long, Instant> sending = new HashMap<>();
         final Map<Long, String> payloads = new HashMap<>();
         final List<Instant> singles = new ArrayList<>();
+        final List<Instant> digests = new ArrayList<>();
         long seq;
 
         public List<FlagView> pendingFlags(String ch, Instant since, int limit) {
@@ -52,6 +53,7 @@ class AlertServiceTest {
         }
         public Map<String, Instant> lastAlerted(String ch) { return last.getOrDefault(ch, Map.of()); }
         public int singlesSince(String ch, Instant since) { return (int) singles.stream().filter(i -> !i.isBefore(since)).count(); }
+        public int digestsSince(String ch, Instant since) { return (int) digests.stream().filter(i -> !i.isBefore(since)).count(); }
         boolean decide(String ch, FlagView f, boolean alerted) {
             if (!ledger.add(ch + f.id())) return false;
             if (alerted) last.computeIfAbsent(ch, k -> new HashMap<>()).merge(f.ticker(), f.raisedAt(), (a, b) -> a.isAfter(b) ? a : b);
@@ -67,7 +69,7 @@ class AlertServiceTest {
         public void enqueueDigest(String ch, List<FlagView> fs, String payload, Instant now) {
             boolean any = false;
             for (var f : fs) any |= decide(ch, f, true);
-            if (any) out(ch, payload, now);
+            if (any) { digests.add(now); out(ch, payload, now); }
         }
         public void suppress(String ch, List<FlagView> fs) { fs.forEach(f -> decide(ch, f, false)); }
         public List<Due> due(Instant now, int perChannel) {
@@ -258,6 +260,31 @@ class AlertServiceTest {
         new AlertService(store, (u, m) -> { posts.add(m); return 204; }, props(2), new MutableClock()).tick();
         assertThat(posts).hasSize(3); // 2 singles + 1 digest
         assertThat(posts.get(2)).contains("digest").contains("CCC 72").contains("DDD 73").doesNotContain("AAA 75");
+    }
+
+    @Test
+    void aLongBurstGetsOneDigestAMinuteNotOneEveryTick() {
+        var store = new FakeStore();
+        var clock = new MutableClock();
+        var posts = new ArrayList<String>();
+        var svc = new AlertService(store, (u, m) -> { posts.add(m); return 204; }, props(2), clock);
+        for (int i = 0; i < 2; i++) store.flags.add(flag(i + 1, "T" + i, clock.now, 70));
+        svc.tick(); // the minute's two singles
+        for (int i = 0; i < 12; i++) { // then a new flag every 5 seconds for a minute
+            clock.now = clock.now.plusSeconds(5);
+            store.flags.add(flag(10 + i, "N" + i, clock.now, 70));
+            svc.tick();
+        }
+        assertThat(posts.stream().filter(p -> p.contains("digest"))).hasSize(1); // at 5 s, not one every tick
+        assertThat(posts).hasSize(3);
+        clock.now = clock.now.plusSeconds(10); // past the minute: two singles again, and one digest for the rest
+        svc.tick();
+        var digests = posts.stream().filter(p -> p.contains("digest")).toList();
+        assertThat(digests).hasSize(2);
+        assertThat(digests.get(0)).contains("N0 70").doesNotContain("N1 70");
+        assertThat(posts.subList(3, 5)).allSatisfy(p -> assertThat(p).doesNotContain("digest"));
+        assertThat(digests.get(1)).contains("N3 70").contains("N11 70").doesNotContain("N1 70");
+        assertThat(store.pendingFlags(AlertProperties.channel(0), clock.now.minus(Duration.ofHours(1)), 100)).isEmpty();
     }
 
     @Test

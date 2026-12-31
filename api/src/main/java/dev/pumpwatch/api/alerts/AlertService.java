@@ -69,7 +69,9 @@ public class AlertService {
                     store.lastAlertedScores(ch, since), props.escalationMargin(), store.singlesSince(ch, now.minusSeconds(60)),
                     props.cooldown(), props.maxPerMinute());
             plan.singles().forEach(f -> store.enqueueSingle(ch, f, AlertMessages.single(f, props.linkBase()), now));
-            if (!plan.digest().isEmpty())
+            // One digest a minute per channel: the flags past max-per-minute wait undecided and go out together in
+            // the next digest, rather than as a digest every tick (every 5 seconds) through a long burst.
+            if (!plan.digest().isEmpty() && store.digestsSince(ch, now.minusSeconds(60)) == 0)
                 store.enqueueDigest(ch, plan.digest(), AlertMessages.digest(plan.digest(), props.linkBase()), now);
             store.suppress(ch, plan.suppressed());
         }

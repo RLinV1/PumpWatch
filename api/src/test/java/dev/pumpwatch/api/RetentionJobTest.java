@@ -34,21 +34,24 @@ class RetentionJobTest {
     }
 
     @Test
-    void zeroKeepsEverything() {
+    void zeroKeepsEverythingButWeekOldLiveScores() {
         var jdbc = mock(JdbcTemplate.class);
-        assertThat(new RetentionJob(jdbc, CLOCK, 0, 0, 0, Duration.ofMinutes(90)).purge()).isEmpty();
-        verify(jdbc, never()).update(anyString(), any(Object[].class));
+        assertThat(new RetentionJob(jdbc, CLOCK, 0, 0, 0, Duration.ofMinutes(90)).purge()).containsOnlyKeys("live scores");
+        var cut = Timestamp.from(NOW.minus(Duration.ofDays(7)));
+        verify(jdbc).update(argThat((String sql) -> sql.contains("FROM api_scores WHERE run_id = 'live' AND window_end < ?")
+                && sql.contains("LIMIT " + RetentionJob.BATCH)), argThat((Object o) -> cut.equals(o)));
+        verify(jdbc, times(1)).update(anyString(), any(Object[].class));
     }
 
     @Test
     void aBigBacklogIsDeletedInBatchesUntilAShortOne() {
         var jdbc = mock(JdbcTemplate.class);
-        when(jdbc.update(argThat((String sql) -> sql.startsWith("DELETE FROM api_scores")), any(Object[].class)))
-                .thenReturn(RetentionJob.BATCH, RetentionJob.BATCH, 7);
+        when(jdbc.update(argThat((String sql) -> sql.startsWith("DELETE FROM api_scores") && sql.contains("<> 'live'")),
+                any(Object[].class))).thenReturn(RetentionJob.BATCH, RetentionJob.BATCH, 7);
         var out = new RetentionJob(jdbc, CLOCK, 30, 0, 0, Duration.ofMinutes(90)).purge();
         assertThat(out).containsEntry("replay scores", 2 * RetentionJob.BATCH + 7);
         verify(jdbc, times(3)).update(argThat((String sql) -> sql.startsWith("DELETE FROM api_scores")
-                && sql.contains("LIMIT " + RetentionJob.BATCH)), any(Object[].class));
+                && sql.contains("<> 'live'") && sql.contains("LIMIT " + RetentionJob.BATCH)), any(Object[].class));
     }
 
     @Test

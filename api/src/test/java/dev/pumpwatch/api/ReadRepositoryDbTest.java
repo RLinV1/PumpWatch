@@ -100,6 +100,20 @@ class ReadRepositoryDbTest {
     }
 
     @Test
+    void watchlistHasEveryTickerOnceAndLeavesOutTickersSilentForADay() {
+        String run = "run-watch";
+        repo.saveScore(run, "t", 0, 1, score("AAA", T, 10));
+        repo.saveScore(run, "t", 0, 2, score("AAA", T.plusSeconds(15), 11));
+        repo.saveScore(run, "t", 0, 3, score("BBB", T.plusSeconds(30), 20));
+        repo.saveScore(run, "t", 0, 4, score("OLD", T.minus(java.time.Duration.ofDays(2)), 99));
+        repo.saveScore(run, "t", 0, 5, score("CCC", T.minus(java.time.Duration.ofHours(20)), 30));
+        var w = repo.latestScores(run);
+        assertThat(w).extracting(s -> s.ticker()).containsExactly("AAA", "BBB", "CCC");
+        assertThat(w).extracting(s -> s.score()).containsExactly(11.0, 20.0, 30.0);
+        assertThat(repo.latestScores("no-such-run")).isEmpty();
+    }
+
+    @Test
     void storedFlagJsonHasNoRawContentFields() {
         repo.saveFlag("live", "flags", 2, 1, flag("IBM", T, 65));
         String json = Json.toJson(repo.recentFlags("live", 50).stream()
