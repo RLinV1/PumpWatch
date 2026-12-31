@@ -13,7 +13,7 @@ import { createContextApi } from "./context-api.mjs";
 import { createBlueskySearch } from "./bluesky-search.mjs";
 import { createLookupApi } from "./lookup-api.mjs";
 import { createAssistantApi } from "./assistant-api.mjs";
-import { createBudget } from "./rate-limit.mjs";
+import { createBudget, createRateLimiter } from "./rate-limit.mjs";
 import { SYMBOL } from "./tickers.mjs";
 
 loadRootEnv();
@@ -23,10 +23,14 @@ const watchlist = (process.env.WATCHLIST ?? "GME,AMC,SNDL").split(",").map((t) =
 const credentials = { keyId: process.env.ALPACA_KEY_ID, secretKey: process.env.ALPACA_SECRET_KEY };
 // Bars and quotes share one Alpaca allowance; news keeps its own 90 a minute, under Alpaca's 200 for the key.
 const alpacaBudget = createBudget({ perMinute: 90 });
+// Each client may cause at most 20 of those calls a minute (cache misses only), so one client cannot use them all up.
+const alpacaPerClient = createRateLimiter({ perClient: 20, all: Number.MAX_SAFE_INTEGER });
 const sentiment = createBlueskySentiment({ watchlist, enabled: mode === "live" && process.env.SENTIMENT_ENABLED === "true" });
-const loadQuotes = createQuotesLoader({ ...credentials, feed: process.env.ALPACA_FEED ?? "iex", budget: alpacaBudget });
+const loadQuotes = createQuotesLoader({ ...credentials, feed: process.env.ALPACA_FEED ?? "iex", budget: alpacaBudget,
+  clientBudget: alpacaPerClient });
 const contextApi = createContextApi({
-  loadBars: createBarsLoader({ ...credentials, feed: process.env.ALPACA_FEED ?? "iex", budget: alpacaBudget }),
+  loadBars: createBarsLoader({ ...credentials, feed: process.env.ALPACA_FEED ?? "iex", budget: alpacaBudget,
+    clientBudget: alpacaPerClient }),
   loadMovers: createMarketMoversLoader({ ...credentials, feed: process.env.ALPACA_FEED ?? "iex", watchlist }),
   loadNews: createNewsSentimentLoader({ loadNews: createStockNewsLoader(credentials), enabled: process.env.NEWS_SENTIMENT_ENABLED === "true" }), sentiment,
   loadQuotes,

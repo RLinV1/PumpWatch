@@ -33,11 +33,18 @@ function quoteFor(ticker, snapshot) {
   return { ticker, price, changePct: (price - base) / base * 100, prevClose: base, at: trade.t };
 }
 
-// Same shape as createMarketMoversLoader: one shared, cached, deadline-bound read per distinct symbol set.
-export function createQuotesLoader({ fetchImpl = fetch, keyId, secretKey, feed = "iex", now = Date.now, budget = () => true, maxInFlight = 16 } = {}) {
-  const cache = new Map();
-  const inFlight = new Map();
-  const failedUntil = new Map();
+// Quotes are cached per symbol for 15 seconds, so overlapping watchlists share refreshes and only the symbols not
+// cached cost an upstream call. Each call also needs the caller's allowance (clientBudget, keyed by client) and the
+// host's (budget), so one client asking for ever new symbol sets cannot spend the Alpaca allowance shared by everyone.
+export const QUOTE_TTL_MS = 15000;
+const MAX_CACHED = 2000;
+
+export function createQuotesLoader({ fetchImpl = fetch, keyId, secretKey, feed = "iex", now = Date.now, budget = () => true,
+  clientBudget = () => true, maxInFlight = 16 } = {}) {
+  const cache = new Map(); // symbol -> { at, quote } (quote null when the snapshot had nothing usable)
+  const inFlight = new Map(); // symbol -> promise of the read that covers it
+  const failedUntil = new Map(); // symbol -> time
+  let reads = 0;
 
   async function read(symbols) {
     if (typeof keyId !== "string" || !keyId.trim() || typeof secretKey !== "string" || !secretKey.trim()
@@ -55,33 +62,47 @@ export function createQuotesLoader({ fetchImpl = fetch, keyId, secretKey, feed =
       if (!response.ok) throw unavailable();
       const snapshots = await response.json();
       if (!snapshots || typeof snapshots !== "object" || Array.isArray(snapshots)) throw unavailable();
-      const quotes = symbols.map((ticker) => quoteFor(ticker, snapshots[ticker])).filter(Boolean);
-      return { asOf: new Date(now()).toISOString(), feed, quotes };
+      return snapshots;
     };
     try { return await Promise.race([request(), deadline]); }
     finally { clearTimeout(timer); controller.abort(); }
   }
 
-  return function load(input) {
+  const remember = (map, key, value) => {
+    map.delete(key);
+    if (map.size >= MAX_CACHED) map.delete(map.keys().next().value);
+    map.set(key, value);
+  };
+
+  function fetchMissing(symbols) {
+    reads++;
+    const pending = read(symbols).then((snapshots) => {
+      const at = now();
+      for (const s of symbols) { remember(cache, s, { at, quote: quoteFor(s, snapshots[s]) }); failedUntil.delete(s); }
+    }, () => {
+      for (const s of symbols) remember(failedUntil, s, now() + 5000);
+      throw unavailable();
+    }).finally(() => { reads--; for (const s of symbols) if (inFlight.get(s) === pending) inFlight.delete(s); });
+    for (const s of symbols) inFlight.set(s, pending);
+    return pending;
+  }
+
+  return function load(input, client) {
     const symbols = parseSymbols(Array.isArray(input) ? input.join(",") : input);
     if (!symbols) return Promise.reject(new Error("Invalid symbols"));
-    const key = symbols.join(",");
-    const hit = cache.get(key);
-    if (hit && now() - hit.at < 15000) return Promise.resolve(hit.data);
-    if (inFlight.has(key)) return inFlight.get(key);
-    if (now() < (failedUntil.get(key) ?? 0)) return Promise.reject(unavailable());
-    if (inFlight.size >= maxInFlight || !budget()) return Promise.reject(unavailable());
-    const pending = read(symbols).then((data) => {
-      if (cache.size >= 50) cache.delete(cache.keys().next().value);
-      cache.set(key, { at: now(), data });
-      failedUntil.delete(key);
-      return data;
-    }, () => {
-      if (failedUntil.size >= 50) failedUntil.delete(failedUntil.keys().next().value);
-      failedUntil.set(key, now() + 5000);
-      throw unavailable();
-    }).finally(() => { inFlight.delete(key); });
-    inFlight.set(key, pending);
-    return pending;
+    const fresh = (s) => { const hit = cache.get(s); return hit && now() - hit.at < QUOTE_TTL_MS; };
+    const missing = symbols.filter((s) => !fresh(s) && !inFlight.has(s));
+    if (missing.some((s) => now() < (failedUntil.get(s) ?? 0))) return Promise.reject(unavailable());
+    const waits = [...new Set(symbols.filter((s) => !fresh(s) && inFlight.has(s)).map((s) => inFlight.get(s)))];
+    if (missing.length) {
+      if (reads >= maxInFlight || !clientBudget(client) || !budget()) return Promise.reject(unavailable());
+      waits.push(fetchMissing(missing));
+    }
+    return Promise.all(waits).then(() => {
+      const hits = symbols.map((s) => cache.get(s));
+      if (hits.some((h) => !h)) throw unavailable();
+      const oldest = Math.min(...hits.map((h) => h.at));
+      return { asOf: new Date(oldest).toISOString(), feed, quotes: hits.map((h) => h.quote).filter(Boolean) };
+    });
   };
 }

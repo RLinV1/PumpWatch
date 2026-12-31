@@ -53,17 +53,44 @@ test("drops symbols without a usable trade or previous close instead of inventin
   assert.deepEqual(data.quotes.map((q) => q.ticker), ["OK"]);
 });
 
-test("shares in-flight reads and caches per symbol set for 15 seconds", async () => {
+test("shares in-flight reads and caches per symbol for 15 seconds", async () => {
   const { calls, fetchImpl } = upstream({ GME: snap(24.5, 20) });
   let now = 0;
   const load = loader(fetchImpl, { now: () => now });
   const [a, b] = await Promise.all([load("GME"), load(["GME"])]);
-  assert.strictEqual(a, b);
+  assert.deepEqual(a, b);
   now = 14999;
-  assert.strictEqual(await load("GME"), a);
+  assert.deepEqual(await load("GME"), a);
   assert.equal(calls.length, 1);
   now = 15000;
   await load("GME");
+  assert.equal(calls.length, 2);
+});
+
+test("overlapping symbol sets share the cache and fetch only what is missing", async () => {
+  const { calls, fetchImpl } = upstream({ A: snap(1, 1), B: snap(2, 1), C: snap(3, 1) });
+  let now = 0;
+  const load = loader(fetchImpl, { now: () => now });
+  await load("A,B");
+  now = 1000;
+  const ac = await load("A,C");
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].url.searchParams.get("symbols"), "C");
+  assert.deepEqual(ac.quotes.map((q) => q.ticker), ["A", "C"]);
+  assert.equal(ac.asOf, new Date(0).toISOString()); // as old as its oldest quote
+  assert.deepEqual((await load("B,C")).quotes.map((q) => q.ticker), ["B", "C"]);
+  assert.equal(calls.length, 2);
+});
+
+test("one client running out of its allowance does not stop other clients or cached reads", async () => {
+  const { calls, fetchImpl } = upstream({ A: snap(1, 1), B: snap(2, 1), Z: snap(3, 1) });
+  const used = new Map();
+  const clientBudget = (c) => { used.set(c, (used.get(c) ?? 0) + 1); return used.get(c) <= 1; };
+  const load = loader(fetchImpl, { clientBudget });
+  await load("A", "greedy");
+  await assert.rejects(load("B", "greedy"), { message: "Quotes unavailable" });
+  assert.equal((await load("A", "greedy")).quotes.length, 1); // cached: costs no allowance
+  assert.equal((await load("Z", "other")).quotes.length, 1);
   assert.equal(calls.length, 2);
 });
 

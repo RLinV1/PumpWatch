@@ -121,6 +121,11 @@ def _write_cache(ticker: str, series: pd.Series, lookback_days: int) -> None:
     _replace(_cache_path(ticker), df.to_parquet)
 
 
+def yahoo_symbol(ticker: str) -> str:
+    """Yahoo writes a share class with a dash: BRK.B is BRK-B there."""
+    return ticker.replace(".", "-")
+
+
 def _download_yf(tickers: list[str], period_days: int) -> pd.DataFrame:
     """Fetch a trading-day lookback from yfinance with retry/backoff. stderr-only logs."""
     import yfinance as yf  # imported lazily so mock mode needs no yfinance
@@ -134,7 +139,7 @@ def _download_yf(tickers: list[str], period_days: int) -> pd.DataFrame:
     for attempt in range(3):
         try:
             raw = yf.download(
-                tickers,
+                [yahoo_symbol(t) for t in tickers],
                 period=period,
                 auto_adjust=True,
                 progress=False,
@@ -145,7 +150,7 @@ def _download_yf(tickers: list[str], period_days: int) -> pd.DataFrame:
                 raise DataUnavailableError("yfinance returned an empty frame")
             # Normalize single- vs multi-ticker column shapes to a flat frame.
             if isinstance(raw.columns, pd.MultiIndex):
-                close = raw["Close"]
+                close = raw["Close"].rename(columns={yahoo_symbol(t): t for t in tickers})
             else:
                 close = raw[["Close"]].rename(columns={"Close": tickers[0]})
             return close.dropna(how="all")
@@ -235,7 +240,7 @@ def get_quote(ticker: str) -> dict | None:
     try:
         import yfinance as yf
 
-        fi = yf.Ticker(t).fast_info
+        fi = yf.Ticker(yahoo_symbol(t)).fast_info
 
         def pick(*keys):
             for k in keys:
@@ -312,7 +317,7 @@ def _download_info_yf(ticker: str) -> dict:
     .get because the endpoint is frequently partial. stderr-only logs."""
     import yfinance as yf  # imported lazily so mock mode needs no yfinance
 
-    raw = yf.Ticker(ticker).info or {}
+    raw = yf.Ticker(yahoo_symbol(ticker)).info or {}
     description = _short_desc((raw.get("longBusinessSummary") or "").strip())
     # Current yfinance reports dividendYield in PERCENT (AAPL ~0.37 == 0.37%).
     # Convert to a fraction; refuse implausible values rather than display them.
@@ -432,7 +437,7 @@ def get_news(ticker: str, limit: int = 6) -> list[dict]:
         try:
             import yfinance as yf
 
-            cached = [p for p in (_parse_news_item(it) for it in (yf.Ticker(t).news or [])) if p]
+            cached = [p for p in (_parse_news_item(it) for it in (yf.Ticker(yahoo_symbol(t)).news or [])) if p]
         except SOFT_ERRORS as exc:
             log.warning("News lookup failed for %s: %s", t, exc)
             return []

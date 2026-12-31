@@ -60,8 +60,8 @@ def _remember_miss(ticker: str, now: float) -> None:
 
 @app.get("/lookup/{ticker}")
 def get_lookup(ticker: str) -> dict:
-    if not re.fullmatch(r"[A-Z]{1,5}", ticker):
-        raise HTTPException(status_code=400, detail="A ticker is 1 to 5 capital letters.")
+    if not re.fullmatch(r"[A-Z]{1,5}(?:\.[A-Z]{1,2})?", ticker):
+        raise HTTPException(status_code=400, detail="A ticker is 1 to 5 capital letters, with an optional class such as BRK.B.")
     if _recent_miss(ticker, time.monotonic()):
         raise HTTPException(status_code=404, detail=f"No data for {ticker}.")
     if not _lookup_slots.acquire(blocking=False):

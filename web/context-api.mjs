@@ -4,7 +4,7 @@ const NOTICE = "Risk signal only. Not investment advice. Pumpwatch is a non-comm
 import { parseSymbols } from "./market-quotes.mjs";
 import { parseBarsWindow } from "./price-bars.mjs";
 import { SYMBOL } from "./tickers.mjs";
-import { createRateLimiter } from "./rate-limit.mjs";
+import { clientKey, createRateLimiter } from "./rate-limit.mjs";
 
 // The dashboard polls about once a minute per panel; 120 a minute per client leaves room for several tabs.
 export const CONTEXT_LIMIT = { client: 120, all: 1200 };
@@ -36,8 +36,9 @@ export function createContextApi({ loadMovers, loadNews, loadQuotes, loadBars, s
     if (match?.[2] === "sentiment" && !["stream", "top", "latest"].includes(sample)) { json(400, null, "Invalid sentiment sample"); return true; }
     const win = match?.[2] === "bars" ? parseBarsWindow(url.searchParams, Date.now()) : null;
     if (match?.[2] === "bars" && !win) { json(400, null, "Invalid time range (maximum 6 hours)"); return true; }
-    Promise.resolve().then(() => match ? match[2] === "news" ? loadNews(match[1]) : match[2] === "bars" ? loadBars(match[1], win.from, win.to) : sample === "stream" ? sentiment.snapshot(match[1]) : loadRecentSentiment(match[1], sample)
-      : url.pathname === "/api/v1/news" ? loadNews(null) : symbols ? loadQuotes(symbols) : loadMovers())
+    const client = clientKey(request.headers?.["x-forwarded-for"] ?? "unknown"); // the Alpaca loaders' per-client allowance
+    Promise.resolve().then(() => match ? match[2] === "news" ? loadNews(match[1]) : match[2] === "bars" ? loadBars(match[1], win.from, win.to, client) : sample === "stream" ? sentiment.snapshot(match[1]) : loadRecentSentiment(match[1], sample)
+      : url.pathname === "/api/v1/news" ? loadNews(null) : symbols ? loadQuotes(symbols, client) : loadMovers())
       .then((data) => json(200, data), () => { response.setHeader("Retry-After", "5"); json(503, null, "Data is temporarily unavailable"); });
     return true;
   };
