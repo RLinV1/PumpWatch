@@ -35,7 +35,8 @@ def test_bench_collects_each_check_and_its_verdict(tmp_path, monkeypatch):
     for d, f in (("b", "bars.csv"), ("t", "minutes.csv"), ("n", "news.csv"), ("n", "bars.csv")):
         (tmp_path / d).mkdir(exist_ok=True)
         (tmp_path / d / f).write_text("x\n", encoding="utf-8")
-    monkeypatch.setattr(bars, "bench", lambda p, eps: {"by_class": {"pump": {"episodes_with_bars": 5, "flagged": 3}}})
+    monkeypatch.setattr(bars, "bench", lambda p, eps: {"by_class": {"pump": {"episodes_with_bars": 5, "flagged": 3}},
+                                                   "opening_hour": {"decision": "half-hour opening flags 3: keep"}})
     monkeypatch.setattr(bars, "markdown", lambda r: "bars table")
     monkeypatch.setattr(dump, "bench", lambda p, eps: {"decision": "keep off: fires on 0 of 5 pump episodes"})
     monkeypatch.setattr(dump, "markdown", lambda r: "dump table")
@@ -47,7 +48,8 @@ def test_bench_collects_each_check_and_its_verdict(tmp_path, monkeypatch):
     assert r["verdicts"] == {"pipeline.buy-bursts": "keep off: 0 new pump flags",
                              "pipeline.stale-news": "turn on: stale news adds flags on 2.0%",
                              "PIPELINE_SIGNALS_DUMP_ENABLED": "keep off: fires on 0 of 5 pump episodes",
-                             "market rules": "pump 3 of 5 flagged"}
+                             "market rules": "pump 3 of 5 flagged",
+                             "opening hour baseline (#202)": "half-hour opening flags 3: keep"}
     md = (tmp_path / "out" / "report.md").read_text(encoding="utf-8")
     assert md.index("pipeline.buy-bursts") < md.index("bars table") < md.index("dump table") < md.index("trades table") < md.index("news table")
     assert json.loads((tmp_path / "out" / "report.json").read_text(encoding="utf-8"))["verdicts"] == r["verdicts"]
