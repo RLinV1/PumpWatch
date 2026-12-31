@@ -93,11 +93,11 @@ def _minutes(ticker, day, closes, vols, bursts, start="14:30"):
 
 
 def test_volume_baseline_uses_completed_active_hours_within_seven_days():
-    old = _minutes("ABC", "2024-01-01", [10.0], [1200], [0], start="14:00")  # top of the hour: a full first hour
+    old = _minutes("ABC", "2023-12-29", [10.0], [1200], [0], start="15:00")  # 10:00 in New York: a full first hour
     recent = _minutes("ABC", "2024-01-05", [10.0], [2400], [0], start="14:30")
     latest = _minutes("ABC", "2024-01-08", [10.0], [2400], [0], start="14:30")
     ratios = T.windows(pd.concat([old, recent, latest]))["volumeRatio"]
-    # A quiet weekend adds no hours. The January 1 bucket is outside the January 8 window's seven-day lookback, and
+    # A quiet weekend adds no hours. The December 29 bucket is outside the January 8 window's seven-day lookback, and
     # January 5's 9:30 opening hour counts as half an hour (Ctx.sessionCover): 2,400 over 30 minutes, 400 a window.
     np.testing.assert_allclose(ratios, [1.0, 24.0, 6.0])
 

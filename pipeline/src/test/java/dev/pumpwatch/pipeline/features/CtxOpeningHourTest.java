@@ -39,12 +39,29 @@ class CtxOpeningHourTest {
     }
 
     @Test
-    void preMarketTradesKeepTheOpeningHourFull() {
+    void preMarketAndAfterHoursTradesStayOutOfTheBaseline() {
         Ctx c = startedEarly("2026-01-02")
-                .add(Agg.trade(ms("2026-01-02T14:10:00Z"), 10, 100))
-                .add(Agg.trade(ms("2026-01-02T14:31:00Z"), 10, 500));
-        assertThat(c.hours().get(ms("2026-01-02T14:00:00Z") / Ctx.HOUR_MS).volFromMin()).isEqualTo(10);
-        assertThat(c.baseline(ms("2026-01-02T15:00:00Z")).volumePerMinute()).isCloseTo(600 / 60.0, within(1e-9));
+                .add(Agg.trade(ms("2026-01-02T12:00:00Z"), 10, 50_000)) // 7:00 pre-market
+                .add(Agg.trade(ms("2026-01-02T14:10:00Z"), 10, 100)) // 9:10 pre-market
+                .add(Agg.trade(ms("2026-01-02T14:31:00Z"), 10, 300))
+                .add(Agg.trade(ms("2026-01-02T15:00:00Z"), 10, 600))
+                .add(Agg.trade(ms("2026-01-02T21:30:00Z"), 10, 9_000)); // 16:30 after hours
+        assertThat(c.hours().get(ms("2026-01-02T14:00:00Z") / Ctx.HOUR_MS).volFromMin()).isEqualTo(31);
+        assertThat(c.hours()).doesNotContainKey(ms("2026-01-02T12:00:00Z") / Ctx.HOUR_MS);
+        // (300 + 600) over the half-hour opening and one full hour: 10 a minute, the session's rate
+        assertThat(c.baseline(ms("2026-01-02T22:00:00Z")).volumePerMinute()).isCloseTo(10.0, within(1e-9));
+    }
+
+    @Test
+    void sessionBoundsAreNewYorkTimeOnWeekdays() {
+        assertThat(Session.regular(ms("2026-01-02T14:29:59Z"))).isFalse();
+        assertThat(Session.regular(ms("2026-01-02T14:30:00Z"))).isTrue();
+        assertThat(Session.regular(ms("2026-01-02T20:59:59Z"))).isTrue();
+        assertThat(Session.regular(ms("2026-01-02T21:00:00Z"))).isFalse();
+        assertThat(Session.regular(ms("2026-07-01T13:30:00Z"))).isTrue(); // summer time
+        assertThat(Session.regular(ms("2026-01-03T15:00:00Z"))).isFalse(); // Saturday
+        assertThat(Session.afterClose(ms("2026-01-02T21:00:00Z"))).isTrue();
+        assertThat(Session.afterClose(ms("2026-01-02T20:59:00Z"))).isFalse();
     }
 
     @Test

@@ -55,11 +55,15 @@ public record Ctx(Map<Long, Bucket> hours, List<Cat> cats, long latestMs, long f
     /** Folds one delta in: its mentions and volume into an hour bucket, its catalysts into the list. */
     public Ctx add(Agg d) {
         long latest = Math.max(latestMs, d.ms());
-        long first = d.mentions() > 0 || d.volume() > 0 ? Math.min(firstMs, d.ms()) : firstMs;
+        // Only regular-session volume enters the baseline. Pre-market and after-hours prints made about 16 active
+        // hours a day out of 6.5 busy ones, so the rate read well under the session's and every session volumeRatio
+        // read high; a 9:05 print also kept the 9:30 opening hour counted as a full one. Mentions count at any hour.
+        double volume = d.volume() > 0 && Session.regular(d.ms()) ? d.volume() : 0;
+        long first = d.mentions() > 0 || volume > 0 ? Math.min(firstMs, d.ms()) : firstMs;
         Map<Long, Bucket> h = new TreeMap<>(hours);
-        if (d.mentions() > 0 || d.volume() > 0) {
-            int from = d.volume() > 0 ? (int) (Math.floorMod(d.ms(), HOUR_MS) / 60_000L) : 60;
-            h.merge(Math.floorDiv(d.ms(), HOUR_MS), new Bucket(d.mentions(), d.volume(), from), Bucket::plus);
+        if (d.mentions() > 0 || volume > 0) {
+            int from = volume > 0 ? (int) (Math.floorMod(d.ms(), HOUR_MS) / 60_000L) : 60;
+            h.merge(Math.floorDiv(d.ms(), HOUR_MS), new Bucket(d.mentions(), volume, from), Bucket::plus);
         }
         long minHour = Math.floorDiv(latest, HOUR_MS) - BASELINE_HOURS - 2;
         h.keySet().removeIf(k -> k < minHour);

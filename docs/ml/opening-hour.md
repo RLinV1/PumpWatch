@@ -41,3 +41,19 @@ pip install -r requirements-yahoo.txt
 python -m pumpml real-fetch
 python -m pumpml real-bench   # see "opening hour baseline (#202)" in ml/data/real-bench/report.md
 ```
+
+## Pre-market and after-hours trades (fixed after #208)
+
+A review of the pipeline found a larger effect on the same baseline. Alpaca streams pre-market and after-hours prints,
+and the connector forwards them all, so every hour from 4:00 to 20:00 New York time with any trade counted as a full
+active hour. Those hours are thin, so the seven-day rate read well under the regular session's, and every session
+volumeRatio read high: with ten times as much volume per hour in the session as outside it, about 2.5 times too high.
+A single pre-market print in the 9 o'clock hour also kept #202's half-hour opening from ever applying live.
+
+Now only trades from 9:30 to 16:00 New York time on weekdays enter the volume baseline (`Session.regular`), in the
+pipeline and in `pumpml.bars.hourly_baseline` alike, so live and the real-data benchmark compute the same rate. Yahoo's
+minute bars already left out extended hours; Alpaca's bars did not. Mentions still count at any hour. After-hours
+prints no longer move a day's close in the run-up signals either, so "since the last close" means the session close.
+
+This lowers live session ratios toward what the rules were written against, so live flags may drop. The replay and
+synthetic tapes trade inside the session only and are unchanged by it. No threshold was changed.

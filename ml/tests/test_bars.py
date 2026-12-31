@@ -103,31 +103,29 @@ def _minutes(start, n, size):
 
 
 def test_the_opening_hour_counts_as_half_an_hour_as_ctx_does():
-    # CtxOpeningHourTest: Jan 2, 9:30 New York is 14:30 UTC. One share at 05:00 (data began early), then 10 a minute
-    vol = pd.concat([_minutes("2026-01-02T05:00:00Z", 1, 1), _minutes("2026-01-02T14:30:00Z", 90, 10)])
-    # hours 05 (1 share, a full hour), 14 (300 shares, half an hour) and 15 (600 shares): 901 over 2.5 hours
-    assert _rate(vol, "2026-01-02T16:00:00Z") == pytest.approx(901 / 2.5 / 60)
+    # CtxOpeningHourTest: Jan 2, 9:30 New York is 14:30 UTC; 10 shares a minute from the open read 10 a minute
+    vol = _minutes("2026-01-02T14:30:00Z", 90, 10)
+    assert _rate(vol, "2026-01-02T16:00:00Z") == pytest.approx(10.0)
 
 
 def test_summer_time_moves_the_opening_hour():
-    vol = pd.concat([_minutes("2026-07-01T05:00:00Z", 60, 10), _minutes("2026-07-01T13:30:00Z", 30, 10)])
+    vol = _minutes("2026-07-01T13:30:00Z", 30, 10)
     assert _rate(vol, "2026-07-01T15:00:00Z") == pytest.approx(10.0)  # 13:30 UTC is 9:30 in New York in July
-    winter = pd.concat([_minutes("2026-01-02T05:00:00Z", 60, 10), _minutes("2026-01-02T13:30:00Z", 30, 10)])
-    assert _rate(winter, "2026-01-02T15:00:00Z") == pytest.approx(900 / 2 / 60)  # 8:30 in January: an ordinary hour
+    winter = _minutes("2026-01-02T13:30:00Z", 30, 10)  # 8:30 in New York in January: pre-market
+    _, known = B.hourly_baseline(winter, pd.DatetimeIndex([pd.Timestamp("2026-01-02T15:00:00Z")]), 1)
+    assert not known[0]
 
 
-def test_pre_market_trades_keep_the_opening_hour_full():
-    vol = pd.concat([_minutes("2026-01-02T05:00:00Z", 60, 10), _minutes("2026-01-02T14:10:00Z", 50, 12)])
-    assert _rate(vol, "2026-01-02T15:00:00Z") == pytest.approx((600 + 600) / 2 / 60)
-
-
-def test_the_hour_data_began_in_counts_for_the_minutes_it_covers():
-    vol = pd.Series([1_000.0] * 65, index=pd.date_range("2024-01-05T14:55:00Z", periods=65, freq="1min"))
-    prior, known = B.hourly_baseline(vol, pd.DatetimeIndex([pd.Timestamp("2024-01-05T16:00:00Z")]), 5)
-    assert known[0] and prior[0] == 5_000  # 65,000 shares over 65 minutes: 1,000 a minute
-    late = pd.Series([9_000.0] * 2, index=pd.date_range("2024-01-05T14:58:00Z", periods=2, freq="1min"))
-    prior, known = B.hourly_baseline(late, pd.DatetimeIndex([pd.Timestamp("2024-01-05T16:00:00Z")]), 5)
-    assert not known[0]  # two minutes is too little to call a rate
+def test_pre_market_and_after_hours_bars_stay_out_of_the_baseline():
+    # CtxOpeningHourTest.preMarketAndAfterHoursTradesStayOutOfTheBaseline
+    vol = pd.concat([_minutes("2026-01-02T12:00:00Z", 1, 50_000), _minutes("2026-01-02T14:10:00Z", 1, 100),
+                     _minutes("2026-01-02T14:31:00Z", 1, 300), _minutes("2026-01-02T15:00:00Z", 1, 600),
+                     _minutes("2026-01-02T21:30:00Z", 1, 9_000)])
+    # data began at 14:31 in the session: the 14:00 hour counts for 29 minutes (its cover), then 15:00 a full hour
+    assert _rate(vol, "2026-01-02T22:00:00Z") == pytest.approx(900 / (29 / 60 + 1) / 60)
+    assert B.regular_session(pd.DatetimeIndex(pd.to_datetime(["2026-01-02T14:29:00Z", "2026-01-02T14:30:00Z",
+                                                                "2026-01-02T21:00:00Z", "2026-01-03T15:00:00Z"],
+                                                               utc=True))).tolist() == [False, True, False, False]
 
 
 def test_bench_reports_the_opening_hour_baseline_beside_the_old_one(tmp_path):

@@ -155,6 +155,19 @@ class SignalRulesTest {
     }
 
     @Test
+    void anAfterHoursPrintDoesNotMoveTheClose() {
+        var s = SignalRules.State.EMPTY;
+        s = SignalRules.onTick(C, s, tick(Instant.parse("2026-02-27T20:59:00Z"), "2.00", 5000)).state(); // 15:59
+        s = SignalRules.onTick(C, s, tick(Instant.parse("2026-02-27T23:30:00Z"), "2.30", 100)).state(); // 18:30
+        var friday = s.days().getLast();
+        assertThat(friday.close()).isEqualTo(2.00);
+        assertThat(friday.high()).isEqualTo(2.30);
+        // Monday at 2.40 is 20% over Friday's session close; against the evening print it read as 4%
+        assertThat(SignalRules.onTick(C, s, tick(T, "2.40", 5000)).signals()).extracting(Signal::kind)
+                .containsExactly(Signal.RUN_UP_DAY);
+    }
+
+    @Test
     void aBlockTradeIsLargeInDollarsAndAgainstANormalDay() {
         var s = history(10, 10.00, 2_000_000); // $20M a day
         var big = SignalRules.onTick(C, s, tick(T, "10.00", 60_000)); // $600K = 3% of a day
