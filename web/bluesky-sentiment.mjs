@@ -23,18 +23,18 @@ export function createBlueskySentiment({
   webSocketFactory = (url) => new WebSocket(url), now = Date.now,
   cacheDir = MODEL_CACHE_DIR,
   maxQueue = 64, maxSamples = 10000, inferenceTimeoutMs = 10000,
-  reconnectDelayMs = 1000, recoveryDelayMs = 30000,
+  reconnectDelayMs = 1000, recoveryDelayMs = 30000, idleTimeoutMs = 90000,
 } = {}) {
-  const tickers = new Set(watchlist.filter((ticker) => typeof ticker === "string" && /^[A-Z]{1,5}$/.test(ticker)));
+  const tickers = new Set(watchlist.filter((ticker) => typeof ticker === "string" && SYMBOL.test(ticker)));
   const selectedTickers = new Map();
-  if (![maxQueue, maxSamples, inferenceTimeoutMs, reconnectDelayMs, recoveryDelayMs].every((n) => Number.isSafeInteger(n) && n > 0))
+  if (![maxQueue, maxSamples, inferenceTimeoutMs, reconnectDelayMs, recoveryDelayMs, idleTimeoutMs].every((n) => Number.isSafeInteger(n) && n > 0))
     throw new Error("Invalid sentiment limits");
   const records = new Map();
   const queue = [];
   let classifier = injectedClassifier;
   let modelStatus = enabled ? "loading" : "disabled";
   let running = false, connected = false, busy = false, generation = 0, dropped = 0;
-  let socket, reconnectTimer, connectTimer, startPromise, cursor, reconnects = 0;
+  let socket, reconnectTimer, connectTimer, idleTimer, startPromise, cursor, reconnects = 0, lastMessageAt = 0;
   let inference = Promise.resolve(), queuedInference = 0, failures = 0;
   let classifierBusy = false;
   let recoveryTimer, recoveries = 0;
@@ -202,7 +202,7 @@ export function createBlueskySentiment({
     const retry = () => {
       if (socket !== current) return;
       connected = false; socket = undefined;
-      clearTimeout(connectTimer);
+      clearTimeout(connectTimer); clearInterval(idleTimer);
       try { current?.close(); } catch { /* Socket already closed. */ }
       if (running) {
         reconnectTimer = setTimeout(connect, Math.min(30000, reconnectDelayMs * 2 ** Math.min(reconnects++, 5)));
@@ -214,9 +214,19 @@ export function createBlueskySentiment({
       current.addEventListener("open", () => {
         if (socket !== current || !running) return;
         connected = true; reconnects = 0; clearTimeout(connectTimer);
+        // A half-open connection (a NAT timeout, a stalled relay) sends no close or error: the firehose is never
+        // quiet for long, so a silent socket is dead and is replaced.
+        lastMessageAt = now();
+        clearInterval(idleTimer);
+        idleTimer = setInterval(() => {
+          if (socket === current && now() - lastMessageAt > idleTimeoutMs) retry();
+        }, Math.min(30000, idleTimeoutMs));
+        idleTimer.unref?.();
       });
       current.addEventListener("message", (event) => {
-        if (socket === current && running) ingest(event.data);
+        if (socket !== current || !running) return;
+        lastMessageAt = now();
+        ingest(event.data);
       });
       current.addEventListener("close", retry);
       current.addEventListener("error", retry);
@@ -249,7 +259,7 @@ export function createBlueskySentiment({
 
   function stop() {
     running = false; generation++; connected = false;
-    clearTimeout(reconnectTimer); clearTimeout(connectTimer); clearTimeout(recoveryTimer); recoveryTimer = undefined;
+    clearTimeout(reconnectTimer); clearTimeout(connectTimer); clearInterval(idleTimer); clearTimeout(recoveryTimer); recoveryTimer = undefined;
     const current = socket; socket = undefined;
     try { current?.close(); } catch { /* Socket already closed. */ }
     for (const item of queue.splice(0)) {

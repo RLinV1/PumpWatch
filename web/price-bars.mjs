@@ -34,7 +34,8 @@ function toBars(list, from, to) {
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
 
-export function createBarsLoader({ fetchImpl = fetch, keyId, secretKey, feed = "iex", now = Date.now, budget = () => true, maxInFlight = 16 } = {}) {
+export function createBarsLoader({ fetchImpl = fetch, keyId, secretKey, feed = "iex", now = Date.now, budget = () => true,
+  clientBudget = () => true, maxInFlight = 16 } = {}) {
   const cache = new Map();
   const inFlight = new Map();
   const failedUntil = new Map();
@@ -66,7 +67,7 @@ export function createBarsLoader({ fetchImpl = fetch, keyId, secretKey, feed = "
     finally { clearTimeout(timer); controller.abort(); }
   }
 
-  return function load(ticker, from, to) {
+  return function load(ticker, from, to, client) {
     if (typeof ticker !== "string" || !tickerPattern.test(ticker) || !Number.isFinite(from) || !Number.isFinite(to)
       || from >= to || to - from > MAX_BARS_WINDOW_MS) return Promise.reject(invalid());
     const key = `${ticker}:${Math.floor(from / BUCKET_MS)}:${Math.floor(to / BUCKET_MS)}`;
@@ -74,7 +75,7 @@ export function createBarsLoader({ fetchImpl = fetch, keyId, secretKey, feed = "
     if (hit && now() - hit.at < 60000) return Promise.resolve(hit.data);
     if (inFlight.has(key)) return inFlight.get(key);
     if (now() < (failedUntil.get(key) ?? 0)) return Promise.reject(unavailable());
-    if (inFlight.size >= maxInFlight || !budget()) return Promise.reject(unavailable());
+    if (inFlight.size >= maxInFlight || !clientBudget(client) || !budget()) return Promise.reject(unavailable());
     const pending = read(ticker, from, to).then((data) => {
       if (cache.size >= 50) cache.delete(cache.keys().next().value);
       cache.set(key, { at: now(), data });

@@ -290,3 +290,33 @@ test("an error state recovers on its own once the model answers again", async (t
   assert.equal(service.ingest(event("after")), true);
   await settle(() => service.snapshot("GME").positive === 1);
 });
+
+test("a silent stream is replaced, a busy one is kept", async () => {
+  let t = START;
+  const { service, sockets } = make({ now: () => t, idleTimeoutMs: 20 });
+  await service.start();
+  sockets[0].dispatchEvent(new Event("open"));
+  for (let i = 0; i < 3; i++) { // messages keep it alive
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    t += 10;
+    sockets[0].dispatchEvent(new MessageEvent("message", { data: JSON.stringify(event(`k${i}`)) }));
+  }
+  assert.equal(sockets[0].closed, false);
+  t += 1000; // then nothing arrives
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(sockets[0].closed, true);
+  await new Promise((resolve) => setTimeout(resolve, 1100)); // the first reconnect waits reconnectDelayMs
+  assert.equal(sockets.length, 2);
+  service.stop();
+});
+
+test("share-class cashtags are read whole", async () => {
+  const { mentionedTickers } = await import("../ticker-mentions.mjs");
+  assert.deepEqual([...mentionedTickers("$BRK.B and $gme.")], ["BRK.B", "GME"]);
+  assert.deepEqual([...mentionedTickers("$GME1 and x$AMC")], []);
+  assert.deepEqual([...mentionedTickers("BRK.B shares up")].sort(), ["BRK.B"]);
+  const { service } = make({ watchlist: ["BRK.B"] });
+  await service.start();
+  assert.equal(service.ingest(event("brk", "$BRK.B ripping on earnings")), true);
+  service.stop();
+});

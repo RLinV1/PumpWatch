@@ -67,3 +67,18 @@ test("a lookup with a wrongly typed field is refused before the panel renders it
     assert.equal(validLookup({ ...good, ...bad }, "GME"), false, JSON.stringify(bad));
   }
 });
+
+test("a share-class ticker is forwarded and a busy service says to retry shortly", async () => {
+  const calls = [];
+  const s = await run({ fetchImpl: ok(calls) });
+  assert.equal((await s.call("/api/v1/lookup/BRK.B")).status, 200);
+  assert.equal((await s.call("/api/v1/lookup/BRK.BBB")).status, 400);
+  s.close();
+  assert.deepEqual(calls, ["http://research/lookup/BRK.B"]);
+  const busy = await run({ fetchImpl: async () => Response.json({ detail: "Lookups are busy. Try again shortly." }, { status: 429 }) });
+  const r = await busy.call("/api/v1/lookup/GME");
+  busy.close();
+  assert.equal(r.status, 429);
+  assert.equal(r.headers.get("retry-after"), "5");
+  assert.equal(r.body.error, "Lookups are busy. Try again shortly.");
+});

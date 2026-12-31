@@ -18,6 +18,12 @@ def test_lookup_route(client):
     assert client.get("/healthz").json() == {"ok": True}
 
 
+def test_a_share_class_ticker_is_looked_up(client):
+    ok = client.get("/lookup/BRK.B")
+    assert ok.status_code == 200 and ok.json()["ticker"] == "BRK.B"
+    assert client.get("/lookup/BRK.BBB").status_code == 400
+
+
 def test_an_unknown_ticker_is_remembered_and_not_looked_up_again(client, monkeypatch):
     calls = []
 
