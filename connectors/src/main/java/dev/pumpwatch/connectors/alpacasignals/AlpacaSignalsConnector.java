@@ -54,6 +54,7 @@ public final class AlpacaSignalsConnector implements Connector {
         this.symbols = validate(props, watchlist);
         this.props = props;
         this.data = data;
+        if (publisher != null) data.onFetched(publisher::markFetched);
         this.publisher = publisher;
         this.clock = clock;
     }
@@ -95,10 +96,12 @@ public final class AlpacaSignalsConnector implements Connector {
         int failures = 0;
         while (!stopped) {
             Duration wait = props.interval();
+            boolean ok = false;
             try {
                 poll(clock.instant(), this::offerWaiting);
                 publisher.markFetched();
                 failures = 0;
+                ok = true;
             } catch (InterruptedException e) {
                 return;
             } catch (Exception e) {
@@ -107,12 +110,29 @@ public final class AlpacaSignalsConnector implements Connector {
                 log.warn("alpaca-signals failed: {}", e.toString());
             }
             try {
-                Thread.sleep(wait);
+                sleep(wait, ok);
             } catch (InterruptedException e) {
                 return;
             }
         }
     }
+
+    /**
+     * Waits for the next cycle. The cycle runs every 15 minutes but health turns DOWN after two without a fetch, so
+     * after a good cycle the wait itself counts as fetching, in slices shorter than that limit. After a failed cycle
+     * it does not, and health reports the failure.
+     */
+    private void sleep(Duration wait, boolean ok) throws InterruptedException {
+        long left = wait.toMillis();
+        while (left > 0 && !stopped) {
+            long slice = Math.min(left, HEALTH_SLICE.toMillis());
+            Thread.sleep(slice);
+            left -= slice;
+            if (ok) publisher.markFetched();
+        }
+    }
+
+    static final Duration HEALTH_SLICE = Duration.ofSeconds(30);
 
     private boolean offerWaiting(String topic, String key, Object record) {
         try {
@@ -153,7 +173,7 @@ public final class AlpacaSignalsConnector implements Connector {
             for (String s : symbols) {
                 try {
                     openInterest.putAll(data.openInterest(s, today, until));
-                } catch (IOException e) { // one symbol (no listed options, a 4xx) must not hold back the others
+                } catch (IOException | RuntimeException e) { // one symbol (no listed options, a 4xx, bad JSON) must not hold back the others
                     all = false;
                     log.warn("alpaca-signals open interest for {} failed: {}", s, e.getClass().getSimpleName());
                 }
@@ -166,7 +186,7 @@ public final class AlpacaSignalsConnector implements Connector {
             List<HttpMarketData.Snap> chain;
             try {
                 chain = data.snapshots(s, today, until);
-            } catch (IOException e) {
+            } catch (IOException | RuntimeException e) {
                 log.warn("alpaca-signals options snapshots for {} failed: {}", s, e.getClass().getSimpleName());
                 continue;
             }

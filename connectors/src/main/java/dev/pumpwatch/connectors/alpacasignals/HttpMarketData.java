@@ -40,6 +40,13 @@ final class HttpMarketData {
     private final RateLimiter limiter;
     private final Clock clock;
 
+    /** Called after every successful response, so a cycle that runs for minutes still counts as fetching. */
+    private volatile Runnable onFetched = () -> {};
+
+    void onFetched(Runnable r) {
+        onFetched = r;
+    }
+
     HttpMarketData(HttpTradeHistory.Http http, AlpacaSignalsProperties props, RateLimiter limiter, Clock clock) {
         this.http = http;
         this.props = props;
@@ -61,7 +68,8 @@ final class HttpMarketData {
             JsonNode root = get(url.toString());
             root.path("bars").fields().forEachRemaining(e -> {
                 for (JsonNode n : e.getValue()) {
-                    Instant t = Instant.parse(n.get("t").asText());
+                    Instant t = time(n);
+                    if (t == null) continue; // one unreadable bar must not throw away the others
                     String day = LocalDate.ofInstant(t, NEW_YORK).toString();
                     if (day.compareTo(to.toString()) > 0) continue; // never today's unfinished bar
                     out.add(new DailyBar(SchemaVersions.DAILY_BAR, t, now, Keys.tickerKey(e.getKey()), day,
@@ -130,8 +138,8 @@ final class HttpMarketData {
         var occ = Occ.parse(symbol);
         if (occ == null) return null;
         JsonNode daily = n.path("dailyBar"), prev = n.path("prevDailyBar");
-        boolean dailyIsToday = daily.has("t")
-                && LocalDate.ofInstant(Instant.parse(daily.get("t").asText()), NEW_YORK).equals(today);
+        Instant dailyAt = time(daily);
+        boolean dailyIsToday = dailyAt != null && LocalDate.ofInstant(dailyAt, NEW_YORK).equals(today);
         long todayVolume = dailyIsToday ? daily.path("v").asLong() : 0;
         long prevVolume = dailyIsToday ? prev.path("v").asLong() : daily.path("v").asLong();
         double vw = dailyIsToday ? daily.path("vw").asDouble(0) : 0;
@@ -163,7 +171,20 @@ final class HttpMarketData {
             }
             if (r.status() != 200) throw new IOException("Alpaca request failed with HTTP " + r.status() + " for "
                     + uri.getPath());
-            return MAPPER.readTree(r.body());
+            JsonNode root = MAPPER.readTree(r.body());
+            onFetched.run();
+            return root;
+        }
+    }
+
+    /** The bar's "t" time, or null when it is missing or not an ISO instant. */
+    static Instant time(JsonNode n) {
+        JsonNode t = n.path("t");
+        if (!t.isTextual()) return null;
+        try {
+            return Instant.parse(t.asText());
+        } catch (java.time.format.DateTimeParseException e) {
+            return null;
         }
     }
 
