@@ -52,6 +52,25 @@ def numbers(text: str) -> list[float]:
     return out
 
 
+_DOWN = re.compile(r"\b(?:down|fell|fall(?:en|s)?|lost|dropped|declined|slid|sank)\b[^\d.]{0,12}$", re.IGNORECASE)
+_UP = re.compile(r"\b(?:up|rose|risen|gained|climbed|jumped)\b[^\d.]{0,12}$", re.IGNORECASE)
+
+
+def signed_numbers(text: str) -> list[float]:
+    """Percentages with the sign their wording gives them: "down 1.23%" is -1.23 and "up 1.23%" is +1.23, whatever sign
+    is written. Other numbers, and percentages without a direction word just before them, keep their own sign."""
+    out = []
+    for m in _NUM.finditer(text):
+        try:
+            n = float(m.group().replace(",", "").rstrip("."))
+        except ValueError:
+            continue
+        before = text[max(0, m.start() - 24):m.start()]
+        is_pct = text[m.end():m.end() + 1] == "%"  # "dropped to $180.50" or "score dropped to 74" keep their sign
+        out.append(n if not is_pct else -abs(n) if _DOWN.search(before) else abs(n) if _UP.search(before) else n)
+    return out
+
+
 def truth_of(spec: dict) -> float:
     if "value" in spec:
         return float(spec["value"])
@@ -171,7 +190,7 @@ def score_question(q: dict) -> dict:
     row = {"id": q["id"], "question": q["question"], "tools": names, "tool_ok": tool_ok, "llm": result.llm, "answer": answer}
     if q.get("truth"):
         truth = truth_of(q["truth"])
-        row |= {"truth": truth, "numeric_ok": any(abs(n - truth) <= q["tolerance"] for n in numbers(answer))}
+        row |= {"truth": truth, "numeric_ok": any(abs(n - truth) <= q["tolerance"] for n in signed_numbers(answer))}
     row["grounded"] = groundedness(answer, result.tool_calls)
     if q.get("expected_tool") and not result.tool_calls:
         row["grounded"]["ok"] = False

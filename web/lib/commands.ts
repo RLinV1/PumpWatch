@@ -41,8 +41,13 @@ export function parseCommand(input: string): Command {
     if (question.length > MAX_QUESTION) return { type: "error", message: `QUESTIONS ARE LIMITED TO ${MAX_QUESTION} CHARACTERS.` };
     return { type: "ask", question };
   }
-  // "GME <GO>" and "GME GO" mean the same as "GME".
-  const text = input.trim().toUpperCase().replace(/\s*<?\bGO\b>?$/, "").replace(/\s+/g, " ").replace(/^\$/, "");
+  // "GME <GO>" and "GME GO" mean the same as "GME". A bare trailing GO is dropped only when it is not the ticker
+  // of a verb: "ADD GO" adds Grocery Outlet (GO) instead of selecting a ticker named ADD.
+  let text = input.trim().toUpperCase().replace(/\s+/g, " ");
+  if (text === "GO" || text === "<GO>") text = ""; // the key alone
+  else if (/(?:<GO>?|GO>)$/.test(text)) text = text.replace(/\s*(?:<GO>?|GO>)$/, "").trim(); // GME <GO>, GME <GO, GME GO>
+  else if (/ GO$/.test(text) && !/^(ADD|RM|SEL|LOOK|DES) GO$/.test(text)) text = text.slice(0, -3);
+  text = text.replace(/^\$/, "");
   if (!text) return { type: "empty" };
 
   const byNumber = PANELS.find((p) => String(p.number) === text);

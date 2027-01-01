@@ -29,7 +29,10 @@ export function FlagHistory() {
       setMore(r.data.length === PAGE);
       setState("ready");
     } catch {
-      if (!controller.signal.aborted) setState("failed");
+      if (controller.signal.aborted) return;
+      // a failed new search must not leave the old results (and their LOAD MORE cursor) under the new filter
+      if (!after) { setFlags([]); setMore(false); }
+      setState("failed");
     }
   };
 
