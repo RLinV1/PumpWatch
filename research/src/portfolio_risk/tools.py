@@ -196,7 +196,7 @@ def get_pump_risk(ticker: str) -> dict:
         return _err("Pumpwatch API is not configured (set PUMPWATCH_API_URL)")
     try:
         scores, mode = _pumpwatch_get(base, "/api/v1/watchlist")
-        flags, _ = _pumpwatch_get(base, "/api/v1/flags?limit=100")
+        flags, _ = _pumpwatch_get(base, f"/api/v1/flags?limit=20&ticker={t}")
     except Exception as exc:  # noqa: BLE001
         return _err(f"Pumpwatch API unreachable: {type(exc).__name__}")
     # One malformed row must not turn every pump question into an error, so skip what is not shaped as expected.

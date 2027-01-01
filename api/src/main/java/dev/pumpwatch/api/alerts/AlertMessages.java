@@ -19,6 +19,11 @@ final class AlertMessages {
         return base(linkBase) + "/api/v1/tickers/" + ticker + "/timeline";
     }
 
+    /** The terminal page for one flag: its evidence trail and the score history around it. */
+    static String flagLink(String linkBase, long id) {
+        return base(linkBase) + "/live/flag?id=" + id;
+    }
+
     static String single(FlagView f, String linkBase) {
         Flag.Evidence e = f.evidence();
         String drivers = e.topContributors().stream()
@@ -27,9 +32,10 @@ final class AlertMessages {
         String catalyst = e.catalyst().found() ? "possible catalyst found (" + e.catalyst().items().size() + " items)"
                 : "no catalyst found";
         return String.format(Locale.ROOT,
-                "Pumpwatch flag: %s score %.0f at %s.%nDrivers: %s. Posts %d, trades %d, %s.%nTimeline: %s%nModel: %s. %s",
+                "Pumpwatch flag: %s score %.0f at %s.%nDrivers: %s. Posts %d, trades %d, %s.%nOpen flag: %s%nTimeline data: %s%nModel: %s. %s",
                 f.ticker(), e.score(), f.raisedAt(), drivers.isEmpty() ? "n/a" : drivers, e.postCount(),
-                e.tradeCount(), catalyst, link(linkBase, f.ticker()), e.modelVersion(), Views.NOTICE);
+                e.tradeCount(), catalyst, flagLink(linkBase, f.id()), link(linkBase, f.ticker()), e.modelVersion(),
+                Views.NOTICE);
     }
 
     /** Tickers named in one digest; the rest are counted. Keeps a big burst under Discord's 2,000 characters. */
@@ -44,7 +50,7 @@ final class AlertMessages {
         if (flags.size() > DIGEST_LIST) list += String.format(Locale.ROOT, " and %d more", flags.size() - DIGEST_LIST);
         String models = flags.stream().map(f -> f.evidence().modelVersion()).distinct().sorted()
                 .collect(Collectors.joining(", "));
-        return String.format(Locale.ROOT, "Pumpwatch digest: %d more flags: %s.%nDetails: %s/api/v1/flags%nModel: %s. %s",
+        return String.format(Locale.ROOT, "Pumpwatch digest: %d more flags: %s.%nOpen flags: %s/live#flags%nModel: %s. %s",
                 flags.size(), list, base(linkBase), models, Views.NOTICE);
     }
 }

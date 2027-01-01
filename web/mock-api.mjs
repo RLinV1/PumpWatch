@@ -51,6 +51,36 @@ function flagsAt(now) {
   }));
 }
 
+// Flag history in mock mode: the two demo flags of every half hour, for the last week, with the live API's filters.
+function mockFlagHistory(json, q, now, limit) {
+  const ticker = q.get("ticker")?.trim().toUpperCase() || null;
+  if (ticker !== null && !/^[A-Z.]{1,10}$/.test(ticker)) return json(400, null, "invalid ticker");
+  const time = (k) => (q.has(k) ? Date.parse(q.get(k)) : null);
+  const from = time("from"), to = time("to");
+  if (Number.isNaN(from) || Number.isNaN(to) || (from !== null && to !== null && from >= to)) return json(400, null, "from must be before to");
+  let beforeAt = null, beforeId = null;
+  if (q.has("before")) {
+    const m = /^(.{10,40}Z)_(\d{1,18})$/.exec(q.get("before"));
+    beforeAt = m ? Date.parse(m[1]) : NaN;
+    if (!m || Number.isNaN(beforeAt)) return json(400, null, "before must be <raisedAt>_<id> from the previous page");
+    beforeId = Number(m[2]);
+  }
+  const out = [];
+  const oldest = Math.max(now - 7 * 86400000, 3600000);
+  for (let t = Math.min(now, (to ?? now) + 1800000); t >= oldest && out.length < limit; t -= 1800000) {
+    for (const f of flagsAt(t)) {
+      const at = Date.parse(f.raisedAt);
+      if (ticker && f.ticker !== ticker) continue;
+      if (from !== null && at < from) continue;
+      if (to !== null && at >= to) continue;
+      if (beforeAt !== null && (at > beforeAt || (at === beforeAt && f.id >= beforeId))) continue;
+      if (out.length < limit) out.push(f);
+    }
+  }
+  out.sort((a, b) => Date.parse(b.raisedAt) - Date.parse(a.raisedAt) || b.id - a.id);
+  return json(200, out);
+}
+
 function timelineAt(ticker, from, to, flags) {
   const index = SYMBOLS.indexOf(ticker);
   const count = 72;
@@ -118,7 +148,9 @@ export function serveMockApi(request, response, now = Date.now()) {
   if (url.pathname === "/api/v1/flags") {
     const limit = Number(url.searchParams.get("limit") ?? 20);
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) return json(400, null, "limit must be between 1 and 100");
-    return json(200, flagsAt(now).slice(0, limit));
+    const q = url.searchParams;
+    if (!["ticker", "from", "to", "before"].some((k) => q.has(k))) return json(200, flagsAt(now).slice(0, limit));
+    return mockFlagHistory(json, q, now, limit);
   }
   const detail = /^\/api\/v1\/flags\/(\d+)$/.exec(url.pathname);
   if (detail) {

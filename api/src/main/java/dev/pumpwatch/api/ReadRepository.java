@@ -155,6 +155,38 @@ public class ReadRepository {
                 FLAG, runId, ticker, Timestamp.from(from), Timestamp.from(to));
     }
 
+    /**
+     * Chart markers for a ticker's timeline: id, time and score only, read from the evidence column, so the timeline
+     * skips the swing-forecast lookup and evidence decoding that {@link #flags} does for every flag.
+     */
+    public List<Views.FlagMarker> flagMarkers(String runId, String ticker, Instant from, Instant to) {
+        return jdbc.query("""
+                SELECT id, raised_at, (evidence->>'score')::float8 AS score FROM api_flags
+                WHERE run_id = ? AND ticker = ? AND raised_at >= ? AND raised_at <= ? ORDER BY raised_at, id""",
+                (rs, i) -> new Views.FlagMarker(rs.getLong("id"), rs.getTimestamp("raised_at").toInstant(),
+                        rs.getDouble("score")),
+                runId, ticker, Timestamp.from(from), Timestamp.from(to));
+    }
+
+    /**
+     * Flag history, newest first. Each filter is optional: ticker, raised at or after {@code from}, raised before
+     * {@code to}, and {@code beforeId}/{@code beforeAt} as the cursor of the last flag of the previous page.
+     */
+    public List<FlagView> searchFlags(String runId, String ticker, Instant from, Instant to, Instant beforeAt,
+                                      Long beforeId, int limit) {
+        return jdbc.query("""
+                SELECT id, ticker, raised_at, evidence, (SELECT s.swing FROM api_scores s WHERE s.run_id = api_flags.run_id AND s.ticker = api_flags.ticker AND s.window_end <= api_flags.raised_at ORDER BY s.window_end DESC, s.id DESC LIMIT 1) AS swing FROM api_flags
+                WHERE run_id = ? AND (?::text IS NULL OR ticker = ?)
+                  AND (?::timestamptz IS NULL OR raised_at >= ?) AND (?::timestamptz IS NULL OR raised_at < ?)
+                  AND (?::timestamptz IS NULL OR (raised_at, id) < (?::timestamptz, ?::bigint))
+                ORDER BY raised_at DESC, id DESC LIMIT ?""", FLAG, runId, ticker, ticker, ts(from), ts(from), ts(to),
+                ts(to), ts(beforeAt), ts(beforeAt), beforeId == null ? Long.MAX_VALUE : beforeId, limit);
+    }
+
+    private static Timestamp ts(Instant t) {
+        return t == null ? null : Timestamp.from(t);
+    }
+
     public java.util.Optional<FlagView> flag(String runId, long id) {
         return jdbc.query("""
                 SELECT id, ticker, raised_at, evidence, (SELECT s.swing FROM api_scores s WHERE s.run_id = api_flags.run_id AND s.ticker = api_flags.ticker AND s.window_end <= api_flags.raised_at ORDER BY s.window_end DESC, s.id DESC LIMIT 1) AS swing

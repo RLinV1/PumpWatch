@@ -1,6 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
+import { useState } from "react";
 import { FlagRules } from "./flag-rules";
 import { LiveChart } from "./live-chart";
 import { Message, Verdict } from "./term-panel";
@@ -40,6 +41,24 @@ function historyRows({ flag, timeline, computedAt }: FlagDetail) {
   return rows.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
 
+// Copies this page's address (the exact flag, and its data mode) so a reviewer can share or reopen it.
+function CopyLink() {
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setState("copied");
+    } catch {
+      setState("failed");
+    }
+  };
+  return (
+    <button type="button" onClick={copy} className="min-h-11 border border-line-strong px-2 text-xs text-cyan hover:border-accent focus-visible:outline focus-visible:outline-accent">
+      {state === "copied" ? "LINK COPIED" : state === "failed" ? "COPY FAILED" : "COPY LINK"}
+    </button>
+  );
+}
+
 function Evidence({ detail, mock }: { detail: FlagDetail; mock: boolean }) {
   const { flag, timeline, staleSources } = detail;
   const { evidence } = flag;
@@ -58,6 +77,7 @@ function Evidence({ detail, mock }: { detail: FlagDetail; mock: boolean }) {
         <Verdict score={evidence.score} />
         <span className="text-xs text-mute">{mock ? "MOCK DATA" : "LIVE DATA"}</span>
         <time dateTime={flag.raisedAt} className="text-xs text-mute">{stamp(flag.raisedAt)}</time>
+        <CopyLink />
       </div>
 
       <section aria-labelledby="score-trace" className="mt-6 border border-line-strong p-3 sm:p-4">

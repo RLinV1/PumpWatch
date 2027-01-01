@@ -296,7 +296,8 @@ class AlertServiceTest {
         var posts = new ArrayList<String>();
         new AlertService(store, (u, m) -> { posts.add(m); return 200; }, props(2), new MutableClock()).tick();
         assertThat(posts).hasSize(3).allSatisfy(m -> assertThat(m).contains(Views.NOTICE).contains("rules-1"));
-        assertThat(posts.get(0)).contains("GME").contains("72").contains("http://localhost:3000/api/v1/tickers/GME/timeline");
+        assertThat(posts.get(0)).contains("GME").contains("72").contains("http://localhost:3000/api/v1/tickers/GME/timeline")
+                .containsPattern("Open flag: http://localhost:3000/live/flag\\?id=\\d+");
     }
 
     @Test

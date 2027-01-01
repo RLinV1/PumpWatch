@@ -259,7 +259,7 @@ Spring and context reads stay in Node.
 | --- | --- | --- |
 | `GET /api/v1/watchlist` | Spring | Latest available risk scores, not personal browser preferences |
 | `GET /api/v1/tickers/{ticker}/timeline` | Spring | Scores/flags for `from`/`to`; six hours by default, maximum 48 hours |
-| `GET /api/v1/flags?limit=20` | Spring | Recent flags; maximum limit 100 |
+| `GET /api/v1/flags?limit=20` | Spring | Recent flags; maximum limit 100. Optional `ticker`, `from` (inclusive), `to` (exclusive) and `before=<raisedAt>_<id>` (the last flag of the previous page) search the history, newest first |
 | `GET /api/v1/flags/stream` | Spring | SSE flags/heartbeats; resumes via `Last-Event-ID` |
 | `GET /api/v1/outcomes?limit=30` | Spring | What prices did 1 hour, 1 day and 5 days after recent flags; filter by `ticker`; maximum limit 100 |
 | `GET /api/v1/outcomes/summary?days=90` | Spring | The flags' track record per horizon and score band (see docs/ml/flag-outcomes.md) |
