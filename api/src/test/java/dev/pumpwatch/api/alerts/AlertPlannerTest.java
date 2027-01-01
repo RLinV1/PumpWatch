@@ -36,6 +36,16 @@ class AlertPlannerTest {
     }
 
     @Test
+    void anEscalationIsMeasuredFromTheNewestAlertNotTheHighest() {
+        // 95 at T, then 62 once the cooldown ended at T+45m: an 80 five minutes later is 18 over the newest alert
+        var pending = List.of(AlertServiceTest.flag(1, "GME", T.plus(Duration.ofMinutes(45)), 62),
+                AlertServiceTest.flag(2, "GME", T.plus(Duration.ofMinutes(50)), 80));
+        var plan = AlertPlanner.plan(pending, AlertProperties.ChannelFilter.NONE, Map.of("GME", T), Map.of("GME", 95.0),
+                10, 0, Duration.ofMinutes(30), 5);
+        assertThat(plan.singles()).extracting(f -> f.id()).containsExactly(1L, 2L);
+    }
+
+    @Test
     void flagsBeyondRateGoToDigestAndRecentSendsCount() {
         var pending = List.of(AlertServiceTest.flag(1, "A", T, 70), AlertServiceTest.flag(2, "B", T, 70),
                 AlertServiceTest.flag(3, "C", T, 70));

@@ -22,7 +22,7 @@ interface AlertStore {
 
     Map<String, Instant> lastAlerted(String channel);
 
-    /** Highest score alerted per ticker at or after since (suppressed flags do not count). */
+    /** Score of the newest alert per ticker at or after since (suppressed flags do not count). */
     default Map<String, Double> lastAlertedScores(String channel, Instant since) {
         return Map.of();
     }

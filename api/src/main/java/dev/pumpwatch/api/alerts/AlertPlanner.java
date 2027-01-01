@@ -25,7 +25,7 @@ final class AlertPlanner {
     }
 
     /**
-     * @param lastScores highest score already alerted per ticker on this channel inside the cooldown
+     * @param lastScores score of the newest alert per ticker on this channel inside the cooldown
      * @param margin a flag at least this far above that score is an escalation and goes out inside the cooldown, the
      *               same exception the pipeline makes when it re-flags a ticker; NaN or negative means none
      */
@@ -52,7 +52,9 @@ final class AlertPlanner {
                 continue;
             }
             last.put(f.ticker(), f.raisedAt());
-            if (!Double.isNaN(score)) best.merge(f.ticker(), score, Math::max);
+            // the newest alerted score is the reference, as in the pipeline's re-flag rule: after a 95 and a 62 once
+            // the cooldown ended, an 80 is an escalation over the 62
+            if (!Double.isNaN(score)) best.put(f.ticker(), score);
             if (singles.size() < room) singles.add(f);
             else digest.add(f);
         }
