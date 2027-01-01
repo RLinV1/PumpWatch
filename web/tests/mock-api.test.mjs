@@ -173,3 +173,19 @@ test("mock track record is labeled mock, validates, and checks its days", async 
   assert.ok(body.data.bands.some((b) => b.horizonMinutes === 7200));
   assert.equal((await fetch(`${base}/api/v1/outcomes/summary?days=0`)).status, 400);
 });
+
+test("mock flag history filters by ticker and pages with a cursor", async () => {
+  const page = async (q) => (await (await fetch(`${base}/api/v1/flags?${q}`)).json()).data;
+  const first = await page("ticker=gme&limit=3");
+  assert.equal(first.length, 3);
+  assert.ok(first.every((f) => f.ticker === "GME"));
+  const last = first.at(-1);
+  const next = await page(`ticker=GME&limit=3&before=${last.raisedAt}_${last.id}`);
+  assert.equal(next.length, 3);
+  assert.ok(Date.parse(next[0].raisedAt) < Date.parse(last.raisedAt));
+  assert.equal(new Set([...first, ...next].map((f) => f.id)).size, 6);
+  const day = await page("from=2026-10-27T00:00:00Z&to=2026-10-27T06:00:00Z&limit=100");
+  assert.ok(day.length > 0 && day.every((f) => f.raisedAt >= "2026-10-27T00:00:00" && f.raisedAt < "2026-10-27T06:00:00"));
+  assert.equal((await fetch(`${base}/api/v1/flags?before=nope`)).status, 400);
+  assert.equal((await fetch(`${base}/api/v1/flags?ticker=G%20M`)).status, 400);
+});

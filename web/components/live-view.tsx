@@ -229,7 +229,7 @@ function FlagFeed({ onPick, onAsk, symbols, extra, setExtra, refreshKey, onStrea
         <Message title="No flags yet" body="Nothing has crossed the flag threshold. New flags appear here the moment they are raised." />
       ) : (
         <>
-        <p className="px-2 py-1.5 text-xs text-mute">Size of move, not direction. Not investment advice.</p>
+        <p className="px-2 py-1.5 text-xs text-mute">Size of move, not direction. Not investment advice. <a href="/live/flags" className="text-cyan underline">Search past flags</a></p>
         <ul>
           {flags.map((f) => {
             const n = f.evidence.rules?.length ?? 0;

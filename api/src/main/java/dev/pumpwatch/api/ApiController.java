@@ -66,17 +66,45 @@ public class ApiController {
         String run = run(runId);
         var scores = repo.scores(run, ticker, start, end).stream()
                 .map(s -> new ScorePoint(s.windowEnd(), s.score(), s.modelVersion())).toList();
-        var flags = repo.flags(run, ticker, start, end).stream()
-                .map(f -> new FlagMarker(f.id(), f.raisedAt(), f.evidence().score())).toList();
+        var flags = repo.flagMarkers(run, ticker, start, end);
         return Envelope.of(new Timeline(ticker, start, end, scores, flags));
     }
 
     @GetMapping("/api/v1/flags")
     Envelope<List<FlagView>> flags(@RequestParam(defaultValue = "20") int limit,
-                                   @RequestParam(required = false) String runId) {
+                                   @RequestParam(required = false) String runId,
+                                   @RequestParam(required = false) String ticker,
+                                   @RequestParam(required = false) Instant from,
+                                   @RequestParam(required = false) Instant to,
+                                   @RequestParam(required = false) String before) {
         if (limit < 1 || limit > MAX_FLAGS) throw new BadRequest("limit must be between 1 and " + MAX_FLAGS);
-        return Envelope.of(repo.recentFlags(run(runId), limit));
+        String run = run(runId);
+        if (ticker == null && from == null && to == null && before == null) return Envelope.of(repo.recentFlags(run, limit));
+        String t = ticker == null || ticker.isBlank() ? null : ticker.trim().toUpperCase(java.util.Locale.ROOT);
+        if (t != null && !TICKER.matcher(t).matches()) throw new BadRequest("invalid ticker");
+        Instant latest = Instant.now().plus(MAX_FUTURE);
+        for (Instant t0 : new Instant[] {from, to})
+            if (t0 != null && (t0.isBefore(EARLIEST) || t0.isAfter(latest)))
+                throw new BadRequest("from and to must fall between 1970 and tomorrow");
+        if (from != null && to != null && !from.isBefore(to)) throw new BadRequest("from must be before to");
+        Instant beforeAt = null;
+        Long beforeId = null;
+        if (before != null) { // the last flag of the previous page, as <raisedAt>_<id>
+            var m = CURSOR.matcher(before);
+            if (!m.matches()) throw new BadRequest("before must be <raisedAt>_<id> from the previous page");
+            try {
+                beforeAt = Instant.parse(m.group(1));
+                beforeId = Long.parseLong(m.group(2));
+                if (beforeAt.isBefore(EARLIEST) || beforeAt.isAfter(latest)) throw new IllegalArgumentException();
+            } catch (RuntimeException e) {
+                throw new BadRequest("before must be <raisedAt>_<id> from the previous page");
+            }
+        }
+        return Envelope.of(repo.searchFlags(run, t, from, to, beforeAt, beforeId, limit));
     }
+
+    /** A page cursor: the raisedAt and id of the last flag shown. */
+    static final java.util.regex.Pattern CURSOR = java.util.regex.Pattern.compile("([0-9T:.\\-]{10,40}Z)_([0-9]{1,18})");
 
     /** Market signals, newest first; filter by ticker and kind (hype, unusual-volume, block-trade, run-up-day, ...). */
     @GetMapping("/api/v1/signals")

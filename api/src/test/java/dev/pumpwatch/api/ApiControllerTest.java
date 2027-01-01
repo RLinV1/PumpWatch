@@ -77,7 +77,7 @@ class ApiControllerTest {
         verify(repo).recentFlags(eq("live"), anyInt());
         verify(repo).latestScores("live");
         verify(repo).scores(eq("live"), eq("GME"), any(), any());
-        verify(repo).flags(eq("live"), eq("GME"), any(), any());
+        verify(repo).flagMarkers(eq("live"), eq("GME"), any(), any());
         verify(repo, never()).recentFlags(eq("run-1"), anyInt());
     }
 
@@ -253,5 +253,24 @@ class ApiControllerTest {
         verify(repo).outcomeSummary("run-1", Instant.EPOCH);
         mvc.perform(get("/api/v1/outcomes/summary?days=0")).andExpect(status().isBadRequest());
         mvc.perform(get("/api/v1/outcomes/summary?days=3651")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void flagHistoryFiltersByTickerAndDateAndPagesByCursor() throws Exception {
+        Instant from = Instant.parse("2026-01-01T00:00:00Z"), to = Instant.parse("2026-01-08T00:00:00Z");
+        when(repo.searchFlags("live", "GME", from, to, null, null, 50)).thenReturn(List.of(flag()));
+        mvc.perform(get("/api/v1/flags?ticker=gme&from=2026-01-01T00:00:00Z&to=2026-01-08T00:00:00Z&limit=50"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data[0].ticker").value("GME"));
+        mvc.perform(get("/api/v1/flags?before=2026-01-05T10:00:00Z_42")).andExpect(status().isOk());
+        verify(repo).searchFlags("live", null, null, null, Instant.parse("2026-01-05T10:00:00Z"), 42L, 20);
+        verify(repo, never()).recentFlags(eq("live"), anyInt());
+    }
+
+    @Test
+    void flagHistoryRejectsBadFilters() throws Exception {
+        for (String q : new String[] {"ticker=G%20ME", "before=yesterday", "before=2026-01-05T10:00:00Z_x",
+                "from=2026-01-08T00:00:00Z&to=2026-01-01T00:00:00Z", "from=1960-01-01T00:00:00Z",
+                "to=%2B300000-01-01T00:00:00Z", "before=%2B300000-01-01T00:00:00Z_1"})
+            mvc.perform(get("/api/v1/flags?" + q)).andExpect(status().isBadRequest());
     }
 }

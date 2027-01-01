@@ -2,6 +2,7 @@ package dev.pumpwatch.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.pumpwatch.api.Views.FlagView;
 import dev.pumpwatch.common.Flag;
 import dev.pumpwatch.common.Json;
 import dev.pumpwatch.common.Score;
@@ -61,6 +62,21 @@ class ReadRepositoryDbTest {
         assertThat(repo.flagsAfter("live", 0, 50)).hasSize(1);
         assertThat(repo.flags("live", "GME", T.minusSeconds(1), T.plusSeconds(600))).hasSize(1);
         assertThat(repo.recentFlags("run-1", 50)).hasSize(2);
+        assertThat(repo.flagMarkers("live", "GME", T.minusSeconds(1), T.plusSeconds(600)))
+                .singleElement().satisfies(m -> assertThat(m.score()).isEqualTo(70));
+    }
+
+    @Test
+    void flagHistoryFiltersAndPagesNewestFirst() {
+        for (int i = 0; i < 5; i++) repo.saveFlag("live", "flags", 0, 10 + i, flag("GME", T.plusSeconds(60L * i), 60 + i));
+        repo.saveFlag("live", "flags", 0, 20, flag("AMC", T.plusSeconds(30), 90));
+        var first = repo.searchFlags("live", "GME", null, null, null, null, 2);
+        assertThat(first).extracting(f -> f.evidence().score()).containsExactly(64.0, 63.0);
+        var last = first.get(1);
+        var next = repo.searchFlags("live", "GME", null, null, last.raisedAt(), last.id(), 2);
+        assertThat(next).extracting(f -> f.evidence().score()).containsExactly(62.0, 61.0);
+        assertThat(repo.searchFlags("live", null, T.plusSeconds(30), T.plusSeconds(120), null, null, 10))
+                .extracting(FlagView::ticker).containsExactly("GME", "AMC");
     }
 
     @Test
