@@ -39,6 +39,8 @@ public class Ingest {
     }
 
     /** A connector name as the connectors use them: lower-case letters, digits and dashes. */
+    static final java.time.Duration HEALTH_SKEW = java.time.Duration.ofMinutes(5);
+
     static final java.util.regex.Pattern SOURCE = java.util.regex.Pattern.compile("[a-z0-9-]{1,40}");
 
     void handle(ConsumerRecord<String, String> r) {
@@ -48,6 +50,12 @@ public class Ingest {
                 SourceHealth h = Json.fromJson(r.value(), SourceHealth.class);
                 if (h == null || h.source() == null || !SOURCE.matcher(h.source()).matches() || h.eventTime() == null) {
                     log.warn("skipping invalid source health {}-{}@{}", r.topic(), r.partition(), r.offset());
+                    return;
+                }
+                // The store keeps the newest report per source, so one dated in the future would hide every real
+                // report after it until that date. Same five-minute allowance as the Validator's clock skew.
+                if (h.eventTime().isAfter(java.time.Instant.now().plus(HEALTH_SKEW))) {
+                    log.warn("skipping source health from the future {}-{}@{}", r.topic(), r.partition(), r.offset());
                     return;
                 }
                 repo.saveSourceHealth(h);

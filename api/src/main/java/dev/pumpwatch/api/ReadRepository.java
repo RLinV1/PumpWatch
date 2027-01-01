@@ -228,6 +228,13 @@ public class ReadRepository {
                 ORDER BY id LIMIT ?""", FLAG, runId, afterId, limit);
     }
 
+    /** The id just before the run's newest {@code n} flags, or 0 when the run has no more than {@code n}. */
+    public long flagIdBeforeNewest(String runId, int n) {
+        List<Long> ids = jdbc.queryForList("SELECT id FROM api_flags WHERE run_id = ? ORDER BY id DESC OFFSET ? LIMIT 1",
+                Long.class, runId, n);
+        return ids.isEmpty() ? 0 : ids.get(0);
+    }
+
     public long maxFlagId(String runId) {
         Long id = jdbc.queryForObject("SELECT COALESCE(MAX(id), 0) FROM api_flags WHERE run_id = ?", Long.class, runId);
         return id == null ? 0 : id;

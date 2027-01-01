@@ -27,6 +27,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 @Component
 public class SseHub implements AutoCloseable {
     static final int BATCH = 100;
+    static final int MAX_BACKLOG = 500; // flags a resume may replay
     /** Consecutive failed polls a client sits through before its stream is closed, so a short database blip drops no one. */
     static final int MAX_POLL_FAILURES = 5;
     private record Poll(String runId, long cursor) {}
@@ -74,13 +75,16 @@ public class SseHub implements AutoCloseable {
     /**
      * lastEventId null means "from now". An id past the run's newest flag (a cursor from a reset database or another
      * deployment) is clamped to the newest flag, or the client would wait silently until ids caught up; a negative id
-     * means "from the start". owner is the rate-limit client key, so one client cannot fill every slot.
+     * means "from the start", and a resume goes back at most {@link #MAX_BACKLOG} flags. owner is the rate-limit client key, so one client cannot fill every slot.
      */
     public SseEmitter subscribe(String runId, Long lastEventId, String owner) {
         if (full(owner)) throw new TooManyStreams();
         var emitter = new SseEmitter(30 * 60 * 1000L); // browsers reconnect with Last-Event-ID
         long newest = repo.maxFlagId(runId);
         long cursor = lastEventId == null ? newest : Math.max(0, Math.min(lastEventId, newest));
+        // A resume replays at most the newest MAX_BACKLOG flags: an old or zero cursor would otherwise stream the
+        // whole run, a hundred rows a second per stream, for the price of one rate-limit token.
+        if (cursor < newest) cursor = Math.max(cursor, repo.flagIdBeforeNewest(runId, MAX_BACKLOG));
         var client = new Client(emitter, runId, owner, cursor, clock.instant());
         synchronized (clients) {
             if (writers.isShutdown() || full(owner)) throw new TooManyStreams();

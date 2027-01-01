@@ -91,6 +91,16 @@ class SseHubTest {
     }
 
     @Test
+    void aResumeFromTheStartOfALongRunReplaysOnlyTheNewestBacklog() {
+        when(repo.maxFlagId("live")).thenReturn(100_000L);
+        when(repo.flagIdBeforeNewest("live", SseHub.MAX_BACKLOG)).thenReturn(99_500L);
+        hub.subscribe("live", 0L, "c");
+        hub.tick();
+        verify(repo).flagsAfter("live", 99_500, SseHub.BATCH);
+        verify(repo, never()).flagsAfter("live", 0, SseHub.BATCH);
+    }
+
+    @Test
     void aShortDatabaseBlipKeepsStreamsOpenAndALongOutageClosesThem() {
         when(repo.flagsAfter("live", 41, SseHub.BATCH)).thenThrow(new IllegalStateException("pool timeout"))
                 .thenReturn(List.of());
