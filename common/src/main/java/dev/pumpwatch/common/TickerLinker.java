@@ -24,7 +24,13 @@ public final class TickerLinker {
     public static Set<String> link(String text, SymbolList symbols, Set<String> watchlist) {
         Set<String> found = new TreeSet<>();
         Matcher c = CASHTAG.matcher(text);
-        while (c.find()) add(found, Keys.tickerKey(c.group(1)), symbols, watchlist);
+        while (c.find()) {
+            String sym = Keys.tickerKey(c.group(1));
+            // "$GME.I think" with no space: GME.I is no symbol, so the dot ended a sentence and GME is meant
+            int dot = sym.indexOf('.');
+            if (dot > 0 && !symbols.known().contains(sym)) sym = sym.substring(0, dot);
+            add(found, sym, symbols, watchlist);
+        }
         Matcher m = BARE.matcher(text);
         while (m.find()) {
             String sym = m.group(1);

@@ -244,4 +244,16 @@ class FlagStageTest {
                 .max().orElse(0);
         assertThat(top).isGreaterThanOrEqualTo(300);
     }
+
+    @Test
+    void noCatalystInTheFeaturesIsNeverFoundEvenWithADayLongLookback() {
+        var t = Instant.parse("2026-03-02T15:00:00Z");
+        var f = new Features(SchemaVersions.FEATURES, t, t, "ABC", t.minusSeconds(300), t, 5,
+                Map.of("minutesSinceCatalyst", dev.pumpwatch.pipeline.features.Ctx.NO_CATALYST_MINUTES), java.util.Set.of());
+        assertThat(FlagStage.catalyst(f, t, Duration.ofHours(24)).found()).isFalse();
+        assertThat(FlagStage.catalyst(f, t, Duration.ofHours(48)).found()).isFalse();
+        var recent = new Features(SchemaVersions.FEATURES, t, t, "ABC", t.minusSeconds(300), t, 5,
+                Map.of("minutesSinceCatalyst", 30.0), java.util.Set.of());
+        assertThat(FlagStage.catalyst(recent, t, Duration.ofHours(24)).found()).isTrue();
+    }
 }

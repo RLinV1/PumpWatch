@@ -92,7 +92,9 @@ public final class FlagStage {
      */
     static Flag.CatalystCheck catalyst(Features f, Instant at, Duration lookback) {
         double since = f.values().getOrDefault("minutesSinceCatalyst", Double.MAX_VALUE);
-        boolean found = since <= lookback.toMinutes();
+        // NO_CATALYST_MINUTES (1440) means "none in the features' 24 hours", so it is never a catalyst, even with a
+        // lookback of 24 hours or more
+        boolean found = since < dev.pumpwatch.pipeline.features.Ctx.NO_CATALYST_MINUTES && since <= lookback.toMinutes();
         List<String> items = !found ? List.of() : f.values().keySet().stream().filter(k -> k.startsWith("item."))
                 .map(k -> k.substring("item.".length())).sorted().toList();
         return new Flag.CatalystCheck(found, at.minus(lookback), at, items);

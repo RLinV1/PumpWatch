@@ -33,6 +33,12 @@ class TickerLinkerTest {
     }
 
     @Test
+    void aCashtagRunIntoTheNextSentenceKeepsItsTicker() {
+        assertThat(link("Bought $GME.I think it runs")).containsExactly("GME");
+        assertThat(link("$gme.So what")).containsExactly("GME");
+    }
+
+    @Test
     void bareNonCommonUppercaseSymbolLinks() {
         assertThat(link("GME is up")).containsExactly("GME");
         assertThat(link("gme is up")).isEmpty();
