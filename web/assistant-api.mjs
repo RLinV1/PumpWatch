@@ -44,10 +44,15 @@ export function createAssistantApi({ origin, fetchImpl = fetch, now = Date.now }
       if (question.length > MAX_QUESTION) return json(400, null, `Questions are limited to ${MAX_QUESTION} characters`);
       // The server already replaced x-forwarded-for with the real peer (see server-headers.mjs).
       if (!allowed(request.headers["x-forwarded-for"] ?? "unknown")) return json(429, null, "Too many questions. Try again in a minute.", { "Retry-After": "60" });
+      // A reader who leaves (closes the tab, a new question) cancels the forward, so it stops holding a slot here.
+      const gone = new AbortController();
+      const onClose = () => { if (!response.writableEnded) gone.abort(); };
+      response.on?.("close", onClose);
       try {
         const upstream = await fetchImpl(`${origin}/assistant/ask`, {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(context?.trim() ? { question, context: context.trim() } : { question }), signal: AbortSignal.timeout(45_000),
+          body: JSON.stringify(context?.trim() ? { question, context: context.trim() } : { question }),
+          signal: AbortSignal.any([AbortSignal.timeout(45_000), gone.signal]),
         });
         if (upstream.status === 429) return json(429, null, "The assistant is busy. Try again in a minute.", { "Retry-After": "60" });
         const body = upstream.ok ? await upstream.json() : null;
@@ -63,7 +68,7 @@ export function createAssistantApi({ origin, fetchImpl = fetch, now = Date.now }
           note: typeof body.note === "string" ? body.note.slice(0, 200) : "",
           dataMode: body.mode.data,
         });
-      } catch { json(503, null, "The assistant is temporarily unavailable"); }
+      } catch { json(503, null, "The assistant is temporarily unavailable"); } finally { response.off?.("close", onClose); }
     });
     return true;
   };

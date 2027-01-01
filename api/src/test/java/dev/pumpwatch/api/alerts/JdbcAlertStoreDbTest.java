@@ -143,4 +143,21 @@ class JdbcAlertStoreDbTest {
         assertThat(jdbc.queryForObject("SELECT status FROM alert_outbox WHERE id = ?", String.class, id))
                 .isEqualTo("sent");
     }
+
+    @Test
+    void planningSkipsAChannelAnotherInstanceIsPlanning() throws Exception {
+        // (the test runs in one transaction, which keeps every lock it takes, so ch-0 is not taken here first)
+        // another instance: its own connection holds the channel's lock
+        try (var other = java.sql.DriverManager.getConnection(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword());
+             var st = other.prepareStatement("SELECT pg_advisory_lock(?, hashtext(?))")) {
+            st.setInt(1, JdbcAlertStore.PLAN_LOCK);
+            st.setString(2, "ch-0");
+            st.execute();
+            var ran = new java.util.concurrent.atomic.AtomicBoolean();
+            assertThat(store.planExclusively("ch-0", () -> ran.set(true))).isFalse();
+            assertThat(ran).isFalse();
+            assertThat(store.planExclusively("ch-1", () -> ran.set(true))).isTrue(); // other channels still plan
+            assertThat(ran).isTrue();
+        }
+    }
 }

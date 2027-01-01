@@ -62,19 +62,24 @@ public class AlertService {
         Instant now = clock.instant();
         for (int i = 0; i < props.webhookUrls().size(); i++) {
             String ch = AlertProperties.channel(i);
-            List<FlagView> pending = store.pendingFlags(ch, now.minus(props.maxFlagAge()), BATCH);
-            if (pending.isEmpty()) continue;
-            Instant since = now.minus(props.maxFlagAge()).minus(props.cooldown());
-            var plan = AlertPlanner.plan(pending, props.filter(i), store.lastAlerted(ch, since),
-                    store.lastAlertedScores(ch, since), props.escalationMargin(), store.singlesSince(ch, now.minusSeconds(60)),
-                    props.cooldown(), props.maxPerMinute());
-            plan.singles().forEach(f -> store.enqueueSingle(ch, f, AlertMessages.single(f, props.linkBase()), now));
-            // One digest a minute per channel: the flags past max-per-minute wait undecided and go out together in
-            // the next digest, rather than as a digest every tick (every 5 seconds) through a long burst.
-            if (!plan.digest().isEmpty() && store.digestsSince(ch, now.minusSeconds(60)) == 0)
-                store.enqueueDigest(ch, plan.digest(), AlertMessages.digest(plan.digest(), props.linkBase()), now);
-            store.suppress(ch, plan.suppressed());
+            int index = i;
+            store.planExclusively(ch, () -> planChannel(index, ch, now));
         }
+    }
+
+    private void planChannel(int i, String ch, Instant now) {
+        List<FlagView> pending = store.pendingFlags(ch, now.minus(props.maxFlagAge()), BATCH);
+        if (pending.isEmpty()) return;
+        Instant since = now.minus(props.maxFlagAge()).minus(props.cooldown());
+        var plan = AlertPlanner.plan(pending, props.filter(i), store.lastAlerted(ch, since),
+                store.lastAlertedScores(ch, since), props.escalationMargin(), store.singlesSince(ch, now.minusSeconds(60)),
+                props.cooldown(), props.maxPerMinute());
+        plan.singles().forEach(f -> store.enqueueSingle(ch, f, AlertMessages.single(f, props.linkBase()), now));
+        // One digest a minute per channel: the flags past max-per-minute wait undecided and go out together in
+        // the next digest, rather than as a digest every tick (every 5 seconds) through a long burst.
+        if (!plan.digest().isEmpty() && store.digestsSince(ch, now.minusSeconds(60)) == 0)
+            store.enqueueDigest(ch, plan.digest(), AlertMessages.digest(plan.digest(), props.linkBase()), now);
+        store.suppress(ch, plan.suppressed());
     }
 
     void deliver() {

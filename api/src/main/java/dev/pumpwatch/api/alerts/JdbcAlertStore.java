@@ -82,6 +82,19 @@ class JdbcAlertStore implements AlertStore {
         return n == null ? 0 : n;
     }
 
+    /** Advisory lock namespace for alert planning (the second key is the channel). */
+    static final int PLAN_LOCK = 0x50574131; // "PWA1"
+
+    @Override
+    @Transactional
+    public boolean planExclusively(String channel, Runnable work) {
+        // held until this transaction ends; the planning writes below join the same transaction
+        Boolean got = jdbc.queryForObject("SELECT pg_try_advisory_xact_lock(?, hashtext(?))", Boolean.class, PLAN_LOCK, channel);
+        if (!Boolean.TRUE.equals(got)) return false;
+        work.run();
+        return true;
+    }
+
     @Override
     @Transactional
     public boolean enqueueSingle(String channel, FlagView flag, String payload, Instant now) {

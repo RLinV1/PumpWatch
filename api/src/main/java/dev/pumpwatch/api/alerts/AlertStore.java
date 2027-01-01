@@ -8,6 +8,15 @@ import java.util.Map;
 interface AlertStore {
     record Due(long id, String channel, String payload, int attempts) {}
 
+    /**
+     * Runs one channel's planning while no other API instance plans that channel, so two instances never both pass the
+     * same ticker's cooldown. False, without running it, when another instance holds the channel; it plans next tick.
+     */
+    default boolean planExclusively(String channel, Runnable work) {
+        work.run();
+        return true;
+    }
+
     /** Live-run flags newer than since that this channel has not decided yet, oldest first. */
     List<FlagView> pendingFlags(String channel, Instant since, int limit);
 
