@@ -515,8 +515,8 @@ export function LiveView() {
                     const rows = items.filter((i) => i.group === group);
                     return rows.length === 0 ? null : (
                       <li key={group} role="presentation">
-                        <p id={`palette-${group}`} className="bar px-2 py-0.5 font-semibold uppercase">{GROUP_TITLE[group]}</p>
-                        <ul role="group" aria-labelledby={`palette-${group}`}>
+                        <p id={`palette-group-${group}`} className="bar px-2 py-0.5 font-semibold uppercase">{GROUP_TITLE[group]}</p>
+                        <ul role="group" aria-labelledby={`palette-group-${group}`}>
                           {rows.map((item) => {
                             const at = items.indexOf(item), on = at === sel;
                             return (

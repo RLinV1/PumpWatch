@@ -78,3 +78,10 @@ test("a share-class ticker such as BRK.B can be typed and added", () => {
 test("REC, RECORD, TRACK and 8 open the track record panel", () => {
   for (const input of ["REC", "record", "8", "TRACK"]) assert.deepEqual(parseCommand(input), { type: "panel", panel: "record" }, input);
 });
+
+test("GO after a verb is the ticker, not the key", () => {
+  assert.deepEqual(parseCommand("ADD GO"), { type: "add", ticker: "GO" });
+  assert.deepEqual(parseCommand("RM GO"), { type: "remove", ticker: "GO" });
+  assert.deepEqual(parseCommand("SEL GO <GO>"), { type: "select", ticker: "GO" });
+  assert.deepEqual(parseCommand("ADD GME GO"), { type: "add", ticker: "GME" });
+});
