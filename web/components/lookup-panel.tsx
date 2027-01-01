@@ -6,6 +6,8 @@ import { btnGhost } from "@/lib/ui";
 import { Panel, Skeleton, dirTone, signed } from "@/components/term-panel";
 
 const plain = (v: number | null | undefined, digits = 2) => (v === null || v === undefined ? "n/a" : v.toLocaleString("en-US", { maximumFractionDigits: digits, minimumFractionDigits: digits }));
+// prices under a dollar keep four places, as the API sends them
+const px = (v: number | null | undefined) => plain(v, v !== null && v !== undefined && Math.abs(v) < 1 ? 4 : 2);
 const cap = (v: number | null) => (v === null ? "n/a" : v >= 1e12 ? `$${(v / 1e12).toFixed(2)}T` : v >= 1e9 ? `$${(v / 1e9).toFixed(1)}B` : `$${(v / 1e6).toFixed(0)}M`);
 const modeLabel = (m: string) => m.toUpperCase();
 
@@ -72,19 +74,19 @@ function LookupBody({ d }: { d: Lookup }) {
       </p>
       <div className="grid gap-x-4 gap-y-0.5 px-2 py-1.5 sm:grid-cols-2">
         <dl className="space-y-0.5">
-          <Row k="PRICE" v={`$${plain(d.price, Math.abs(d.price) < 1 ? 4 : 2)}`} />
+          <Row k="PRICE" v={`$${px(d.price)}`} />
           <Row k="DAY" v={signed(d.changePct)} tone={dirTone(d.changePct)} />
           <Row k="MKT CAP" v={cap(d.marketCap)} />
           <Row k="P/E" v={plain(d.peRatio, 1)} />
           {Object.entries(d.performance).map(([k, v]) => <Row key={k} k={k.toUpperCase()} v={v === null ? "n/a" : signed(v)} tone={v === null ? "text-mute" : dirTone(v)} />)}
         </dl>
         <dl className="space-y-0.5">
-          <Row k="SMA 50" v={plain(i.sma50)} />
-          <Row k="SMA 200" v={plain(i.sma200)} />
+          <Row k="SMA 50" v={px(i.sma50)} />
+          <Row k="SMA 200" v={px(i.sma200)} />
           <Row k="TREND" v={i.trend ? `${i.trend} 200D` : "n/a"} />
           <Row k="RSI 14" v={plain(i.rsi, 1)} />
-          <Row k="52W LOW" v={plain(i.low52w)} />
-          <Row k="52W HIGH" v={plain(i.high52w)} />
+          <Row k="52W LOW" v={px(i.low52w)} />
+          <Row k="52W HIGH" v={px(i.high52w)} />
           <Row k={`BETA ${d.risk.benchmark}`} v={plain(d.risk.beta)} />
           <Row k="VOL (YR)" v={d.risk.volatilityPct === null ? "n/a" : `${plain(d.risk.volatilityPct, 1)}%`} />
         </dl>

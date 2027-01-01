@@ -48,7 +48,7 @@ export function TrackRecordPanel({ refreshKey, active }: { refreshKey: number; a
               <td className="text-right text-white">{b.flags}{b.flags < MIN_FLAGS && <span className="text-mute" title={`Fewer than ${MIN_FLAGS} flags: too few to read the rates`}>*</span>}</td>
               <td className="text-right text-white">{pct(b.fellTenPercent, b.flags)}</td>
               <td className="text-right text-white">{pct(b.dumped, b.flags)}</td>
-              <td className={`px-3 text-right ${dirTone(100 * b.medianReturn)}`}>{ret(b.medianReturn)}</td>
+              <td className={`px-3 text-right ${dirTone(100 * b.medianReturn, 1)}`}>{ret(b.medianReturn)}</td>
             </tr>)}</tbody>
           </table>}
           {rows.some((b) => b.flags < MIN_FLAGS) && <p className="px-3 py-2 text-mute">* Fewer than {MIN_FLAGS} flags: too few to read the rates.</p>}

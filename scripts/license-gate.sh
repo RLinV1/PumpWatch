@@ -17,7 +17,7 @@ case "$only" in all|npm|maven|python|research|cards|selftest) ;; *) echo "usage:
 flag() {
   while IFS=$'\t' read -r name lic; do
     # LGPL is weak copyleft (dynamic linking ok, see docs/data/free-use-audit.md): ignore it, keep GPL/AGPL
-    echo "$lic" | sed -E 's/LGPL[-A-Za-z0-9.]*//g; s/(GNU )?(Lesser|Library) General Public License[^,;]*//Ig' | grep -Eiq "$pattern" || continue
+    echo "$lic" | sed -E 's/LGPL[-A-Za-z0-9.]*//g; s/(GNU )?(Lesser|Library) General Public License( v?[0-9.]+)?( or later)?( \([^)]*\))?//Ig' | grep -Eiq "$pattern" || continue
     base="${name%@*}"; [ -z "$base" ] && base="$name"
     if echo "$ALLOW" | grep -Fxq -e "$name" -e "$base"; then continue; fi
     echo "FLAGGED: $name  [$lic]"; fail=1
@@ -66,6 +66,8 @@ if [ "$only" = selftest ]; then
   t 0 "allow-listed passes"   <<< $'gsap@3.12.5	Custom: https://gsap.com/standard-license'
   pattern="$BAD|$SPELLED"
   t 0 "spelled-out LGPL ignored" <<< $'a@1	GNU Lesser General Public License v3 (LGPLv3)'
+  t 1 "AGPL after a spelled-out LGPL fails" <<< $'a@1	GNU Lesser General Public License v3 (LGPLv3) OR GNU Affero General Public License v3'
+  t 1 "GPL after a spelled-out LGPL fails" <<< $'a@1	GNU Library General Public License v2 AND GNU General Public License v3'
   t 1 "spelled-out AGPL fails" <<< $'a@1	GNU Affero General Public License v3'
   t 1 "spelled-out GPL fails"  <<< $'a@1	GNU GENERAL PUBLIC LICENSE'
   t 1 "proprietary fails"      <<< $'a@1	Other/Proprietary License'

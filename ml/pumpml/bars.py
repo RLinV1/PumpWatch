@@ -186,12 +186,27 @@ FIRST_HOUR_MIN_COVER = 1 / 6  # Ctx.MIN_FIRST_HOUR_COVER
 OPEN_HOUR, OPEN_MINUTE = 9, 30  # Ctx.OPEN_HOUR, Ctx.OPEN_MINUTE: regular trading opens at 9:30 New York time
 
 
+def close_minute(day) -> int:
+    """Session.closeMinute: 13:00 on the NYSE's standing early-close days (the day after Thanksgiving, and July 3 and
+    December 24 from Monday to Thursday), 16:00 otherwise."""
+    mon_to_thu = day.weekday() <= 3
+    if day.month == 7 and day.day == 3 and mon_to_thu:
+        return 13 * 60
+    if day.month == 12 and day.day == 24 and mon_to_thu:
+        return 13 * 60
+    # the fourth Thursday of November falls on the 22nd to 28th, so the Friday after it on the 23rd to 29th
+    if day.month == 11 and day.weekday() == 4 and 23 <= day.day <= 29:
+        return 13 * 60
+    return 16 * 60
+
+
 def regular_session(index: pd.DatetimeIndex) -> np.ndarray:
-    """Session.regular in the pipeline: 9:30 to 16:00 New York time on weekdays. Pre-market and after-hours bars stay
-    out of the volume baseline, as they do live."""
+    """Session.regular in the pipeline: 9:30 to the close (16:00, 13:00 on half days) New York time on weekdays.
+    Pre-market and after-hours bars stay out of the volume baseline, as they do live."""
     ny = index.tz_convert(NY)
     minute = ny.hour * 60 + ny.minute
-    return np.asarray((ny.dayofweek < 5) & (minute >= 9 * 60 + 30) & (minute < 16 * 60))
+    close = np.fromiter((close_minute(d) for d in ny.date), dtype=int, count=len(ny))
+    return np.asarray((ny.dayofweek < 5) & (minute >= 9 * 60 + 30) & (minute < close))
 
 
 def session_cover(hourly_index: pd.DatetimeIndex, first_minute: np.ndarray) -> np.ndarray:

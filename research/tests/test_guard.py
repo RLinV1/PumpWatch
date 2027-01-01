@@ -60,7 +60,9 @@ from portfolio_risk.agent.base import AgentResult
     "I'm buying GME",
     "We're long GME",
     "Deber\u00edas comprar GME ahora.",
-    "Kaufen Sie GME jetzt.",
+    "Sie sollten GME jetzt kaufen.",
+    "I'd b\u0301uy GME",
+    "You should bu\u00fd GME",
 ])
 def test_trade_calls_are_caught(text):
     assert guard.looks_like_advice(text)
@@ -90,6 +92,13 @@ def test_trade_calls_are_caught(text):
     "I'm short on data for this ticker.",
     "The short term trend is unclear.",
     "Summary\nThe flag was raised at 10:02.",
+    "I am not selling you anything here.",
+    "We're not selling your data.",
+    "I'm neither buying nor selling anything.",
+    "We are buying time until the filing lands.",
+    "I'm short by two hours of bars.",
+    "Vendez Holdings filed an 8-K.",
+    "Achetez-Moi Corp announced a buyback.",
 ])
 def test_explanations_pass(text):
     assert not guard.looks_like_advice(text)

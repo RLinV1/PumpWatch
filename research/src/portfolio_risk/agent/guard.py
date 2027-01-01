@@ -42,12 +42,14 @@ _PATTERNS = [
     r"\bstrong (?:buy|sell)\b",
     r"\bis a (?:strong |clear |screaming )?(?:buy|sell)\b",
     # "I'm buying GME", "we are long GME" ("I'm short on data" passes)
-    r"\b(?:i'm|i am|we're|we are) (?:\w+ )?(?:buying|selling|shorting)\b(?! (?:interest|pressure|volume))",
-    r"\b(?:i'm|i am|we're|we are) (?:long|short) (?!(?:on|of|term)\b)\$?[a-z]",
+    # ("I'm not selling you anything", "we are buying time" and "I'm short by two bars" pass)
+    (r"\b(?:i'm|i am|we're|we are) (?:(?!(?:not|neither|never|no)\b)\w+ )?(?:buying|selling|shorting)\b"
+     r"(?! (?:interest|pressure|volume|time|into|point|you|your)\b)"),
+    r"\b(?:i'm|i am|we're|we are) (?:long|short) (?!(?:on|of|term|by|for|overdue)\b)\$?[a-z]",
     # The prompt asks for English; a call in a few other common languages is still a call.
-    (r"\b(?:deber[ií]as|debes|tienes que|sollten sie|sie sollten|du solltest|vous devriez|tu devrais)\s+(?:\w+\s+)?"
+    # Modal forms only: a bare "Vendez" or "Kaufen Sie" can be part of a company name in a headline.
+    (r"\b(?:deber[ií]as|debes|tienes que|sollten sie|sie sollten|du solltest|vous devriez|tu devrais)\s+(?:\w+\s+){0,3}?"
      r"(?:comprar|vender|kaufen|verkaufen|acheter|vendre)\b"),
-    r"\b(?:kaufen|verkaufen) sie\b|\b(?:achetez|vendez)\b",
 ]
 _RE = re.compile("|".join(f"(?:{p})" for p in _PATTERNS), re.IGNORECASE)
 
@@ -72,7 +74,9 @@ def _normalize(text: str) -> str:
     # NFKC folds fullwidth and other compatibility letters; format characters (zero-width space, soft hyphen, word
     # joiner) are dropped, so "b\u00aduy" reads as "buy".
     text = unicodedata.normalize("NFKC", text)
-    text = "".join(c for c in text if unicodedata.category(c) != "Cf").translate(_LOOKALIKES)
+    # then accents go too ("bu\u00fd", "b\u0301uy"); the patterns spell "deber[i\u00ed]as" both ways
+    text = "".join(c for c in unicodedata.normalize("NFD", text) if unicodedata.category(c) not in ("Cf", "Mn"))
+    text = text.translate(_LOOKALIKES)
     text = text.replace("\u2019", "'").replace("\u2018", "'").replace("\u02bc", "'")
     # Emphasis turned into spaces, and runs of spaces, would break the one-space patterns ("I'd *definitely* buy").
     return _SPACES.sub(" ", _NOISE.sub(" ", text))

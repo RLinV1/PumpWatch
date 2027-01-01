@@ -10,6 +10,7 @@ test("a change that rounds to zero shows no sign and no minus zero", () => {
   assert.equal(signedNumber(0.006, 2), "+0.01");
   assert.equal(signedNumber(-1.234, 2), "-1.23");
   assert.ok(Object.is(rounded(-0.0001, 2), 0));
+  assert.equal(signedNumber(NaN, 2), "NaN");
 });
 
 test("failed polls back off to the usual poll or a minute, and honour Retry-After", () => {
