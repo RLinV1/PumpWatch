@@ -44,6 +44,13 @@ public record Agg(long mentions, Set<String> authors, long newAccounts, List<Lon
      * copy-paste campaign could read as 0% or 100% duplicates depending only on where its hash fell.
      */
     public static final int MAX_HASHES = 2000;
+    /**
+     * A window keeps at most this many author names, the ones with the lowest {@link #authorHash}. Below the cap the
+     * distinct-author count is exact; at the cap it is estimated from the largest kept hash (a k-minimum-values sketch,
+     * about 2% error), so a rally with a hundred thousand posters does not keep every name in state. The kept set does
+     * not depend on merge order.
+     */
+    public static final int MAX_AUTHORS = 2048;
     public static final Agg EMPTY =
             new Agg(0, Set.of(), 0, List.of(), 0, 0, 0, Map.of(), Long.MIN_VALUE, List.of(), 0, 0, 0, Map.of(), 0, null, null,
                     List.of());
@@ -139,6 +146,7 @@ public record Agg(long mentions, Set<String> authors, long newAccounts, List<Lon
     public Agg merge(Agg o) {
         Set<String> a = new HashSet<>(authors);
         a.addAll(o.authors);
+        if (a.size() > MAX_AUTHORS) a = lowestAuthors(a);
         // Bottom-k by (priority, hash): ties (a legacy value, or the same post twice) go by hash, so the kept set does
         // not depend on merge order. Both sides are kept sorted, so this is a linear merge, not a sort.
         int keep = Math.min(hashes.size() + o.hashes.size(), MAX_HASHES);
@@ -176,6 +184,57 @@ public record Agg(long mentions, Set<String> authors, long newAccounts, List<Lon
                 promoPosts + o.promoPosts, campaignMentions + o.campaignMentions, p, bursts + o.bursts,
                 earliest(mentions, firstPost, o.mentions, o.firstPost),
                 earliest(trades, firstTrade, o.trades, o.firstTrade), pr);
+    }
+
+    /** 64-bit FNV-1a of the author id with a SplitMix64 finish, as {@link #postPriority}: stable across runs. */
+    static long authorHash(String author) {
+        return postPriority("author", author);
+    }
+
+    /** The {@link #MAX_AUTHORS} names with the lowest unsigned hash; ties go by name, so the result is order-free. */
+    private static Set<String> lowestAuthors(Set<String> all) {
+        if (all.size() - MAX_AUTHORS <= 8) { // the usual case, one new post: drop the highest one or few
+            while (all.size() > MAX_AUTHORS) {
+                String worst = null;
+                long worstHash = 0;
+                for (String s : all) {
+                    long h = authorHash(s);
+                    int c = worst == null ? 1 : Long.compareUnsigned(h, worstHash);
+                    if (c > 0 || (c == 0 && s.compareTo(worst) > 0)) {
+                        worst = s;
+                        worstHash = h;
+                    }
+                }
+                all.remove(worst);
+            }
+            return all;
+        }
+        List<String> names = new ArrayList<>(all);
+        names.sort((x, y) -> {
+            int c = Long.compareUnsigned(authorHash(x), authorHash(y));
+            return c != 0 ? c : x.compareTo(y);
+        });
+        return new HashSet<>(names.subList(0, MAX_AUTHORS));
+    }
+
+    /**
+     * Distinct authors in the window: exact below {@link #MAX_AUTHORS}, otherwise the k-minimum-values estimate
+     * (k - 1) / u, where u is the largest kept hash as a fraction of the hash range.
+     */
+    public double distinctAuthors() {
+        if (authors.size() < MAX_AUTHORS) return authors.size();
+        long max = 0;
+        for (String s : authors) {
+            long h = authorHash(s);
+            if (Long.compareUnsigned(h, max) > 0) max = h;
+        }
+        double u = unsignedToDouble(max) / 0x1p64;
+        return u <= 0 ? authors.size() : Math.max(authors.size(), (authors.size() - 1) / u);
+    }
+
+    private static double unsignedToDouble(long v) {
+        double d = (double) (v >>> 1) * 2.0;
+        return d + (v & 1L);
     }
 
     private static boolean before(long p1, long h1, long p2, long h2) {

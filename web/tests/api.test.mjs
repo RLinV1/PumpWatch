@@ -259,3 +259,12 @@ test("the track record contract accepts real bands and rejects impossible counts
     await assert.rejects(api.get("/api/v1/outcomes/summary?days=90"), /Invalid API data/);
   }
 });
+
+test("every dashboard time is New York time and says so", () => {
+  // 15:04:05 UTC on a January day is 10:04:05 in New York (EST); in July it is 11:04:05 (EDT)
+  assert.equal(api.clock("2026-01-06T15:04:05Z"), "10:04:05 ET");
+  assert.equal(api.clock("2026-07-06T15:04:05Z"), "11:04:05 ET");
+  assert.equal(api.clock("2026-01-06T15:04:05Z", false), "10:04:05");
+  assert.equal(api.clockShort("2026-01-06T15:04:05Z"), "10:04 ET");
+  assert.match(api.stamp("2026-01-06T15:04:05Z"), /^Jan 6, 2026, 10:04:05\s?AM ET$/);
+});

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { age, type MarketMovers, type Sentiment, type StockNews, type Tone } from "@/lib/api";
+import { MARKET_TIME_ZONE, age, type MarketMovers, type Sentiment, type StockNews, type Tone } from "@/lib/api";
 import { useApi } from "@/lib/use-api";
 import { btnGhost } from "@/lib/ui";
 import { Panel, Skeleton, dirTone, modeTag, money, signed } from "@/components/term-panel";
@@ -27,7 +27,7 @@ function Body<T>({ state, children }: { state: State<T>; children: (data: T) => 
   );
 }
 
-const time = (iso: string) => `${new Date(iso).toLocaleString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} ET`;
+const time = (iso: string) => `${new Date(iso).toLocaleString("en-US", { timeZone: MARKET_TIME_ZONE, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} ET`;
 
 const GROUPS = [
   { key: "gainers", label: "Gain" },

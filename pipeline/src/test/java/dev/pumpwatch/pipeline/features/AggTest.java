@@ -65,4 +65,33 @@ class AggTest {
         assertThat(a.prints()).isEmpty();
         assertThat(a.closePane().bursts()).isZero();
     }
+
+    @Test
+    void distinctAuthorsIsExactBelowTheCap() {
+        Agg a = Agg.EMPTY;
+        for (int i = 0; i < 500; i++) a = a.merge(Agg.mention(i, "user" + (i % 250), false, i));
+        assertThat(a.distinctAuthors()).isEqualTo(250.0);
+    }
+
+    @Test
+    void aHugeRallyKeepsBoundedNamesAndStillCountsItsPosters() {
+        Agg a = Agg.EMPTY;
+        for (int i = 0; i < 20_000; i++) a = a.merge(Agg.mention(i, "user" + i, false, i));
+        assertThat(a.authors()).hasSize(Agg.MAX_AUTHORS);
+        assertThat(a.distinctAuthors()).isBetween(18_000.0, 22_000.0);
+    }
+
+    @Test
+    void theKeptAuthorsDoNotDependOnMergeOrder() {
+        Agg forward = Agg.EMPTY, backward = Agg.EMPTY, halves;
+        for (int i = 0; i < 5_000; i++) forward = forward.merge(Agg.mention(i, "u" + i, false, i));
+        for (int i = 4_999; i >= 0; i--) backward = backward.merge(Agg.mention(i, "u" + i, false, i));
+        Agg left = Agg.EMPTY, right = Agg.EMPTY;
+        for (int i = 0; i < 2_500; i++) left = left.merge(Agg.mention(i, "u" + i, false, i));
+        for (int i = 2_500; i < 5_000; i++) right = right.merge(Agg.mention(i, "u" + i, false, i));
+        halves = left.merge(right);
+        assertThat(backward.authors()).isEqualTo(forward.authors());
+        assertThat(halves.authors()).isEqualTo(forward.authors());
+        assertThat(halves.distinctAuthors()).isEqualTo(forward.distinctAuthors());
+    }
 }
