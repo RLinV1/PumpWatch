@@ -2,6 +2,7 @@ import json
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from pumpml import vol
 
@@ -97,3 +98,17 @@ def test_a_flat_hour_is_left_out_and_qlike_stays_finite():
     d = vol.build(b)
     assert (d["target"] > 0).all() and (d["naive"] > 0).all()
     assert np.isfinite(vol.qlike([0.01, 0.0], [0.0, 0.02]))
+
+
+def test_tod_and_gap_use_new_york_time_like_the_jvm():
+    # one UTC bar file across the March daylight-saving change: the open is 14:30Z in winter, 13:30Z in summer
+    rows = []
+    for day, open_utc in (("2025-03-07", "14:30"), ("2025-03-10", "13:30")):
+        for i, ts in enumerate(pd.date_range(f"{day} {open_utc}", periods=3, freq="min", tz="UTC")):
+            rows.append({"ticker": "AAA", "timestamp": ts, "open": 10.0 + i, "high": 11.0 + i, "low": 9.0 + i,
+                         "close": 10.5 + i, "volume": 100.0})
+    b = pd.DataFrame(rows)
+    tod = vol.exchange_time(b["timestamp"]).dt.hour * 60 + vol.exchange_time(b["timestamp"]).dt.minute
+    assert list(tod[b["timestamp"].dt.minute == 30]) == [570, 570]
+    gap = vol._gap(b)
+    assert gap.iloc[0] == 0.0 and gap.iloc[3] == pytest.approx(np.log(10.0 / 12.5))
