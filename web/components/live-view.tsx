@@ -50,7 +50,7 @@ function Clock() {
     const start = setTimeout(() => setNow(new Date()), 0);
     return () => { clearInterval(id); clearTimeout(start); };
   }, []);
-  return <time dateTime={now?.toISOString()} className="tabular-nums text-white">{now ? now.toLocaleTimeString("en-GB", { hour12: false }) : "--:--:--"}</time>;
+  return <time dateTime={now?.toISOString()} className="tabular-nums text-white">{now ? clock(now) : "--:--:-- ET"}</time>;
 }
 
 type TapeItem = { ticker: string; price: number; changePct: number };

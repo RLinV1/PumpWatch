@@ -331,8 +331,24 @@ export async function loadLandingData(ms = 2500, signal?: AbortSignal): Promise<
   }
 }
 
-export function clock(iso: string) {
-  return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+/** Every time on the dashboard is New York market time, labelled ET, so the clock, charts and flags agree. */
+export const MARKET_TIME_ZONE = "America/New_York";
+
+/** 24-hour New York time of day; `label` adds " ET" (leave it off where a heading already says the zone). */
+export function clock(iso: string | Date, label = true) {
+  const t = new Date(iso).toLocaleTimeString("en-GB", { timeZone: MARKET_TIME_ZONE, hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+  return label ? `${t} ET` : t;
+}
+
+/** Hour and minute in New York time, for chart axes. */
+export function clockShort(iso: string | Date, label = true) {
+  const t = new Date(iso).toLocaleTimeString("en-GB", { timeZone: MARKET_TIME_ZONE, hour: "2-digit", minute: "2-digit", hour12: false });
+  return label ? `${t} ET` : t;
+}
+
+/** Date and time in New York time, labelled ET. */
+export function stamp(iso: string | Date) {
+  return `${new Date(iso).toLocaleString("en-US", { timeZone: MARKET_TIME_ZONE, month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" })} ET`;
 }
 
 export function age(iso: string) {

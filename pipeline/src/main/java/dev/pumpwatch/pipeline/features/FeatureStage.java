@@ -234,7 +234,7 @@ public final class FeatureStage {
         double mentionBase = mentionsKnown ? base.mentionsPerMinute() : fallbackMentionsPerMinute;
         Map<String, Double> v = new HashMap<>();
         v.put("mentions", (double) a.mentions());
-        v.put("distinctAuthors", (double) a.authors().size());
+        v.put("distinctAuthors", a.distinctAuthors());
         v.put("newAccountShare", a.newAccountShare());
         v.put("duplicateShare", a.duplicateShare());
         v.put("promoShare", a.promoShare());

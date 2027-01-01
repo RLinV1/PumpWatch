@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { FlagRules } from "./flag-rules";
 import { LiveChart } from "./live-chart";
 import { Message, Verdict } from "./term-panel";
-import { clock, type FlagDetail, type Observation, type PriceBars } from "@/lib/api";
+import { clock, stamp, type FlagDetail, type Observation, type PriceBars } from "@/lib/api";
 import { useApi } from "@/lib/use-api";
 
 function historyRows({ flag, timeline, computedAt }: FlagDetail) {
@@ -57,7 +57,7 @@ function Evidence({ detail, mock }: { detail: FlagDetail; mock: boolean }) {
         <strong className="text-white">{Math.round(evidence.score)} / 100</strong>
         <Verdict score={evidence.score} />
         <span className="text-xs text-mute">{mock ? "MOCK DATA" : "LIVE DATA"}</span>
-        <time dateTime={flag.raisedAt} className="text-xs text-mute">{new Date(flag.raisedAt).toLocaleString()}</time>
+        <time dateTime={flag.raisedAt} className="text-xs text-mute">{stamp(flag.raisedAt)}</time>
       </div>
 
       <section aria-labelledby="score-trace" className="mt-6 border border-line-strong p-3 sm:p-4">
@@ -67,8 +67,8 @@ function Evidence({ detail, mock }: { detail: FlagDetail; mock: boolean }) {
 
       <ol className="mt-5 divide-y divide-line border-y border-line" aria-label="Evidence timeline">
         {historyRows(detail).map(({ at, label, note, emphasis }) => (
-          <li key={label} className="grid grid-cols-[5rem_1fr] gap-3 py-3 sm:grid-cols-[7rem_1fr] sm:px-3">
-            <time dateTime={at} title={new Date(at).toLocaleString()} className={emphasis ? "text-yellow" : "text-mute"}>{clock(at)}</time>
+          <li key={label} className="grid grid-cols-[6.5rem_1fr] gap-3 py-3 sm:grid-cols-[8rem_1fr] sm:px-3">
+            <time dateTime={at} title={stamp(at)} className={emphasis ? "text-yellow" : "text-mute"}>{clock(at)}</time>
             <div>
               <span className={emphasis ? "text-yellow" : "text-white"}>{label}</span>
               {note && <p className="mt-1 text-xs text-mute">{note}</p>}

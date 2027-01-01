@@ -1,4 +1,4 @@
-import type { Timeline } from "@/lib/api";
+import { clockShort, type Timeline } from "@/lib/api";
 import { priceLine, priceStatus, type PriceState } from "@/lib/price-line";
 import { money } from "@/components/term-panel";
 
@@ -13,7 +13,6 @@ export function LiveChart({ t, tall = false, price }: { t: Timeline; tall?: bool
   const to = Date.parse(t.to);
   const status = price ? priceStatus(price, from, to) : undefined;
   const pl = price && status === "ready" && price.data ? priceLine(price.data.bars, from, to) : null;
-  const hm = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 
   return (
     <div className={tall ? "flex h-full min-h-24 flex-col" : undefined}>
@@ -58,9 +57,9 @@ export function LiveChart({ t, tall = false, price }: { t: Timeline; tall?: bool
         )}
       </div>
       <div className="mt-1 flex justify-between font-mono text-xs text-mute">
-        <span>{hm(t.from)}</span>
+        <span>{clockShort(t.from, false)}</span>
         <span className="text-yellow">{t.flags.length > 0 ? `${t.flags.length} FLAG${t.flags.length > 1 ? "S" : ""}` : ""}</span>
-        <span>{hm(t.to)}</span>
+        <span>{clockShort(t.to)}</span>
       </div>
     </div>
   );

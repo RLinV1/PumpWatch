@@ -185,4 +185,44 @@ class OutcomeStageTest {
         open.add(new OutcomeStage.Open(4, 70, "m", 1, 1, 0));
         assertThat(OutcomeStage.evictable(open)).isEqualTo(1);
     }
+
+    @Test
+    void aFlagHoursLateAfterAnOutageIsStillMeasured() {
+        // the ticks caught up first; the flag arrives three hours after it was raised
+        var out = run(new Object[][] {
+                {"tick", "LATE", T.minusSeconds(120), "2.00"},
+                {"tick", "LATE", after(Duration.ofMinutes(20)), "4.00"},
+                {"tick", "LATE", after(Duration.ofMinutes(50)), "3.50"},
+                {"tick", "LATE", after(Duration.ofMinutes(61)), "3.00"},
+                {"tick", "LATE", after(Duration.ofMinutes(62)), "2.90"},
+                {"tick", "LATE", after(Duration.ofHours(3)), "2.00"},
+                {"flag", "LATE", T},
+                {"tick", "LATE", after(Duration.ofHours(25)), "1.00"}});
+        assertThat(out).extracting(FlagOutcome::horizonMinutes).containsExactly(60, 1440);
+        FlagOutcome hour = out.get(0), day = out.get(1);
+        assertThat(hour.priceAtFlag()).isEqualTo(2.0);
+        assertThat(hour.priceAtHorizon()).isEqualTo(3.0);
+        assertThat(hour.eventTime()).isEqualTo(after(Duration.ofMinutes(61)));
+        assertThat(hour.peakReturn()).isCloseTo(1.0, within(1e-9));
+        assertThat(day.priceAtHorizon()).isEqualTo(1.0);
+        assertThat(day.drawdownFromPeak()).isCloseTo(-0.75, within(1e-9));
+        assertThat(day.dumped()).isTrue();
+    }
+
+    @Test
+    void aFlagLaterThanTheMinuteHistoryIsDropped() {
+        var out = run(new Object[][] {
+                {"tick", "OLD", T.minusSeconds(60), "2.00"},
+                {"tick", "OLD", after(Duration.ofDays(4)), "2.00"},
+                {"flag", "OLD", T},
+                {"tick", "OLD", after(Duration.ofDays(6)), "1.00"}});
+        assertThat(out).isEmpty();
+    }
+
+    @Test
+    void theMinuteSummaryKeepsTheFirstHighestAndLastTradeInAnyOrder() {
+        var m = OutcomeStage.Minute.of(30_000, 2).with(10_000, 1).with(50_000, 3).with(20_000, 5);
+        assertThat(m).isEqualTo(new OutcomeStage.Minute(10_000, 1, 5, 50_000, 3));
+        assertThat(OutcomeStage.Minute.decode(m.encode())).isEqualTo(m);
+    }
 }
