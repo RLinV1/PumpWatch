@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from portfolio_risk import config
 from portfolio_risk.agent.client import run_agent
+from portfolio_risk.agent.guard import looks_like_advice
 from portfolio_risk.data.market_data import SOFT_ERRORS, get_prices
 from portfolio_risk.lookup import lookup
 
@@ -150,7 +151,11 @@ def _sources(calls: list[dict], data_mode: str) -> list[dict]:
                 add("sentiment", "FinTwitBERT sentiment (context only)")
         elif "articles" in res:
             for a in res["articles"]:
-                add("news", str(a.get("title", "")), a.get("url"))
+                title = str(a.get("title", ""))
+                if looks_like_advice(title):  # the answer withholds it, so the source list must too
+                    add("news", "[headline withheld: it reads as buy or sell advice]", None)
+                else:
+                    add("news", title, a.get("url"))
         else:
             add("data", f"{name} ({data_mode} market data)")
     return out

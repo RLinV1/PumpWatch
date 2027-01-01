@@ -36,6 +36,14 @@ def _sensitivity(b: float) -> str:
     return "more sensitive than the market" if b <= 1.5 else "much more sensitive than the market"
 
 
+def _px(x):
+    """A price: cents above a dollar, four places below it, where pump tickers trade ($0.0042 is not $0.00)."""
+    if x is None:
+        return None
+    f = float(x)
+    return _num(f, 4 if math.isfinite(f) and abs(f) < 1 else 2)
+
+
 def _num(x, digits: int = 4):
     """Float rounded for JSON; None, NaN and infinity map to None (the JSON encoder rejects the last two)."""
     if x is None:
@@ -87,14 +95,14 @@ def lookup(ticker: str) -> dict:
         "ticker": t,
         "name": info.get("name", t),
         "sector": info.get("sector", "Unknown"),
-        "price": round(price, 2),
+        "price": _px(price),
         "changePct": _num(change * 100.0, 2),
         "marketCap": _num(info.get("market_cap"), 0),
         "peRatio": _num(info.get("pe_ratio"), 2),
         "performance": performance,
         "indicators": {
-            "sma50": _num(sma_50, 2), "sma200": _num(sma_200, 2), "rsi": _num(rsi, 1),
-            "low52w": _num(low, 2), "high52w": _num(high, 2), "rangePosition": _num(position, 2),
+            "sma50": _px(sma_50), "sma200": _px(sma_200), "rsi": _num(rsi, 1),
+            "low52w": _px(low), "high52w": _px(high), "rangePosition": _num(position, 2),
             "trend": None if math.isnan(sma_200) else ("above" if price > sma_200 else "below"),
         },
         "risk": {

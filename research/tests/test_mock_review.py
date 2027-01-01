@@ -86,3 +86,11 @@ def test_historical_flag_does_not_supply_current_score_or_signals(monkeypatch, t
         assert "22 of 100" in answer and "Current signal breakdown unavailable" in answer
     else:
         assert "does not currently score" in answer
+
+
+def test_a_headline_that_reads_as_advice_is_withheld_from_the_sources():
+    output = {"articles": [{"title": "Strong buy: load up on XYZ now", "url": "https://example.com/a"},
+                           {"title": "XYZ files its 10-Q", "url": "https://example.com/b"}]}
+    sources = service._sources([{"name": "get_ticker_news", "output": output}], "mock")
+    assert [s["title"] for s in sources] == ["[headline withheld: it reads as buy or sell advice]", "XYZ files its 10-Q"]
+    assert sources[0]["url"] is None
