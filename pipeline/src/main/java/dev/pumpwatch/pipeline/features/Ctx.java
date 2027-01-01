@@ -19,6 +19,8 @@ public record Ctx(Map<Long, Bucket> hours, List<Cat> cats, long latestMs, long f
     public static final Ctx EMPTY = new Ctx(Map.of(), List.of(), Long.MIN_VALUE, Long.MAX_VALUE);
     public static final long HOUR_MS = Duration.ofHours(1).toMillis();
     public static final int BASELINE_HOURS = 168;
+    /** Catalysts kept per ticker. Far more than a day of filings and headlines; bounds state if a feed floods. */
+    static final int MAX_CATS = 1000;
     /** The first hour of a ticker's data counts toward the baseline only if it covers at least this share. */
     static final double MIN_FIRST_HOUR_COVER = 1.0 / 6;
     public static final Duration FILING_LOOKBACK = Duration.ofHours(24);
@@ -71,6 +73,10 @@ public record Ctx(Map<Long, Bucket> hours, List<Cat> cats, long latestMs, long f
         c.addAll(d.cats());
         long minCat = latest - FILING_LOOKBACK.toMillis() - Duration.ofHours(1).toMillis();
         c.removeIf(x -> x.ms() < minCat);
+        if (c.size() > MAX_CATS) { // a flooded feed: keep the newest, which is what the lookbacks read
+            c.sort(java.util.Comparator.comparingLong(Cat::ms).reversed());
+            c = new ArrayList<>(c.subList(0, MAX_CATS));
+        }
         return new Ctx(h, c, latest, first);
     }
 
