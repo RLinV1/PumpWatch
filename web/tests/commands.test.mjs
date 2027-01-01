@@ -84,4 +84,6 @@ test("GO after a verb is the ticker, not the key", () => {
   assert.deepEqual(parseCommand("RM GO"), { type: "remove", ticker: "GO" });
   assert.deepEqual(parseCommand("SEL GO <GO>"), { type: "select", ticker: "GO" });
   assert.deepEqual(parseCommand("ADD GME GO"), { type: "add", ticker: "GME" });
+  assert.deepEqual(parseCommand("GO <GO>"), { type: "select", ticker: "GO" });
+  for (const input of ["GME <GO", "GME GO>"]) assert.deepEqual(parseCommand(input), { type: "select", ticker: "GME" }, input);
 });

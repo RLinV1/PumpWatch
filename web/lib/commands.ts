@@ -43,8 +43,9 @@ export function parseCommand(input: string): Command {
   }
   // "GME <GO>" and "GME GO" mean the same as "GME". A bare trailing GO is dropped only when it is not the ticker
   // of a verb: "ADD GO" adds Grocery Outlet (GO) instead of selecting a ticker named ADD.
-  let text = input.trim().toUpperCase().replace(/\s*<GO>$/, "").replace(/\s+/g, " ").trim();
-  if (text === "GO") text = "";
+  let text = input.trim().toUpperCase().replace(/\s+/g, " ");
+  if (text === "GO" || text === "<GO>") text = ""; // the key alone
+  else if (/(?:<GO>?|GO>)$/.test(text)) text = text.replace(/\s*(?:<GO>?|GO>)$/, "").trim(); // GME <GO>, GME <GO, GME GO>
   else if (/ GO$/.test(text) && !/^(ADD|RM|SEL|LOOK|DES) GO$/.test(text)) text = text.slice(0, -3);
   text = text.replace(/^\$/, "");
   if (!text) return { type: "empty" };

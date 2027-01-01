@@ -71,3 +71,4 @@ def test_numeric_accuracy_reads_the_direction_words():
     assert signed_numbers("up 1.23%") == [1.23]
     assert signed_numbers("moved -1.23% (down)") == [-1.23]
     assert signed_numbers("down 3% to $150") == [-3.0, 150.0]
+    assert signed_numbers("the score dropped to 74") == [74.0]

@@ -57,8 +57,8 @@ _UP = re.compile(r"\b(?:up|rose|risen|gained|climbed|jumped)\b[^\d.]{0,12}$", re
 
 
 def signed_numbers(text: str) -> list[float]:
-    """Numbers with the sign their wording gives them: "down 1.23%" is -1.23 and "up 1.23%" is +1.23, whatever sign is
-    written. Without a direction word just before it, a number keeps its own sign."""
+    """Percentages with the sign their wording gives them: "down 1.23%" is -1.23 and "up 1.23%" is +1.23, whatever sign
+    is written. Other numbers, and percentages without a direction word just before them, keep their own sign."""
     out = []
     for m in _NUM.finditer(text):
         try:
@@ -66,7 +66,8 @@ def signed_numbers(text: str) -> list[float]:
         except ValueError:
             continue
         before = text[max(0, m.start() - 24):m.start()]
-        out.append(-abs(n) if _DOWN.search(before) else abs(n) if _UP.search(before) else n)
+        is_pct = text[m.end():m.end() + 1] == "%"  # "dropped to $180.50" or "score dropped to 74" keep their sign
+        out.append(n if not is_pct else -abs(n) if _DOWN.search(before) else abs(n) if _UP.search(before) else n)
     return out
 
 
