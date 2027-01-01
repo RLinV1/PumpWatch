@@ -64,8 +64,9 @@ export function handleSummary(data) {
   const m = data.metrics;
   // latency of successful responses only: 429s return fast and would flatter the percentiles
   // With no successful response there is no success latency: say so instead of reporting the 429s' timings.
-  const ok = m.succeeded?.values.count ?? 0;
-  const d = ok > 0 ? m["http_req_duration{expected_response:true}"]?.values : undefined;
+  const ok = m.succeeded?.values.count
+    ?? m.http_reqs.values.count - (m.rate_limited?.values.count ?? 0) - (m.failed_non_429?.values.count ?? 0);
+  const d = ok > 0 ? (m["http_req_duration{expected_response:true}"] ?? m.http_req_duration).values : undefined;
   const ms = (v) => (d && Number.isFinite(v) ? +v.toFixed(1) : null);
   const seconds = (data.state?.testRunDurationMs ?? 0) / 1000;
   const out = {

@@ -23,3 +23,15 @@ test("the k6 report uses actual p99 rather than max", () => {
   const report = runtime.summary(metrics({ "p(99)": 42.26 }));
   assert.equal(JSON.parse(report["load/results/api.json"]).p99_ms, 42.3);
 });
+test("with no successful response the k6 report gives no success latency and zero successful throughput", () => {
+  const snap = metrics({ "p(99)": 5 });
+  snap.metrics.succeeded = { values: { count: 0 } };
+  snap.metrics.rate_limited = { values: { count: 10 } };
+  snap.state = { testRunDurationMs: 8000 };
+  const data = JSON.parse(runtime.summary(snap)["load/results/api.json"]);
+  assert.equal(data.successful, 0);
+  assert.equal(data.successful_rps, 0);
+  assert.equal(data.p50_ms, null);
+  assert.equal(data.p99_ms, null);
+  assert.equal(data.rate_limited, 10);
+});
