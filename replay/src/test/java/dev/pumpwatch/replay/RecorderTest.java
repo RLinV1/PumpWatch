@@ -51,6 +51,12 @@ class RecorderTest {
     }
 
     @Test
+    void skipsRecordsDatedPastTomorrow() {
+        String later = Instant.now().plus(java.time.Duration.ofDays(3)).toString();
+        assertThat(Recorder.toEvents(List.of(rec("raw-posts", "a", "{\"eventTime\":\"" + later + "\"}")))).isEmpty();
+    }
+
+    @Test
     void listensToDerivedTopicsToo() throws NoSuchMethodException {
         var topics = Recorder.class.getMethod("onBatch", List.class)
                 .getAnnotation(org.springframework.kafka.annotation.KafkaListener.class).topics();

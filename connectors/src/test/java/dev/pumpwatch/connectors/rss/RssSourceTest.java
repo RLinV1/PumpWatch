@@ -233,6 +233,18 @@ class RssSourceTest {
     }
 
     @Test
+    void itemDatedWithDublinCoreInsteadOfPubDateIsPublished() throws Exception {
+        script.put(FEED, List.of(ok("<?xml version=\"1.0\" encoding=\"UTF-8\"?><rss version=\"2.0\" "
+                + "xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><channel><title>Wire</title>"
+                + "<item><title>ABCD update</title><guid>g-dc</guid><description>(NASDAQ: ABCD) said</description>"
+                + "<dc:date>2026-01-02T15:00:00Z</dc:date></item></channel></rss>", null, null)));
+        source(FEED).run(sink);
+        var a = articles();
+        assertThat(a).hasSize(1);
+        assertThat(a.get(0).eventTime()).isEqualTo(Instant.parse("2026-01-02T15:00:00Z"));
+    }
+
+    @Test
     void extractsTickersOnlyFromExchangeMarkers() {
         assertThat(RssSource.tickers("Foo (Nasdaq: ABCD) and Bar (OTCQB: WXYZ), Reuters: NOPE, NYSE American: AA.B"))
                 .containsExactly("ABCD", "WXYZ", "AA.B");

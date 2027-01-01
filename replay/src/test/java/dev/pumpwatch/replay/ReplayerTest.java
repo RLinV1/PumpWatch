@@ -103,5 +103,13 @@ class ReplayerTest {
         assertThatThrownBy(() -> replayer.start(T0, T0, 1, false)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> replayer.start(T0, T0.plusSeconds(1), 0, false))
                 .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> replayer.start(T0, T0.plusSeconds(1), 1e-12, false)) // centuries of sleep
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> replayer.start(T0, T0.plusSeconds(1), 1e9, false))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> replayer.start(Instant.parse("-1000000-01-01T00:00:00Z"), T0, 1, false))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> replayer.start(T0, Instant.parse("+100000-01-01T00:00:00Z"), 1, false))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 }

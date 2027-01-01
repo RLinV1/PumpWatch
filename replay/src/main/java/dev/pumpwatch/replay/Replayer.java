@@ -52,10 +52,20 @@ public class Replayer {
         if (from == null || to == null || !from.isBefore(to)) {
             throw new IllegalArgumentException("from must be before to");
         }
-        if (!(speed > 0) || Double.isInfinite(speed)) {
-            throw new IllegalArgumentException("speed must be a positive number");
+        if (!(speed >= MIN_SPEED && speed <= MAX_SPEED)) {
+            // A tiny speed turns one second between events into centuries of sleep and holds a replay slot for good.
+            throw new IllegalArgumentException("speed must be between " + MIN_SPEED + " and " + (long) MAX_SPEED);
+        }
+        // Recordings start after 1970, and a date past tomorrow has nothing recorded. Outside this, the replay
+        // thread would fail after the request was already accepted.
+        Instant latest = Instant.now().plus(Duration.ofDays(1));
+        if (from.isBefore(Instant.EPOCH) || to.isAfter(latest)) {
+            throw new IllegalArgumentException("from and to must be between 1970 and tomorrow");
         }
     }
+
+    static final double MIN_SPEED = 0.01;
+    static final double MAX_SPEED = 100_000;
 
     /** Synchronous replay; returns the number of records published. */
     public long run(String runId, Instant from, Instant to, double speed, boolean isolated) throws Exception {

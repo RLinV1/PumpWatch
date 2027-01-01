@@ -27,8 +27,11 @@ final class RssParser {
         var nodes = builder().parse(new ByteArrayInputStream(xml)).getElementsByTagName("item");
         for (int i = 0; i < nodes.getLength(); i++) {
             var e = (Element) nodes.item(i);
-            items.add(new Item(text(e, "guid"), text(e, "link"), text(e, "title"), text(e, "description"),
-                    text(e, "pubDate")));
+            // pubDate is optional in RSS 2.0; many feeds date items with Dublin Core's dc:date (ISO 8601) instead.
+            // The parser is not namespace aware, so the qualified name matches as written.
+            String date = text(e, "pubDate");
+            if (date == null) date = text(e, "dc:date");
+            items.add(new Item(text(e, "guid"), text(e, "link"), text(e, "title"), text(e, "description"), date));
         }
         return items;
     }
