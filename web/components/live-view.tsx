@@ -242,7 +242,7 @@ function FlagFeed({ onPick, onAsk, symbols, extra, setExtra, refreshKey, onStrea
         <Message title="No flags yet" body="Nothing has crossed the flag threshold. New flags appear here the moment they are raised. Open FEEDS above to check that every input is reporting." />
       ) : (
         <>
-        <p className="px-2 py-1.5 text-xs text-mute">Size of move, not direction. Not investment advice. <a href="/live/flags" className="text-cyan underline">Search past flags</a></p>
+        <p className="px-2 py-1.5 text-xs text-mute">Size of move, not direction. Not investment advice. <a href="/live/flags" className="text-cyan underline">Search past flags</a> · <a href="/live/replay" className="text-cyan underline">Replay demo</a></p>
         <ul>
           {flags.map((f) => {
             const n = f.evidence.rules?.length ?? 0;
