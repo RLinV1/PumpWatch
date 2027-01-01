@@ -29,7 +29,7 @@ public class SeenItems {
                 source, itemId) == 1;
     }
 
-    static final int RETENTION_DAYS = 7; // gap fill reaches back 24h, news backfill less
+    public static final int RETENTION_DAYS = 7; // gap fill reaches back 24h, news backfill less
     static final int BLUESKY_RETENTION_DAYS = 31;
 
     @Scheduled(cron = "0 23 3 * * *")

@@ -28,6 +28,8 @@ import java.util.List;
  * here prints a URI, header or response body.
  */
 final class FinnhubApi {
+    /** The tickers ingest accepts (Validator). */
+    private static final java.util.regex.Pattern TICKER = java.util.regex.Pattern.compile("[A-Z.]{1,10}");
     record Response(int status, String body, String retryAfterSeconds) {}
 
     /** Seam over the HTTP call so tests can fake it. */
@@ -101,9 +103,14 @@ final class FinnhubApi {
         for (var n : root) {
             if (!n.hasNonNull("id") || !n.hasNonNull("datetime")) continue; // cannot dedupe or time it: skip
             String headline = n.path("headline").asText("");
+            // one value the ingest check refuses ("BTC-USD") would dead-letter the whole article, which is then
+            // marked seen and lost: keep only tickers it accepts
             var tickers = Arrays.stream(n.path("related").asText("").split(","))
-                    .map(String::trim).filter(s -> !s.isEmpty()).map(Keys::tickerKey).distinct().toList();
-            out.add(new ArticleRecord(SchemaVersions.ARTICLE, Instant.ofEpochSecond(n.get("datetime").asLong()),
+                    .map(String::trim).filter(s -> !s.isEmpty()).map(Keys::tickerKey)
+                    .filter(t -> TICKER.matcher(t).matches()).distinct().toList();
+            Instant published = Instant.ofEpochSecond(n.get("datetime").asLong());
+            if (published.isAfter(ingestTime)) published = ingestTime; // a future time fails the ingest skew check
+            out.add(new ArticleRecord(SchemaVersions.ARTICLE, published,
                     ingestTime, FinnhubConnector.NAME, n.get("id").asText(), headline, n.path("url").asText(null),
                     tickers, Fingerprints.fingerprint(headline)));
         }

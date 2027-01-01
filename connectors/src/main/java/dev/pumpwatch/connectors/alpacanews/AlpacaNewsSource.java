@@ -224,8 +224,12 @@ public final class AlpacaNewsSource implements NewsSource {
     }
 
     /** True when every page was read. */
-    private boolean gapFill(NewsSink sink, Instant from) throws Exception {
+    /** The backfill starts this long before its position, for articles that arrive out of time order. */
+    static final Duration GAP_FILL_MARGIN = Duration.ofSeconds(60);
+
+    private boolean gapFill(NewsSink sink, Instant position) throws Exception {
         Instant end = clock.instant();
+        Instant from = position.minus(GAP_FILL_MARGIN); // already-seen articles are skipped
         log.info("Alpaca News backfill from {} to {}", from, end);
         String token = null;
         do {

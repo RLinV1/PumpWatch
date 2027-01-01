@@ -158,7 +158,7 @@ class AlpacaNewsSourceTest {
         src.run(sink);
         src.run(sink);
 
-        assertThat(asked).containsExactly(NOW.minusSeconds(3600), Instant.parse("2026-01-02T15:00:01Z"));
+        assertThat(asked).containsExactly(NOW.minusSeconds(3600).minus(AlpacaNewsSource.GAP_FILL_MARGIN), Instant.parse("2026-01-02T15:00:01Z").minus(AlpacaNewsSource.GAP_FILL_MARGIN));
         assertThat(articles()).extracting(ArticleRecord::itemId).containsExactlyInAnyOrder("1", "2", "3", "4");
     }
 
@@ -178,7 +178,7 @@ class AlpacaNewsSourceTest {
         positions.saved.put("alpaca-news", "2026-01-02T12:00:00Z"); // down for four hours
         s.connections.add(List.of());
         new AlpacaNewsSource(props(true), List.of(), s, history, positions, CLOCK).run(sink);
-        assertThat(asked).containsExactly(NOW.minusSeconds(3600), Instant.parse("2026-01-02T12:00:00Z"));
+        assertThat(asked).containsExactly(NOW.minusSeconds(3600).minus(AlpacaNewsSource.GAP_FILL_MARGIN), Instant.parse("2026-01-02T12:00:00Z").minus(AlpacaNewsSource.GAP_FILL_MARGIN));
     }
 
     @Test
@@ -212,7 +212,7 @@ class AlpacaNewsSourceTest {
         assertThat(s.closes).isEqualTo(2); // the error-path close plus the session cleanup close
         src.run(flaky);
 
-        assertThat(asked).containsExactly(NOW.minusSeconds(3600), Instant.parse("2026-01-02T15:00:01Z"));
+        assertThat(asked).containsExactly(NOW.minusSeconds(3600).minus(AlpacaNewsSource.GAP_FILL_MARGIN), Instant.parse("2026-01-02T15:00:01Z").minus(AlpacaNewsSource.GAP_FILL_MARGIN));
         assertThat(articles()).extracting(ArticleRecord::itemId).containsExactlyInAnyOrder("1", "2", "3");
     }
 
@@ -231,7 +231,7 @@ class AlpacaNewsSourceTest {
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> src.run(sink)).isInstanceOf(java.io.IOException.class);
         src.run(sink);
 
-        assertThat(asked).containsExactly(NOW.minusSeconds(3600), NOW.minusSeconds(3600)); // not 15:59, the live one
+        assertThat(asked).containsExactly(NOW.minusSeconds(3600).minus(AlpacaNewsSource.GAP_FILL_MARGIN), NOW.minusSeconds(3600).minus(AlpacaNewsSource.GAP_FILL_MARGIN)); // not 15:59, the live one
         assertThat(articles()).extracting(ArticleRecord::itemId).containsExactlyInAnyOrder("9", "2");
     }
 

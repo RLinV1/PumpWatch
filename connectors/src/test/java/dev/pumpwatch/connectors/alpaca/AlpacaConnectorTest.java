@@ -163,7 +163,7 @@ class AlpacaConnectorTest {
         assertThat(asked).isEmpty(); // first connection: nothing to fill
         c.session();
 
-        assertThat(asked).containsExactly(Instant.parse("2026-01-02T15:00:01Z"));
+        assertThat(asked).containsExactly(Instant.parse("2026-01-02T14:59:01Z")); // a minute before the last trade
         assertThat(ticks()).extracting(x -> x.eventTime().toString())
                 .containsExactlyInAnyOrder("2026-01-02T15:00:01Z", "2026-01-02T15:00:02Z", "2026-01-02T15:00:03Z",
                         "2026-01-02T15:00:04Z");
@@ -191,7 +191,7 @@ class AlpacaConnectorTest {
         c.session();
         c.session();
 
-        assertThat(asked).containsExactly(CLOCK.instant()); // the gap fill still runs although no tick was ever saved
+        assertThat(asked).containsExactly(CLOCK.instant().minus(AlpacaConnector.GAP_FILL_MARGIN)); // the gap fill still runs although no tick was ever saved
     }
 
     @Test
@@ -221,7 +221,7 @@ class AlpacaConnectorTest {
         assertThat(s.closes).isEqualTo(2); // the error-path close plus the session cleanup close
         c.session();
 
-        assertThat(asked).containsExactly(Instant.parse("2026-01-02T15:00:01Z")); // not past the failed tick
+        assertThat(asked).containsExactly(Instant.parse("2026-01-02T14:59:01Z")); // a minute before the failed tick
         assertThat(ticks()).extracting(x -> x.eventTime().toString()).containsExactlyInAnyOrder(
                 "2026-01-02T15:00:01Z", "2026-01-02T15:00:02Z", "2026-01-02T15:00:03Z");
     }
@@ -307,7 +307,7 @@ class AlpacaConnectorTest {
         c.start();
         Thread.sleep(300);
         c.stop();
-        assertThat(asked).containsExactly(Instant.parse("2026-01-02T15:30:00Z"));
+        assertThat(asked).containsExactly(Instant.parse("2026-01-02T15:29:00Z"));
 
         asked.clear();
         positions.saved.put("alpaca", "2025-12-25T00:00:00Z");

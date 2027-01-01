@@ -6,6 +6,7 @@ import dev.pumpwatch.common.SchemaVersions;
 import dev.pumpwatch.connectors.core.NewsSink;
 import dev.pumpwatch.connectors.core.NewsSource;
 import dev.pumpwatch.connectors.core.RateLimiter;
+import dev.pumpwatch.connectors.core.SeenItems;
 import java.io.IOException;
 import java.net.URI;
 import java.time.Clock;
@@ -90,6 +91,8 @@ public final class RssSource implements NewsSource {
         if (r.status() != 200) throw new IOException("HTTP " + r.status());
         String source = "rss:" + URI.create(feed).getHost().toLowerCase(Locale.ROOT);
         for (var item : RssParser.parse(r.body())) {
+            Instant published = parseDate(item.pubDate());
+            if (published != null && published.isBefore(clock.instant().minus(MAX_ITEM_AGE))) continue; // quietly
             var a = normalize(source, item);
             if (a == null) log.warn("RSS {} item skipped (no id or no usable pubDate): {}", source, item.title());
             else sink.publish(a);
@@ -101,6 +104,11 @@ public final class RssSource implements NewsSource {
     }
 
     static final int MAX_HEADLINE_CHARS = 1000;
+    /**
+     * Older items are skipped. An IR feed keeps its last items for weeks, and once their seen marks are purged
+     * (after {@link SeenItems#RETENTION_DAYS}) a changed feed would offer every one of them again as new.
+     */
+    static final Duration MAX_ITEM_AGE = Duration.ofDays(SeenItems.RETENTION_DAYS - 1);
 
     private ArticleRecord normalize(String source, RssParser.Item i) {
         String id = i.guid() != null ? i.guid() : i.link();

@@ -46,6 +46,9 @@ public final class AlpacaSignalsConnector implements Connector {
     private final Map<String, Long> openInterest = new HashMap<>();
     private LocalDate barsDay;
     private LocalDate openInterestDay;
+    private Instant openInterestRetryAt = Instant.MIN;
+    /** After a load where every symbol failed, the next try waits this long (not until tomorrow). */
+    static final java.time.Duration OPEN_INTEREST_RETRY = java.time.Duration.ofMinutes(15);
     private volatile boolean stopped;
     private volatile Thread thread;
 
@@ -167,20 +170,26 @@ public final class AlpacaSignalsConnector implements Connector {
         }
         if (!props.options() || !marketHours(now)) return;
         LocalDate until = today.plusDays(props.optionsDays());
-        if (!today.equals(openInterestDay)) {
+        if (!today.equals(openInterestDay) && !now.isBefore(openInterestRetryAt)) {
             openInterest.clear();
-            boolean all = true;
+            int loaded = 0;
             for (String s : symbols) {
                 try {
                     openInterest.putAll(data.openInterest(s, today, until));
+                    loaded++;
                 } catch (IOException | RuntimeException e) { // one symbol (no listed options, a 4xx, bad JSON) must not hold back the others
-                    all = false;
                     log.warn("alpaca-signals open interest for {} failed: {}", s, e.getClass().getSimpleName());
                 }
             }
-            // a partial day is kept: refetching every symbol each cycle would spend the shared budget on one bad one
-            openInterestDay = today;
-            if (!all) log.info("alpaca-signals open interest loaded with gaps, next full load tomorrow");
+            if (loaded == 0 && !symbols.isEmpty()) {
+                // an outage at the first cycle would otherwise leave open interest at 0 for the whole day
+                openInterestRetryAt = now.plus(OPEN_INTEREST_RETRY);
+                log.info("alpaca-signals open interest failed for every symbol, trying again in {}", OPEN_INTEREST_RETRY);
+            } else {
+                // a partial day is kept: refetching every symbol each cycle would spend the shared budget on one bad one
+                openInterestDay = today;
+                if (loaded < symbols.size()) log.info("alpaca-signals open interest loaded with gaps, next full load tomorrow");
+            }
         }
         for (String s : symbols) {
             List<HttpMarketData.Snap> chain;

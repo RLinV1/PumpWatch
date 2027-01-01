@@ -134,6 +134,15 @@ class RssSourceTest {
     }
 
     @Test
+    void itemsOlderThanTheSeenRetentionAreNotOfferedAgain() throws Exception {
+        // a slow IR feed still lists last month's release; its seen mark was purged after seven days
+        script.put(FEED, List.of(ok(rss(item("g-old", "Old Release", "(NASDAQ: ABCD)", "Fri, 12 Dec 2025 15:00:00 GMT")
+                + item("g-new", "New Release", "(NASDAQ: ABCD)", "Fri, 02 Jan 2026 15:00:00 GMT")), null, null)));
+        source(FEED).run(sink);
+        assertThat(articles()).extracting(a -> a.itemId()).containsExactly("g-new");
+    }
+
+    @Test
     void itemWithoutTickersHasEmptyListAndFallsBackToLinkForId() throws Exception {
         script.put(FEED, List.of(ok(rss(item(null, "Quarterly Dividend", "Board declared a dividend.",
                 "Fri, 02 Jan 2026 15:00:00 GMT")), null, null)));

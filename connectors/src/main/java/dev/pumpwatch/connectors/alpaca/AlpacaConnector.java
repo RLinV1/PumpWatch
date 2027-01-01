@@ -37,6 +37,12 @@ public final class AlpacaConnector implements Connector {
     private static final ObjectMapper MAPPER = Json.newMapper();
     private static final long SUBSCRIBE_TIMEOUT_SECONDS = 30;
     private static final Duration MAX_GAP_FILL = Duration.ofHours(24);
+    /**
+     * A gap fill starts this long before the last saved trade. One frame can hold trades out of time order, and a
+     * late print can arrive after a newer one; without the margin a trade older than lastSeen that was lost at the
+     * disconnect is never filled. Already-seen trades are skipped, so the overlap costs nothing downstream.
+     */
+    static final Duration GAP_FILL_MARGIN = Duration.ofSeconds(60);
     /** How often a live, caught-up stream sends a heartbeat tick for each recently traded symbol. */
     static final Duration HEARTBEAT_EVERY = Duration.ofMinutes(1);
     /**
@@ -259,7 +265,8 @@ public final class AlpacaConnector implements Connector {
     /** True when every page was read. */
     private boolean gapFill(Instant requested) throws Exception {
         Instant end = clock.instant();
-        Instant from = requested.isBefore(end.minus(MAX_GAP_FILL)) ? end.minus(MAX_GAP_FILL) : requested;
+        Instant from = requested.minus(GAP_FILL_MARGIN);
+        if (from.isBefore(end.minus(MAX_GAP_FILL))) from = end.minus(MAX_GAP_FILL);
         log.info("Alpaca gap fill from {} to {}", from, end);
         String token = null;
         do {

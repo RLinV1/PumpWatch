@@ -171,6 +171,16 @@ class FinnhubConnectorTest {
     }
 
     @Test
+    void oddRelatedValuesAreDroppedAndAFutureTimeIsClampedSoTheArticleIsNotLost() throws Exception {
+        var at = Instant.parse("2026-01-01T00:00:00Z");
+        var rec = FinnhubApi.parse(ARTICLE.replace("gme, amc,", "gme, BTC-USD, brk.b")
+                .replace("1767225600", "1767400000"), at).get(0);
+        assertThat(rec.tickers()).containsExactly("GME", "BRK.B");
+        assertThat(rec.eventTime()).isEqualTo(at);
+        assertThat(dev.pumpwatch.common.Validator.validate(rec)).isEmpty();
+    }
+
+    @Test
     void duplicateIsPublishedOnceToRawNewsKeyedByItemId() throws Exception {
         var c = connector(50, List.of("GME"), call -> ok(ARTICLE)); // general and company news both return it
         c.runCycle();
