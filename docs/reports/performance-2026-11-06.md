@@ -21,6 +21,10 @@ The read test met its checked-in successful-response p95 <500ms and non-429 erro
 
 Raw compact results are in [the report directory](performance/2026-11-06/). To reproduce the read test, set **`API_RATE_LIMIT_PER_MINUTE=100000000` on the API service and recreate its container before running traffic (a plain container restart does not reload `.env`)**, then run `k6 run load/api.js` with `BASE`, `VUS` and `RATE_LIMIT=100000000`. `RATE_LIMIT` only labels the report; it does not configure the API. Leaving the service at its default allowance can produce mostly 429 responses and is not comparable to this capacity run. If runtime summary settings omit p99, the report records it as unavailable instead of substituting max latency. Reproduce SSE traffic with `node load/stream.mjs` and `BASE`, `CONNS`, `RAMP`, `HOLD`, `INSERT_FLAG`. Use a disposable local database with the seed script. Keep the API private. Record any temporary service-limit overrides separately and restore normal settings after the run.
 
+## Repeatable gate (added January 2027)
+
+`load/run.sh` now confirms its target before measuring and can fail the run. `EXPECT_MODE=mock|live` stops a run that reached the other data mode (the default Compose stack serves mock REST from Node and Java SSE at the same origin, so keep mock and Java baselines apart). `EXPECT_SEED=1` with `FROM` and `TO` around the `load/seed.sql` times requires seeded watchlist and timeline rows, so an empty 200 cannot pass. The read report gives successful requests and their rate beside the total, and no success percentiles when nothing succeeded. The stream test parses whole SSE frames across chunks, records time to first bytes, tells a failed synthetic insert, a missing flag and a client dropped before the hold ended apart, and with `GATE=1` exits 1 on any of them. These results predate the stream writer changes in #119; a fresh run on a disposable synthetic stack is still to be recorded.
+
 ## Changes and their tradeoffs
 
 ### Existing pipeline pane optimization

@@ -5,7 +5,7 @@
 - Virtual users: 100
 - API rate limit per client: 100000000
 - Requests: 39504 (438.8 req/s)
-- Latency (successful responses): p50 174.1 ms, p95 397.3 ms, p99 1024.3 ms
+- Latency (successful responses): p50 174.1 ms, p95 397.3 ms, p99 unavailable (this run predates the p(99) fix and its raw results were not kept, so the 1024.3 ms it printed may have been the maximum)
 - Error rate: 0.00%
 - Rate limited (429): 3
 - Live stream: 1000/1000 clients receiving data after 20s, 0 dropped, 0 refused
