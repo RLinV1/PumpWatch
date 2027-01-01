@@ -25,7 +25,7 @@ final class JdbcTickerStore implements TickerStore {
     @Override
     public void saveAll(List<Entry> entries) {
         Integer stored = jdbc.queryForObject("SELECT count(*) FROM sec_company_tickers", Integer.class);
-        var started = jdbc.queryForObject("SELECT clock_timestamp()", java.sql.Timestamp.class);
+        var started = jdbc.queryForObject("SELECT now()", java.sql.Timestamp.class); // also safe inside a transaction
         jdbc.batchUpdate("""
                 INSERT INTO sec_company_tickers (cik, ticker, title, updated_at) VALUES (?, ?, ?, now())
                 ON CONFLICT (cik) DO UPDATE SET ticker = excluded.ticker, title = excluded.title, updated_at = now()
