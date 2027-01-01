@@ -149,7 +149,15 @@ public final class VolatilityScorer implements AutoCloseable {
         }
         double[] row = new double[features.size()];
         for (int i = 0; i < row.length; i++) row[i] = input(f, features.get(i));
-        double[] fc = forecast(row);
+        return toSwing(forecast(row), rvd);
+    }
+
+    /**
+     * A NaN or infinite forecast (a booster fed a bad feature row) becomes "no swing". {@code Math.max} passes NaN
+     * through, and a NaN swing on a score makes the API reject the whole score while its flag still goes out.
+     */
+    static Swing toSwing(double[] fc, double rvd) {
+        if (!Double.isFinite(fc[0]) || !Double.isFinite(fc[1]) || !Double.isFinite(rvd)) return null;
         return new Swing(pct(fc[0]), pct(fc[1]), regime(fc[0], rvd));
     }
 

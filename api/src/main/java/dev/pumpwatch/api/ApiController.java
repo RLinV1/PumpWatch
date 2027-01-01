@@ -57,6 +57,8 @@ public class ApiController {
     Envelope<Timeline> timeline(@PathVariable String ticker, @RequestParam(required = false) Instant from,
                                 @RequestParam(required = false) Instant to, @RequestParam(required = false) String runId) {
         if (!TICKER.matcher(ticker).matches()) throw new BadRequest("ticker must be 1-10 upper-case letters A-Z or dots");
+        // Bounds first: end.minus(6h) on an extreme year would throw DateTimeException and answer 500.
+        if (!inRange(from) || !inRange(to)) throw new BadRequest("from and to must fall between 1970 and tomorrow");
         Instant end = to != null ? to : Instant.now();
         Instant start = from != null ? from : end.minus(Duration.ofHours(6));
         if (!start.isBefore(end) || Duration.between(start, end).compareTo(MAX_SPAN) > 0)
@@ -192,6 +194,10 @@ public class ApiController {
     }
 
     record Error(String notice, String error) {}
+
+    private static boolean inRange(Instant t) {
+        return t == null || (!t.isBefore(EARLIEST) && !t.isAfter(Instant.now().plus(MAX_FUTURE)));
+    }
 
     @ExceptionHandler({BadRequest.class, MethodArgumentTypeMismatchException.class,
             MissingServletRequestParameterException.class})

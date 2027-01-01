@@ -238,6 +238,36 @@ class AlertServiceTest {
     }
 
     @Test
+    void aReadTimeoutIsNotSentAgainByDefaultButAConnectTimeoutIs() {
+        var store = new FakeStore();
+        store.flags.add(flag(1, "GME", T, 72));
+        var clock = new MutableClock();
+        int[] calls = {0};
+        WebhookSender slow = (url, msg) -> { calls[0]++; throw new java.net.http.HttpTimeoutException("request timed out"); };
+        var svc = new AlertService(store, slow, props(5), clock);
+        svc.tick();
+        clock.now = T.plus(Duration.ofMinutes(5));
+        svc.tick();
+        assertThat(calls[0]).isEqualTo(1); // the receiver may already have posted it
+        assertThat(store.failed).hasSize(1);
+
+        var store2 = new FakeStore();
+        store2.flags.add(flag(1, "GME", T, 72));
+        var clock2 = new MutableClock();
+        int[] calls2 = {0};
+        WebhookSender down = (url, msg) -> {
+            if (++calls2[0] == 1) throw new java.net.http.HttpConnectTimeoutException("connect timed out");
+            return 200;
+        };
+        var svc2 = new AlertService(store2, down, props(5), clock2);
+        svc2.tick();
+        clock2.now = T.plus(Duration.ofMinutes(5));
+        svc2.tick();
+        assertThat(calls2[0]).isEqualTo(2); // nothing reached the receiver, so it is retried
+        assertThat(store2.sent).hasSize(1);
+    }
+
+    @Test
     void givesUpAfterMaxAttempts() {
         var store = new FakeStore();
         store.flags.add(flag(1, "GME", T, 72));

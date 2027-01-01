@@ -155,6 +155,9 @@ class IngestTest {
         ingest.handle(new ConsumerRecord<>("source-health", 0, 2L, "x", Json.toJson(bad)));
         ingest.handle(new ConsumerRecord<>("source-health", 0, 3L, "x", "not json"));
         ingest.handle(new ConsumerRecord<>("replay.run-1.source-health", 0, 4L, "x", Json.toJson(ok)));
+        var future = new dev.pumpwatch.common.SourceHealth(1, Instant.now().plus(java.time.Duration.ofDays(1)), T,
+                "alpaca-news", true, null); // a clock far ahead must not freeze the stored status
+        ingest.handle(new ConsumerRecord<>("source-health", 0, 5L, "alpaca-news", Json.toJson(future)));
         verify(repo, org.mockito.Mockito.times(1)).saveSourceHealth(any());
         verify(repo, never()).saveFlag(any(), any(), anyInt(), anyLong(), any());
     }

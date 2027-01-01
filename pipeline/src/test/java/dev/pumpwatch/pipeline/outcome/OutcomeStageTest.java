@@ -210,6 +210,25 @@ class OutcomeStageTest {
     }
 
     @Test
+    void aLateFlagForATickerThatWentQuietIsMeasuredWhileOtherTickersMoveTheStreamOn() {
+        // HALT trades ten minutes past its flag and stops; OTHER carries the partition's stream time 90 minutes on
+        // before the flag arrives, so HALT's trade-by-trade history has expired but its minute summary has not
+        var out = run(new Object[][] {
+                {"tick", "HALT", T.minusSeconds(60), "2.00"},
+                {"tick", "HALT", after(Duration.ofMinutes(10)), "3.00"},
+                {"tick", "OTHER", after(Duration.ofMinutes(90)), "5.00"},
+                {"flag", "HALT", T},
+                {"tick", "OTHER", after(Duration.ofDays(3)), "5.00"},
+                {"tick", "OTHER", after(Duration.ofDays(6)), "5.00"}});
+        assertThat(out).extracting(FlagOutcome::horizonMinutes).containsExactly(60, 1440, 7200);
+        assertThat(out).allSatisfy(o -> {
+            assertThat(o.ticker()).isEqualTo("HALT");
+            assertThat(o.priceAtFlag()).isEqualTo(2.0);
+            assertThat(o.priceAtHorizon()).isEqualTo(3.0);
+        });
+    }
+
+    @Test
     void aFlagLaterThanTheMinuteHistoryIsDropped() {
         var out = run(new Object[][] {
                 {"tick", "OLD", T.minusSeconds(60), "2.00"},

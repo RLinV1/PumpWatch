@@ -67,6 +67,16 @@ class ReadRepositoryDbTest {
     }
 
     @Test
+    void theIdBeforeTheNewestFlagsBoundsAStreamResume() {
+        for (int i = 0; i < 5; i++) repo.saveFlag("run-b", "replay.run-b.flags", 0, i, flag("GME", T.plusSeconds(i), 70));
+        var ids = repo.flagsAfter("run-b", 0, 10).stream().map(FlagView::id).toList();
+        assertThat(repo.flagIdBeforeNewest("run-b", 2)).isEqualTo(ids.get(2)); // a resume then gets the newest two
+        assertThat(repo.flagsAfter("run-b", repo.flagIdBeforeNewest("run-b", 2), 10)).hasSize(2);
+        assertThat(repo.flagIdBeforeNewest("run-b", 5)).isZero();
+        assertThat(repo.flagIdBeforeNewest("no-such-run", 2)).isZero();
+    }
+
+    @Test
     void flagHistoryFiltersAndPagesNewestFirst() {
         for (int i = 0; i < 5; i++) repo.saveFlag("live", "flags", 0, 10 + i, flag("GME", T.plusSeconds(60L * i), 60 + i));
         repo.saveFlag("live", "flags", 0, 20, flag("AMC", T.plusSeconds(30), 90));

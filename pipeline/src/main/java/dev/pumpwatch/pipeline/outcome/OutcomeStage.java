@@ -195,6 +195,19 @@ public final class OutcomeStage {
             store.put(r.key(), Json.toJson(step.key));
             if (!step.value.isEmpty()) ctx.forward(r.withValue(step.value));
         }
+        private KeyValue<State, List<FlagOutcome>> fromMinutes(String ticker, State s, Flag f) {
+            List<Minute> minutes = new ArrayList<>();
+            try (var it = recentMinutes.fetch(ticker, f.raisedAt().minus(LATE_HISTORY), Instant.ofEpochMilli(s.lastMs()))) {
+                while (it.hasNext()) minutes.add(Minute.decode(it.next().value));
+            }
+            var late = lateFlag(ticker, s, f, minutes);
+            if (late == null) {
+                log.warn("ignoring delayed flag for {} at {} without retained trades", ticker, f.raisedAt());
+                return KeyValue.pair(s, List.of());
+            }
+            return late;
+        }
+
         private KeyValue<State, List<FlagOutcome>> followFlag(String ticker, State s, Flag f) {
             long raisedMs = f.raisedAt().toEpochMilli();
             double base = s.lastPrice();
@@ -204,16 +217,7 @@ public final class OutcomeStage {
                     log.warn("ignoring delayed flag for {} at {} outside the retained minute history", ticker, f.raisedAt());
                     return KeyValue.pair(s, List.of());
                 }
-                List<Minute> minutes = new ArrayList<>();
-                try (var it = recentMinutes.fetch(ticker, f.raisedAt().minus(LATE_HISTORY), Instant.ofEpochMilli(s.lastMs()))) {
-                    while (it.hasNext()) minutes.add(Minute.decode(it.next().value));
-                }
-                var late = lateFlag(ticker, s, f, minutes);
-                if (late == null) {
-                    log.warn("ignoring delayed flag for {} at {} without retained trades", ticker, f.raisedAt());
-                    return KeyValue.pair(s, List.of());
-                }
-                return late;
+                return fromMinutes(ticker, s, f);
             }
             if (s.lastMs() > raisedMs) {
                 base = 0;
@@ -224,8 +228,10 @@ public final class OutcomeStage {
                 peak = base;
                 try (var after = recentTrades.fetch(ticker, at.plusMillis(1), Instant.ofEpochMilli(s.lastMs()))) {
                     if (!after.hasNext()) {
-                        log.warn("ignoring delayed flag for {} at {} without retained trades", ticker, at);
-                        return KeyValue.pair(s, List.of());
+                        // The trade store keeps one hour of the task's stream time, which other tickers on the
+                        // partition move on. A ticker that went quiet soon after its flag can have its trades
+                        // expire while its own last trade is still recent, so measure from the minute summary.
+                        return fromMinutes(ticker, s, f);
                     }
                     while (after.hasNext()) {
                         double price = after.next().value;

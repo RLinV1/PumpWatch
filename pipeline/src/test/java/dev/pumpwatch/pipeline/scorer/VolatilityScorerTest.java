@@ -181,4 +181,12 @@ class VolatilityScorerTest {
             Files.copy(FIXTURE.resolve(f), dir.resolve(f));
         }
     }
+
+    @Test
+    void aNonFiniteForecastGivesNoSwingInsteadOfANaNOne() {
+        assertThat(VolatilityScorer.toSwing(new double[] {Double.NaN, 0.02}, 0.01)).isNull();
+        assertThat(VolatilityScorer.toSwing(new double[] {0.01, Double.POSITIVE_INFINITY}, 0.01)).isNull();
+        assertThat(VolatilityScorer.toSwing(new double[] {0.01, 0.02}, Double.NaN)).isNull();
+        assertThat(VolatilityScorer.toSwing(new double[] {0.01, 0.02}, 0.01)).isNotNull();
+    }
 }

@@ -115,6 +115,13 @@ public class AlertService {
             } catch (Exception e) {
                 error = e.getClass().getSimpleName(); // messages of URI/IO errors can contain the URL
                 if (e instanceof java.io.IOException) unreachable.add(d.channel());
+                // A read timeout means the request went out and the receiver may have posted it. Like a send cut off
+                // by a stop, it is not sent again unless resend-after-crash allows a possible repeat.
+                if (e instanceof java.net.http.HttpTimeoutException && !(e instanceof java.net.http.HttpConnectTimeoutException)
+                        && !props.resendAfterCrash()) {
+                    error = "read timeout, may have been delivered";
+                    permanent = true;
+                }
             }
             if (error == null) {
                 store.markSent(d.id(), clock.instant());
