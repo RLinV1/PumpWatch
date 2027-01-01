@@ -109,3 +109,17 @@ def test_sequence_features_stay_inside_one_event_and_the_model_finds_the_jump(da
     assert s[df["gt"].to_numpy() == 1].min() > np.quantile(s[df["gt"].to_numpy() == 0], 0.99)
     folds = C.group_folds(df["pump_index"].to_numpy())
     assert all(len(set(folds[df["pump_index"].to_numpy() == e])) == 1 for e in df["pump_index"].unique())
+
+
+def test_fetch_refuses_a_file_past_the_size_cap(tmp_path, monkeypatch):
+    import io
+
+    import pytest
+
+    from pumpml import crypto_bench as cb
+
+    monkeypatch.setattr(cb, "MAX_BYTES", 10)
+    with pytest.raises(ValueError, match="larger than"):
+        cb.fetch(tmp_path, opener=lambda url, timeout: io.BytesIO(b"x" * 11))
+    assert cb.fetch(tmp_path, opener=lambda url, timeout: io.BytesIO(b"small")) == tmp_path
+    assert (tmp_path / "LICENSE").read_bytes() == b"small"

@@ -27,6 +27,7 @@ import pandas as pd
 SOURCE = "https://raw.githubusercontent.com/SystemsLab-Sapienza/pump-and-dump-dataset/master/"
 FILES = ["LICENSE", "README.md", "pump_telegram.csv"] + [f"labeled_features/features_{c}.csv.gz" for c in ("5S", "15S", "25S")]
 DEFAULT_DIR = Path(__file__).resolve().parents[1] / "data" / "sapienza"
+MAX_BYTES = 64 * 1024 * 1024  # all files together are about 17 MB
 
 MARKET = ["std_rush_order", "avg_rush_order", "std_trades", "std_volume", "avg_volume", "std_price", "avg_price",
           "avg_price_max"]
@@ -51,7 +52,10 @@ def fetch(out_dir=DEFAULT_DIR, opener=urllib.request.urlopen):
         p = out_dir / f
         p.parent.mkdir(parents=True, exist_ok=True)
         with opener(SOURCE + f, timeout=120) as r:
-            p.write_bytes(r.read())
+            body = r.read(MAX_BYTES + 1)
+        if len(body) > MAX_BYTES:  # a replaced or runaway upstream file must not fill the disk
+            raise ValueError(f"{f}: larger than {MAX_BYTES} bytes")
+        p.write_bytes(body)
     return out_dir
 
 

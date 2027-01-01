@@ -33,6 +33,9 @@ def test_split_is_ordered_with_gap():
     tr, va, te = vol.split(d)
     assert tr["timestamp"].max() + pd.Timedelta(minutes=vol.HORIZON) < va["timestamp"].min()
     assert va["timestamp"].max() + pd.Timedelta(minutes=vol.HORIZON) < te["timestamp"].min()
+    # no target window crosses a cut, overnight included
+    assert tr["target_end"].max() < va["timestamp"].min()
+    assert va["target_end"].max() < te["timestamp"].min()
     assert min(len(tr), len(va), len(te)) > 0
 
 
