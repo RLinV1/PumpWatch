@@ -16,10 +16,13 @@ for want in POSTGRES_PASSWORD=pw WATCHLIST=GME BLUESKY_ENABLED=false SEC_ENABLED
 done
 [ "$(DEPLOY_DATA_MODE=live bash deploy/vm-env.sh </dev/null | grep -c '^DATA_MODE=live$')" = 1 ] || fail "DEPLOY_DATA_MODE=live"
 for weak in '' 'POSTGRES_PASSWORD=' 'POSTGRES_PASSWORD=pumpwatch' 'POSTGRES_PASSWORD="pumpwatch"' 'POSTGRES_PASSWORD=short' \
-  $'POSTGRES_PASSWORD=a-long-enough-one\nPOSTGRES_PASSWORD=pumpwatch'; do
+  $'POSTGRES_PASSWORD=a-long-enough-one\nPOSTGRES_PASSWORD=pumpwatch' 'POSTGRES_PASSWORD=pumpwatch   # change me' \
+  $'POSTGRES_PASSWORD=elevenchars\r' 'POSTGRES_PASSWORD="pumpwatch" # default'; do
   ! printf '%s\n' "$weak" | bash deploy/db-password-check.sh 2>/dev/null || fail "weak password accepted: $weak"
 done
-for strong in 'POSTGRES_PASSWORD=correct-horse-battery' "export POSTGRES_PASSWORD='correct-horse-battery'"; do
+for strong in 'POSTGRES_PASSWORD=correct-horse-battery' "export POSTGRES_PASSWORD='correct-horse-battery'" \
+  'POSTGRES_PASSWORD=correct-horse-battery # set Jan 1' 'POSTGRES_PASSWORD="has # inside it"' \
+  $'POSTGRES_PASSWORD=correct-horse-battery\r'; do
   printf '%s\n' "$strong" | bash deploy/db-password-check.sh || fail "strong password refused: $strong"
 done
 export MSYS_NO_PATHCONV=1
