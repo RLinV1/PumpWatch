@@ -219,9 +219,10 @@ in memory. It does not change the risk score.
   returns a run ID. The replayer reads `recorded_events` in event-time order and republishes only
   the inputs. It skips the derived topics (`mentions`, `features`, `scores`, `flags`), which the
   pipeline recomputes.
-- `isolated: false` (the default) publishes to the base topics, so the running `pipeline` scores
-  the replay and `api` stores it, marked with the run ID. This mixes with live processing state.
-- `isolated: true` publishes to `replay.<runId>.<topic>`. The `api` listener subscribes to those
+- `isolated: false` publishes to the base topics, so the running `pipeline` scores the replay and
+  `api` stores it, marked with the run ID. This mixes with live processing state (daily signal totals,
+  the volume and chatter baselines, flag cooldowns), so it has to be asked for.
+- `isolated: true`, the default when omitted, publishes to `replay.<runId>.<topic>`. The `api` listener subscribes to those
   topic names for `scores` and `flags`, but `pipeline` consumes only the base topics, so nothing
   scores an isolated run unless extra wiring is added.
 - Requests without a `runId` read live data only.

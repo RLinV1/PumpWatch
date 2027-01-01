@@ -41,9 +41,18 @@ def load_bars(path: str, watchlist: list[str] | None = None) -> pd.DataFrame:
     return df[df["ticker"].isin(watchlist)] if watchlist else df
 
 
+EXCHANGE = "America/New_York"
+
+
+def exchange_time(ts: pd.Series) -> pd.Series:
+    """New York wall-clock time, as the JVM computes tod and the day in Bars.features. Alpaca bars come as UTC
+    ("...Z"); naive times (the synthetic fixture) are taken to be New York time already."""
+    return ts.dt.tz_convert(EXCHANGE) if ts.dt.tz is not None else ts
+
+
 def _gap(b: pd.DataFrame) -> pd.Series:
     """Log of today's first open over the previous day's last close; 0 on the first day (no previous close)."""
-    day = b["timestamp"].dt.date
+    day = exchange_time(b["timestamp"]).dt.date
     first_open = b["open"].groupby(day).transform("first")
     prev_close = b["close"].groupby(day).last().shift(1)
     return np.log(first_open / day.map(prev_close).astype(float)).fillna(0.0)
@@ -62,7 +71,8 @@ def build(bars: pd.DataFrame) -> pd.DataFrame:
             "rv5": np.sqrt(r2.rolling(5).sum()), "rv30": np.sqrt(r2.rolling(30).sum()),
             "rvd": np.sqrt(r2.rolling(DAY).sum()),
             "vol_ratio": b["volume"].rolling(30).mean() / b["volume"].rolling(DAY).mean(),
-            "tod": b["timestamp"].dt.hour * 60 + b["timestamp"].dt.minute,
+            # minute of the New York day: 570 at the 9:30 open, whatever the daylight-saving offset
+            "tod": exchange_time(b["timestamp"]).dt.hour * 60 + exchange_time(b["timestamp"]).dt.minute,
             "gap": _gap(b),
             "naive": np.log(b["high"].rolling(HORIZON).max() / b["low"].rolling(HORIZON).min()),
             "target": np.log(fwd_hi / fwd_lo),

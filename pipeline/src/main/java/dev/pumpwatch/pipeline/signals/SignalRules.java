@@ -111,6 +111,7 @@ public final class SignalRules {
                 int back = (int) h[1];
                 if (prior.size() <= back) continue;
                 Day ref = prior.get(back);
+                if (!(ref.close() > 0)) continue; // close unknown
                 double ret = price / ref.close() - 1;
                 if (ret < (double) h[2] || !allowed(c, next, kind, at, true)) continue;
                 next = fire(c, next, kind, at);
@@ -204,7 +205,8 @@ public final class SignalRules {
 
     /**
      * An after-hours print (setsClose false) adds its dollars and can set the high, but keeps the close at the last
-     * session price: "since the last close" run-ups compared today's price with a thin evening print.
+     * session price: "since the last close" run-ups compared today's price with a thin evening print. A day whose
+     * first print is after hours gets close 0 (unknown).
      */
     private static List<Day> addTrade(List<Day> days, String today, double price, double notional, boolean setsClose) {
         List<Day> out = new ArrayList<>(days);
@@ -215,7 +217,9 @@ public final class SignalRules {
                     Math.max(d.high(), price)));
             return out;
         }
-        out.add(new Day(today, price, notional, false, price));
+        // a day first seen after the close (the stage started in the evening) has no known close: 0, and the
+        // run-up and dump checks skip a reference day without one
+        out.add(new Day(today, setsClose ? price : 0, notional, false, price));
         return trim(out);
     }
 
