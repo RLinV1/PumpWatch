@@ -268,3 +268,11 @@ test("every dashboard time is New York time and says so", () => {
   assert.equal(api.clockShort("2026-01-06T15:04:05Z"), "10:04 ET");
   assert.match(api.stamp("2026-01-06T15:04:05Z"), /^Jan 6, 2026, 10:04:05\s?AM ET$/);
 });
+
+test("coverage data is checked field by field", () => {
+  const good = { asOf: "2026-01-06T15:00:00Z", sources: [{ source: "alpaca", state: "reporting", lastReportAt: "2026-01-06T14:59:58Z", unhealthySince: null }] };
+  assert.ok(api.validCoverage(good));
+  assert.ok(!api.validCoverage({ ...good, sources: [{ ...good.sources[0], state: "great" }] }));
+  assert.ok(!api.validCoverage({ ...good, sources: [{ ...good.sources[0], apiKey: "x" }] }));
+  assert.ok(!api.validCoverage({ ...good, sources: [{ ...good.sources[0], source: "Bad Name" }] }));
+});

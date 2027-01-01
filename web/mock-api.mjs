@@ -164,6 +164,16 @@ export function serveMockApi(request, response, now = Date.now()) {
     return json(200, { flag, timeline: timelineAt(flag.ticker, Math.max(0, to - 3600000), to, [flag]),
       staleSources: flag.evidence.timing.staleSources, computedAt: iso(to + 125000) });
   }
+  if (url.pathname === "/api/v1/coverage") {
+    // made-up demo feeds, labelled mock like every response here: no real provider is contacted
+    const at = iso(now - 4000);
+    return json(200, { asOf: iso(now), sources: [
+      { source: "mock-trades", state: "reporting", lastReportAt: at, unhealthySince: null },
+      { source: "mock-posts", state: "reporting", lastReportAt: at, unhealthySince: null },
+      { source: "mock-filings", state: "delayed", lastReportAt: iso(now - 300000), unhealthySince: null },
+      { source: "mock-news", state: "off", lastReportAt: null, unhealthySince: null },
+    ] });
+  }
   if (url.pathname === "/api/v1/outcomes/summary") {
     const days = Number(url.searchParams.get("days") ?? 90);
     if (!Number.isInteger(days) || days < 1 || days > 3650) return json(400, null, "days must be between 1 and 3650");

@@ -100,6 +100,20 @@ export function validOutcomeSummary(d: OutcomeSummary): boolean {
       && Number.isFinite(b.medianReturn) && b.medianReturn >= -1 && Number.isFinite(b.medianPeakReturn) && b.medianPeakReturn >= -1);
 }
 
+export type CoverageState = "reporting" | "delayed" | "unhealthy" | "awaiting" | "off";
+export type SourceCoverage = { source: string; state: CoverageState; lastReportAt: string | null; unhealthySince: string | null };
+export type Coverage = { asOf: string; sources: SourceCoverage[] };
+const COVERAGE_STATES = new Set(["reporting", "delayed", "unhealthy", "awaiting", "off"]);
+const optionalDate = (s: unknown) => s === null || (typeof s === "string" && Number.isFinite(Date.parse(s)));
+
+/** Only the documented fields: a source name, its state and two times. */
+export function validCoverage(c: Coverage) {
+  return !!c && typeof c.asOf === "string" && Number.isFinite(Date.parse(c.asOf)) && Array.isArray(c.sources) && c.sources.length <= 200
+    && c.sources.every((s) => s && Object.keys(s).every((k) => ["source", "state", "lastReportAt", "unhealthySince"].includes(k))
+      && typeof s.source === "string" && /^[a-z0-9-]{1,40}$/.test(s.source) && COVERAGE_STATES.has(s.state)
+      && optionalDate(s.lastReportAt) && optionalDate(s.unhealthySince));
+}
+
 export type DataMode = "mock" | "live";
 type Envelope<T> = { notice: string; data: T; mode: DataMode };
 
@@ -285,6 +299,7 @@ function validPublicData(path: string, data: unknown): boolean {
   const flagId = /^\/api\/v1\/flags\/(\d+)$/.exec(endpoint)?.[1];
   if (flagId) return validFlagDetail(data as FlagDetail, Number(flagId));
   if (endpoint === "/api/v1/outcomes/summary") return validOutcomeSummary(data as OutcomeSummary);
+  if (endpoint === "/api/v1/coverage") return validCoverage(data as Coverage);
   const ticker = /^\/api\/v1\/tickers\/([A-Z.]{1,10})\/timeline$/.exec(endpoint)?.[1];
   return !!ticker && validTimeline(data as Timeline) && (data as Timeline).ticker === ticker;
 }

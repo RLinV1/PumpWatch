@@ -20,6 +20,9 @@ import { PANELS, parseCommand, type Panel as PanelId } from "@/lib/commands";
 import { btnGhost } from "@/lib/ui";
 import { verdictOf } from "@/lib/verdict";
 import { GROUP_TITLE, paletteItems, type PaletteItem } from "@/lib/palette";
+import { CoverageStrip } from "@/components/coverage";
+import { FlagMarkButtons, MarkFilterBar, useFlagMarks } from "@/components/flag-marks";
+import { applyFilter, type MarkFilter } from "@/lib/flag-marks";
 import { addTicker, parseWatchlist, readWatchlist, saveWatchlist, subscribeWatchlist } from "@/lib/watchlist";
 import { NotifyToggle, useFlagAlerts } from "@/components/notify-toggle";
 import { disableNotify, enableNotify, notifyMessage, parseNotifyPrefs, readNotifyPrefs } from "@/lib/flag-alerts";
@@ -213,20 +216,30 @@ function FlagFeed({ onPick, onAsk, symbols, extra, setExtra, refreshKey, onStrea
     },
   }), [setExtra, retry, onStream, alerts]);
 
-  const flags = useMemo(() => {
+  const all = useMemo(() => {
     const seen = new Set<number>();
     return [...extra, ...(data ?? [])].filter((f) => !seen.has(f.id) && seen.add(f.id)).sort(compareFlags);
   }, [extra, data]);
+  const markMode = mode === "mock" ? "mock" : "live";
+  const marks = useFlagMarks(markMode);
+  const [filter, setFilter] = useState<MarkFilter>("all");
+  const flags = useMemo(() => applyFilter(all, marks, filter), [all, marks, filter]);
+  const counts = useMemo(() => ({ all: all.length, saved: applyFilter(all, marks, "saved").length,
+    unreviewed: applyFilter(all, marks, "unreviewed").length }), [all, marks]);
 
   return (
     <Panel id="flags" number={3} title="Flags" tag={open ? (mode === "mock" ? "MOCK STREAM" : "STREAMING") : done ? "RECONNECTING" : undefined} active={active} className="lg:col-start-3 lg:row-start-1">
       <NotifyToggle />
-      {!done && flags.length === 0 ? (
+      <CoverageStrip refreshKey={refreshKey} />
+      {all.length > 0 && <MarkFilterBar value={filter} onChange={setFilter} counts={counts} />}
+      {!done && all.length === 0 ? (
         <Skeleton rows={3} />
-      ) : failed && !data && flags.length === 0 ? (
+      ) : failed && !data && all.length === 0 ? (
         <Message {...DOWN} onRetry={retry} />
+      ) : all.length > 0 && flags.length === 0 ? (
+        <Message title={filter === "saved" ? "No saved flags here" : "Every flag here is reviewed"} body="Older saved flags stay on the Search past flags page." />
       ) : flags.length === 0 ? (
-        <Message title="No flags yet" body="Nothing has crossed the flag threshold. New flags appear here the moment they are raised." />
+        <Message title="No flags yet" body="Nothing has crossed the flag threshold. New flags appear here the moment they are raised. Open FEEDS above to check that every input is reporting." />
       ) : (
         <>
         <p className="px-2 py-1.5 text-xs text-mute">Size of move, not direction. Not investment advice. <a href="/live/flags" className="text-cyan underline">Search past flags</a></p>
@@ -251,6 +264,7 @@ function FlagFeed({ onPick, onAsk, symbols, extra, setExtra, refreshKey, onStrea
                 >
                   Timeline
                 </a>
+                <FlagMarkButtons flag={f} mode={markMode} />
                 <span className="ml-auto text-xs text-mute">
                   {clock(f.raisedAt)}, {age(f.raisedAt)}
                 </span>

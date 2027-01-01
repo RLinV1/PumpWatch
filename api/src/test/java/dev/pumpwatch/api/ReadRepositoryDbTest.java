@@ -200,4 +200,17 @@ class ReadRepositoryDbTest {
         assertThat(repo.outcomeSummary("run-1", Instant.EPOCH)).singleElement()
                 .satisfies(b -> assertThat(b.flags()).isEqualTo(1));
     }
+
+    @Test
+    void sourceHealthKeepsTheNewestReport() {
+        repo.saveSourceHealth(new dev.pumpwatch.common.SourceHealth(1, T.plusSeconds(10), T, "bluesky", false, T));
+        repo.saveSourceHealth(new dev.pumpwatch.common.SourceHealth(1, T, T, "bluesky", true, null)); // read late
+        assertThat(repo.sourceHealth()).singleElement().satisfies(h -> {
+            assertThat(h.healthy()).isFalse();
+            assertThat(h.reportedAt()).isEqualTo(T.plusSeconds(10));
+            assertThat(h.unhealthySince()).isEqualTo(T);
+        });
+        repo.saveSourceHealth(new dev.pumpwatch.common.SourceHealth(1, T.plusSeconds(20), T, "bluesky", true, null));
+        assertThat(repo.sourceHealth().get(0).healthy()).isTrue();
+    }
 }
