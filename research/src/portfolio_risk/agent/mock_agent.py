@@ -124,19 +124,26 @@ def _technicals(o: dict) -> str:
                        f"(price is {o['trend']} it), RSI {o['rsi']}, 52-week range {o['low52w']} to {o['high52w']}.")
 
 
+def _headline(title: str) -> str:
+    """A headline quoted word for word, unless it reads as a trade call ("Strong buy: load up on XYZ now")."""
+    from .guard import looks_like_advice
+
+    return "[headline withheld: it reads as buy or sell advice]" if looks_like_advice(title) else title
+
+
 def _news(o: dict) -> str:
     if (e := _err(o)):
         return e
     arts = o["articles"]
     if not arts:
         return f"No recent headlines found for {o['ticker']}."
-    return f"Recent headlines for {o['ticker']} (third-party text, not verified):\n" + "\n".join(f"- {a['title']} ({a['publisher'] or 'source unknown'})" for a in arts)
+    return f"Recent headlines for {o['ticker']} (third-party text, not verified):\n" + "\n".join(f"- {_headline(a['title'])} ({a['publisher'] or 'source unknown'})" for a in arts)
 
 
 def _move(o: dict) -> str:
     if (e := _err(o)):
         return e
-    heads = "; ".join(a["title"] for a in o["articles"][:3]) or "no headlines found"
+    heads = "; ".join(_headline(a["title"]) for a in o["articles"][:3]) or "no headlines found"
     return (f"{o['ticker']} moved {_pct(o['move_pct'])} ({o['direction']}) over {o['period']}, {o['window_start']} to {o['window_end']}. "
             f"Recent headlines that may be related, not confirmed causes: {heads}.")
 

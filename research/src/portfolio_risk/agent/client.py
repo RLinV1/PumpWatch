@@ -75,18 +75,27 @@ def _run_mock(question: str, context: str, deadline: float) -> AgentResult:
             worker.close()
 
 
+def _checked(result: AgentResult) -> AgentResult:
+    """Every answer goes through the guard, the mock agent's too: its tools quote third-party headlines."""
+    if guard.looks_like_advice(result.answer):
+        print("mock answer read as trade advice; replaced", file=sys.stderr)
+        result.answer = guard.REFUSAL
+        result.note = "The answer read as buy or sell advice, so it was replaced."
+    return result
+
+
 def run_agent(question: str, context: str = "") -> AgentResult:
     """One deadline covers Gemini, mock tools, and fallback, including process startup."""
     deadline = time.monotonic() + config.ASSISTANT_TIMEOUT_SEC
     if config.use_mock_llm():
-        return _run_mock(question, context, deadline)
+        return _checked(_run_mock(question, context, deadline))
     try:
         result = asyncio.run(asyncio.wait_for(_run_gemini(question, context), max(_remaining(deadline) - config.MOCK_RESERVE_SEC, 1)))
     except Exception as exc:  # noqa: BLE001 (only the failure type is logged)
         print(f"gemini agent failed: {type(exc).__name__}", file=sys.stderr)
         result = _run_mock(question, context, deadline)
         result.note = "Gemini was unavailable, so the rule-based mock agent answered."
-        return result
+        return _checked(result)
     if not guard.looks_like_advice(result.answer):
         return result
     print("gemini answer read as trade advice; replaced", file=sys.stderr)

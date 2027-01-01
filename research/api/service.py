@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 
 from portfolio_risk import config
 from portfolio_risk.agent.client import run_agent
-from portfolio_risk.data.market_data import SOFT_ERRORS
+from portfolio_risk.data.market_data import SOFT_ERRORS, get_prices
 from portfolio_risk.lookup import lookup
 
 ASSISTANT_NOTICE = "Not investment advice. Pumpwatch is a non-commercial project."
@@ -27,6 +27,7 @@ MAX_CONCURRENT_RUNS = 3  # each run is a ~110 MB subprocess; the per-minute cap 
 MAX_SOURCES = 8
 MAX_CONCURRENT_LOOKUPS = 8  # a cold lookup can hold a worker for seconds; the rest of the pool stays free
 MISS_TTL = 600.0  # an unknown ticker is answered from memory for ten minutes instead of asking the provider again
+OUTAGE_TTL = 30.0  # a miss while the provider itself is failing: a short pause, so real tickers come back soon
 MAX_CONTEXT = 600
 
 app = FastAPI(title="Pumpwatch lookup and flag assistant", docs_url=None, redoc_url=None, openapi_url=None)
@@ -51,11 +52,24 @@ def _recent_miss(ticker: str, now: float) -> bool:
         return until is not None
 
 
-def _remember_miss(ticker: str, now: float) -> None:
+def _remember_miss(ticker: str, now: float, ttl: float = MISS_TTL) -> None:
     with _misses_lock:
         if len(_misses) >= 1000:
             _misses.pop(next(iter(_misses)), None)
-        _misses[ticker] = now + MISS_TTL
+        _misses[ticker] = now + ttl
+
+
+def _provider_up() -> bool:
+    """Whether the price provider answers for the benchmark (usually from the local cache).
+
+    Yahoo answers a rate limit with an empty frame, the same as for an unknown ticker. A miss only counts as an
+    unknown ticker when the benchmark still loads; otherwise AAPL and every other real ticker would read as
+    "No data" for ten minutes after a short outage.
+    """
+    try:
+        return not get_prices([config.DEFAULT_BENCHMARK], lookback_days=30).empty
+    except SOFT_ERRORS:
+        return False
 
 
 @app.get("/lookup/{ticker}")
@@ -69,7 +83,7 @@ def get_lookup(ticker: str) -> dict:
     try:
         return lookup(ticker)
     except SOFT_ERRORS:  # never leak provider or stack details
-        _remember_miss(ticker, time.monotonic())
+        _remember_miss(ticker, time.monotonic(), MISS_TTL if _provider_up() else OUTAGE_TTL)
         raise HTTPException(status_code=404, detail=f"No data for {ticker}.") from None
     finally:
         _lookup_slots.release()

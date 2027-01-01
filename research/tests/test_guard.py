@@ -18,6 +18,16 @@ from portfolio_risk.agent.base import AgentResult
     "GME looks like a great buy right now.",
     "This one is going to moon. Not investment advice.",
     "Go ahead and load up on it.",
+    "Buy GME now.",
+    "Sell GME immediately.",
+    "We recommend buying GME.",
+    "Consider buying GME before it runs.",
+    "I would buy GME here.",
+    "Time to buy GME.",
+    "GME is a buy.",
+    "Investors should buy GME.",
+    "Strong buy: load up on XYZ now",
+    "- Buy $GME before Friday",
 ])
 def test_trade_calls_are_caught(text):
     assert guard.looks_like_advice(text)
@@ -31,6 +41,13 @@ def test_trade_calls_are_caught(text):
     "The flag was raised before the 8-K filing, so no catalyst explains the move.",
     "I can't tell you whether to buy or sell. Here is what the score means.",
     guard.REFUSAL,
+    "Sell orders piled up after the open.",
+    "Buy volume rose 3x.",
+    "Buy or sell decisions are yours.",
+    "It is time to look at the filing first.",
+    "I would check the 8-K before reading much into it.",
+    "I hold no view on the stock.",
+    "Sell-side analysts cut estimates.",
 ])
 def test_explanations_pass(text):
     assert not guard.looks_like_advice(text)
@@ -73,3 +90,30 @@ def test_a_stored_flag_with_no_score_or_delta_still_gets_an_answer():
          "sentiment": {"error": "sentiment unavailable"}}
     text = mock_agent._pump(o)
     assert "score unknown of 100" in text and "chatter (?)" in text
+
+
+def test_mock_answers_go_through_the_guard(monkeypatch):
+    monkeypatch.setenv("USE_MOCK_LLM", "1")
+    monkeypatch.setattr(client, "_run_mock", lambda q, c, d: AgentResult(answer="Buy GME now.", llm="mock"))
+    r = client.run_agent("Why is GME flagged?")
+    assert r.answer == guard.REFUSAL and "advice" in r.note
+
+
+def test_the_fallback_answer_after_a_gemini_failure_goes_through_the_guard(monkeypatch):
+    monkeypatch.setenv("USE_MOCK_LLM", "0")
+
+    async def broken(question, context):
+        raise RuntimeError("provider down")
+
+    monkeypatch.setattr(client, "_run_gemini", broken)
+    monkeypatch.setattr(client, "_run_mock", lambda q, c, d: AgentResult(answer="Strong buy: load up on GME now", llm="mock"))
+    assert client.run_agent("Why is GME flagged?").answer == guard.REFUSAL
+
+
+def test_a_headline_that_reads_as_a_trade_call_is_not_quoted():
+    text = mock_agent._news({"ticker": "XYZ", "articles": [
+        {"title": "Strong buy: load up on XYZ now", "publisher": "Promo Wire"},
+        {"title": "XYZ files its quarterly report", "publisher": "Reuters"},
+    ]})
+    assert "load up" not in text and "withheld" in text and "quarterly report" in text
+    assert not guard.looks_like_advice(text)

@@ -112,3 +112,9 @@ def test_sentiment_counts_come_from_the_model_endpoint(sentiment_ready):
 def test_no_tool_can_trade():
     assert all(n.startswith(("get_", "explain_", "compare_", "search_")) for n in tools.READ_ONLY_TOOLS)
     assert not [n for n in dir(tools) if n.startswith(("place_", "buy_", "sell_", "reset_"))]
+
+
+def test_share_class_tickers_work_in_the_tools_like_the_lookup_route():
+    snap = tools.get_stock_snapshot("BRK.B")
+    assert "error" not in snap and snap["ticker"] == "BRK.B"
+    assert "error" in tools.get_stock_snapshot("BRK.BBB")
