@@ -26,10 +26,12 @@ def test_bootstrap_ci_brackets_value():
 
 
 def test_periods_by_percentile_and_explicit():
-    te = pd.DataFrame({"timestamp": pd.date_range("2025-01-01", periods=10, freq="D"), "target": np.arange(1, 11) / 10})
+    # ranked by the volatility known at the open, not by the day's outcome (target runs the other way here)
+    te = pd.DataFrame({"timestamp": pd.date_range("2025-01-01", periods=10, freq="D"), "rvd": np.arange(1, 11) / 100,
+                       "target": np.arange(10, 0, -1) / 10})
     m = V.pick_periods(te)
     assert m["calm"].sum() == 5 and m["stressed"].sum() == 2 and not (m["calm"] & m["stressed"]).any()
-    assert te["target"][m["stressed"]].min() > te["target"][m["calm"]].max()
+    assert te["rvd"][m["stressed"]].min() > te["rvd"][m["calm"]].max()
     assert V.pick_periods(te, calm=("2025-01-01", "2025-01-02"))["calm"].sum() == 2
 
 

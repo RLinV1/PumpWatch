@@ -49,10 +49,12 @@ def boot_ci(day, fc, y, upper=None, n_boot: int = 200, seed: int = 0) -> dict:
 
 
 def pick_periods(test: pd.DataFrame, calm=None, stressed=None) -> dict:
-    """Calm / stressed row masks. Default rule: rank test days by mean log range; calm = days at or below the 50th
-    percentile, stressed = days at or above the 80th. `calm` / `stressed` may be explicit (start, end) date pairs."""
+    """Calm / stressed row masks. Default rule: rank test days by the one-day realized volatility at the day's first
+    row (known at the open); calm = days at or below the 50th percentile, stressed = days at or above the 80th.
+    Ranking by the day's realized outcome would favour forecasters that run high on busy days.
+    `calm` / `stressed` may be explicit (start, end) date pairs."""
     day = test["timestamp"].dt.normalize()
-    level = test.groupby(day)["target"].mean()
+    level = test.sort_values("timestamp").groupby(day)["rvd"].first()
     masks = {}
     for name, rng_, rule in (("calm", calm, level <= np.percentile(level, CALM_MAX_PCT)),
                              ("stressed", stressed, level >= np.percentile(level, STRESSED_MIN_PCT))):
@@ -84,8 +86,8 @@ def evaluate(bars: pd.DataFrame, model_dir: Path, calm=None, stressed=None, n_bo
     fcs = {"model": np.maximum(med, 1e-6), "har_rv": har.predict(te), "naive_last_hour": np.maximum(te["naive"].to_numpy(), 1e-6)}
     masks = pick_periods(te, calm, stressed)
     report = {"model_version": info["version"], "test_rows": len(te), "n_boot": n_boot,
-              "period_rule": {"calm": list(map(str, calm)) if calm else f"test days with mean log range <= p{CALM_MAX_PCT:g}",
-                              "stressed": list(map(str, stressed)) if stressed else f"test days with mean log range >= p{STRESSED_MIN_PCT:g}"},
+              "period_rule": {"calm": list(map(str, calm)) if calm else f"test days with opening one-day realized vol <= p{CALM_MAX_PCT:g}",
+                              "stressed": list(map(str, stressed)) if stressed else f"test days with opening one-day realized vol >= p{STRESSED_MIN_PCT:g}"},
               "periods": {}}
     for p, mask in masks.items():
         if not mask.any():

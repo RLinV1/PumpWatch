@@ -66,6 +66,9 @@ def build(bars: pd.DataFrame) -> pd.DataFrame:
             "gap": _gap(b),
             "naive": np.log(b["high"].rolling(HORIZON).max() / b["low"].rolling(HORIZON).min()),
             "target": np.log(fwd_hi / fwd_lo),
+            # when the target window ends: the 60th bar ahead. Bars skip nights and weekends, so this can be
+            # the next morning, far past timestamp + 60 minutes.
+            "target_end": b["timestamp"].shift(-HORIZON),
         })
         parts.append(f.iloc[::STEP])
     d = pd.concat(parts, ignore_index=True).dropna()
@@ -76,11 +79,12 @@ def build(bars: pd.DataFrame) -> pd.DataFrame:
 
 
 def split(d: pd.DataFrame, fracs=(0.6, 0.8)):
-    """Time-based train / validation / test. A 60-minute gap at each cut keeps targets from overlapping."""
+    """Time-based train / validation / test. A row stays before a cut only if its whole target window ends before
+    it, so no train target overlaps validation and no validation target overlaps test, overnight included."""
     ts = d["timestamp"]
     cuts = [ts.min() + (ts.max() - ts.min()) * f for f in fracs]
-    gap = pd.Timedelta(minutes=HORIZON)
-    return (d[ts < cuts[0] - gap], d[(ts >= cuts[0]) & (ts < cuts[1] - gap)], d[ts >= cuts[1]])
+    end = d["target_end"] if "target_end" in d else ts + pd.Timedelta(minutes=HORIZON)
+    return (d[end < cuts[0]], d[(ts >= cuts[0]) & (end < cuts[1])], d[ts >= cuts[1]])
 
 
 class HarRV:
