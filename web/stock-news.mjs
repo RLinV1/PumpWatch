@@ -23,7 +23,7 @@ function publicArticle(article, ticker, at) {
 }
 
 // Headlines and source links only; article bodies, summaries and authors never leave this adapter.
-export function createStockNewsLoader({ keyId, secretKey, fetchImpl = fetch, now = Date.now, timeoutMs = 5000 } = {}) {
+export function createStockNewsLoader({ keyId, secretKey, fetchImpl = fetch, now = Date.now, timeoutMs = 5000, clientBudget = () => true } = {}) {
   const cache = new Map();
   const pending = new Map();
   let allowanceStarted = now();
@@ -33,7 +33,8 @@ export function createStockNewsLoader({ keyId, secretKey, fetchImpl = fetch, now
     cache.set(key, entry);
     if (cache.size > MAX_KEYS) cache.delete(cache.keys().next().value);
   };
-  return async function load(ticker = null) {
+  // client: the caller's key. Cache misses also need its own allowance, so one client cannot spend the 90 for everyone.
+  return async function load(ticker = null, client = "unknown") {
     if (ticker !== null && (typeof ticker !== "string" || !tickerPattern.test(ticker))) throw new TypeError("Invalid ticker");
     if (typeof keyId !== "string" || !keyId.trim() || typeof secretKey !== "string" || !secretKey.trim()) throw new Error("News is not configured.");
     const key = ticker ?? "market";
@@ -50,7 +51,8 @@ export function createStockNewsLoader({ keyId, secretKey, fetchImpl = fetch, now
       allowanceStarted = requestedAt;
       requests = 0;
     }
-    if (requests >= 90) throw unavailable(); // Leave room for the app's other Alpaca calls.
+    if (!clientBudget(client)) throw unavailable();
+    if (requests >= 90) { clientBudget.refund?.(client); throw unavailable(); } // Leave room for the app's other Alpaca calls.
     requests++;
     const request = Promise.resolve().then(async () => {
       try {

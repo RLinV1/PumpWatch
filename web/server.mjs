@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import next from "next";
-import { applySecurityHeaders, canonicalApiUrl, isApiRequest, sanitizeForwardingHeaders } from "./server-headers.mjs";
+import { allowUpgrade, applySecurityHeaders, canonicalApiUrl, isApiRequest, refuseUpgrade, sanitizeForwardingHeaders } from "./server-headers.mjs";
 import { serveMockApi } from "./mock-api.mjs";
 import { loadRootEnv } from "./env.cjs";
 import { createMarketMoversLoader } from "./market-movers.mjs";
@@ -32,9 +32,10 @@ const contextApi = createContextApi({
   loadBars: createBarsLoader({ ...credentials, feed: process.env.ALPACA_FEED ?? "iex", budget: alpacaBudget,
     clientBudget: alpacaPerClient }),
   loadMovers: createMarketMoversLoader({ ...credentials, feed: process.env.ALPACA_FEED ?? "iex", watchlist }),
-  loadNews: createNewsSentimentLoader({ loadNews: createStockNewsLoader(credentials), enabled: process.env.NEWS_SENTIMENT_ENABLED === "true" }), sentiment,
+  loadNews: createNewsSentimentLoader({ loadNews: createStockNewsLoader({ ...credentials, clientBudget: alpacaPerClient }), enabled: process.env.NEWS_SENTIMENT_ENABLED === "true" }), sentiment,
   loadQuotes,
-  loadRecentSentiment: createBlueskySearch({ sentiment }),
+  // Each client may start at most 5 searches a minute (cache misses only), out of 30 for the whole host.
+  loadRecentSentiment: createBlueskySearch({ sentiment, clientBudget: createRateLimiter({ perClient: 5, all: Number.MAX_SAFE_INTEGER }) }),
 });
 
 // RESEARCH_ORIGIN is the private lookup and assistant service; unset means those routes answer 503.
@@ -77,6 +78,7 @@ const server = createServer((request, response) => {
   });
 });
 server.on("upgrade", (request, socket, head) => {
+  if (!allowUpgrade(request.url, dev)) return refuseUpgrade(socket);
   sanitizeForwardingHeaders(request);
   app.getUpgradeHandler()(request, socket, head);
 });

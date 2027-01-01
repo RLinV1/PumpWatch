@@ -4,14 +4,15 @@ import { mentionedTickers } from "./ticker-mentions.mjs";
 const DAY = 86400000;
 const unavailable = () => new Error("Recent Bluesky sentiment unavailable");
 
-export function createBlueskySearch({ sentiment, fetchImpl = fetch, now = Date.now, timeoutMs = 10000 }) {
+export function createBlueskySearch({ sentiment, fetchImpl = fetch, now = Date.now, timeoutMs = 10000, clientBudget = () => true }) {
   const cache = new Map(), pending = new Map();
   let period = now(), requests = 0;
   const remember = (key, result) => {
     cache.delete(key); cache.set(key, result);
     if (cache.size > 64) cache.delete(cache.keys().next().value);
   };
-  return async function load(ticker, sort = "top") {
+  // client: the caller's key. Searches that miss the cache also need its own allowance (clientBudget).
+  return async function load(ticker, sort = "top", client = "unknown") {
     if (!SYMBOL.test(ticker) || !["top", "latest"].includes(sort)) throw new Error("Invalid sentiment search");
     const state = sentiment.snapshot(ticker);
     const base = { ...state, windowMinutes: 1440, positive: 0, neutral: 0, negative: 0, total: 0, irony: 0, lastPostAt: null, dropped: 0, posts: [], sample: { sort, examined: 0 } };
@@ -24,7 +25,8 @@ export function createBlueskySearch({ sentiment, fetchImpl = fetch, now = Date.n
     if (pending.has(key)) return pending.get(key);
     if (pending.size >= 4) throw unavailable();
     if (now() < period || now() - period >= 60000) { period = now(); requests = 0; }
-    if (requests >= 30) throw unavailable();
+    if (!clientBudget(client)) throw unavailable();
+    if (requests >= 30) { clientBudget.refund?.(client); throw unavailable(); }
     requests++;
     const controller = new AbortController();
     let timer;

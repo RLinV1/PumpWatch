@@ -37,8 +37,8 @@ export function createContextApi({ loadMovers, loadNews, loadQuotes, loadBars, s
     const win = match?.[2] === "bars" ? parseBarsWindow(url.searchParams, Date.now()) : null;
     if (match?.[2] === "bars" && !win) { json(400, null, "Invalid time range (maximum 6 hours)"); return true; }
     const client = clientKey(request.headers?.["x-forwarded-for"] ?? "unknown"); // the Alpaca loaders' per-client allowance
-    Promise.resolve().then(() => match ? match[2] === "news" ? loadNews(match[1]) : match[2] === "bars" ? loadBars(match[1], win.from, win.to, client) : sample === "stream" ? sentiment.snapshot(match[1]) : loadRecentSentiment(match[1], sample)
-      : url.pathname === "/api/v1/news" ? loadNews(null) : symbols ? loadQuotes(symbols, client) : loadMovers())
+    Promise.resolve().then(() => match ? match[2] === "news" ? loadNews(match[1], client) : match[2] === "bars" ? loadBars(match[1], win.from, win.to, client) : sample === "stream" ? sentiment.snapshot(match[1]) : loadRecentSentiment(match[1], sample, client)
+      : url.pathname === "/api/v1/news" ? loadNews(null, client) : symbols ? loadQuotes(symbols, client) : loadMovers())
       .then((data) => json(200, data), () => { response.setHeader("Retry-After", "5"); json(503, null, "Data is temporarily unavailable"); });
     return true;
   };

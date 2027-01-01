@@ -21,7 +21,7 @@ export async function loadClassifier(cacheDir = MODEL_CACHE_DIR) {
 export function createBlueskySentiment({
   watchlist = [], enabled = false, classify: injectedClassifier,
   webSocketFactory = (url) => new WebSocket(url), now = Date.now,
-  cacheDir = MODEL_CACHE_DIR,
+  cacheDir = MODEL_CACHE_DIR, load = loadClassifier,
   maxQueue = 64, maxSamples = 10000, inferenceTimeoutMs = 10000,
   reconnectDelayMs = 1000, recoveryDelayMs = 30000, idleTimeoutMs = 90000,
 } = {}) {
@@ -36,7 +36,7 @@ export function createBlueskySentiment({
   let running = false, connected = false, busy = false, generation = 0, dropped = 0;
   let socket, reconnectTimer, connectTimer, idleTimer, startPromise, cursor, reconnects = 0, lastMessageAt = 0;
   let inference = Promise.resolve(), queuedInference = 0, failures = 0;
-  let classifierBusy = false;
+  let busyWith; // the classifier instance that is running a call right now
   let recoveryTimer, recoveries = 0;
 
   // An error is not final: a slow container or a cold model can trip it once. Restart with a growing delay
@@ -50,6 +50,8 @@ export function createBlueskySentiment({
     recoveryTimer = setTimeout(() => {
       recoveryTimer = undefined;
       if (!running || epoch !== generation || modelStatus !== "error") return;
+      // A call that never settles would keep this classifier busy forever, so load a fresh one instead.
+      if (busyWith) { classifier = injectedClassifier; busyWith = undefined; }
       stop();
       void start();
     }, delay);
@@ -87,10 +89,11 @@ export function createBlueskySentiment({
     const task = inference.then(async () => {
       let timer;
       try {
-        if (!running || epoch !== generation || modelStatus !== "ready" || classifierBusy)
+        if (!running || epoch !== generation || modelStatus !== "ready" || busyWith)
           throw new Error("Sentiment classifier unavailable");
-        classifierBusy = true;
-        const work = Promise.resolve().then(() => classifier(text)).finally(() => { classifierBusy = false; });
+        const mine = classifier;
+        busyWith = mine;
+        const work = Promise.resolve().then(() => mine(text)).finally(() => { if (busyWith === mine) busyWith = undefined; });
         const prediction = await Promise.race([work, new Promise((_, reject) => {
           timer = setTimeout(() => {
             markError(epoch);
@@ -246,7 +249,7 @@ export function createBlueskySentiment({
     modelStatus = "loading"; failures = 0;
     startPromise = (async () => {
       try {
-        classifier ??= await loadClassifier(cacheDir);
+        classifier ??= await load(cacheDir);
         if (!running || epoch !== generation) return;
         modelStatus = "ready";
         connect();

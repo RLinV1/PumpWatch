@@ -95,7 +95,9 @@ export function createQuotesLoader({ fetchImpl = fetch, keyId, secretKey, feed =
     if (missing.some((s) => now() < (failedUntil.get(s) ?? 0))) return Promise.reject(unavailable());
     const waits = [...new Set(symbols.filter((s) => !fresh(s) && inFlight.has(s)).map((s) => inFlight.get(s)))];
     if (missing.length) {
-      if (reads >= maxInFlight || !clientBudget(client) || !budget()) return Promise.reject(unavailable());
+      if (reads >= maxInFlight || !clientBudget(client)) return Promise.reject(unavailable());
+      // A refusal from the shared budget must not also cost the client its own allowance.
+      if (!budget()) { clientBudget.refund?.(client); return Promise.reject(unavailable()); }
       waits.push(fetchMissing(missing));
     }
     return Promise.all(waits).then(() => {

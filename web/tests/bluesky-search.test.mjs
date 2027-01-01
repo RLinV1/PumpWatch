@@ -96,3 +96,16 @@ test("snippets are short, capped per tone and carry no author fields", async () 
   const json = JSON.stringify(result);
   for (const word of ["handle", "displayName", "author", "PRIVATE_AUTHOR"]) assert.ok(!json.includes(word), word);
 });
+
+test("one client's searches are capped before they use up the shared allowance", async () => {
+  let fetches = 0, count = 0;
+  const clientBudget = (client) => client !== "greedy" || ++count <= 2;
+  const load = createBlueskySearch({ now: () => NOW, clientBudget,
+    sentiment: { snapshot, analyze: async () => ({ label: "positive" }) },
+    fetchImpl: async () => { fetches++; return Response.json({ posts: [] }); } });
+  await load("AAA", "top", "greedy");
+  await load("BBB", "top", "greedy");
+  await assert.rejects(load("CCC", "top", "greedy"), /unavailable/);
+  await load("CCC", "top", "other");
+  assert.equal(fetches, 3);
+});

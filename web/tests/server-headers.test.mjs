@@ -64,3 +64,20 @@ test("every web response carries the baseline security headers", () => {
   assert.match(set["Content-Security-Policy"], /frame-ancestors 'none'/);
   assert.ok(set["Referrer-Policy"] && set["Permissions-Policy"]);
 });
+
+test("upgrade requests never reach the API proxy, and outside dev none are accepted", () => {
+  for (const target of ["/api/v1/flags?runId=1", "/API/v1/flags", "/x/../api/v1/stream"]) {
+    assert.equal(routing.allowUpgrade(target, false), false, target);
+    assert.equal(routing.allowUpgrade(target, true), false, target);
+  }
+  assert.equal(routing.allowUpgrade("/_next/webpack-hmr", false), false);
+  assert.equal(routing.allowUpgrade("/_next/webpack-hmr", true), true);
+});
+
+test("a refused upgrade gets a 403 and the socket is closed", () => {
+  const written = [];
+  const socket = { destroyed: false, end(text) { written.push(text); }, destroy() { this.destroyed = true; } };
+  routing.refuseUpgrade(socket);
+  assert.match(written[0], /^HTTP\/1\.1 403/);
+  assert.equal(socket.destroyed, true);
+});

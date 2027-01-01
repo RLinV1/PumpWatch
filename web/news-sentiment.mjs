@@ -21,8 +21,8 @@ export function createNewsSentimentLoader({ loadNews, enabled = false, loadClass
       timer = setTimeout(() => resolve({ ...data, sentimentModel: NEWS_MODEL.name, sentimentStatus: "busy" }), responseDeadlineMs);
     })]).finally(() => clearTimeout(timer));
   };
-  return async function load(ticker = null) {
-    const data = await loadNews(ticker);
+  return async function load(ticker = null, client) {
+    const data = await loadNews(ticker, client);
     if (!enabled) return data;
     const key = `${ticker ?? "market"}:${data.asOf}`;
     if (cache.has(key)) return cache.get(key);
@@ -35,14 +35,16 @@ export function createNewsSentimentLoader({ loadNews, enabled = false, loadClass
         const classify = await classifier;
         const items = [];
         for (const item of data.items) {
-          const next = inference.then(() => withTimeout(Promise.resolve().then(() => classify(item.title))));
-          inference = next.catch(() => {});
-          const result = [].concat(await next)[0];
+          // Chain on the classify call itself, not the timeout race, so a slow headline never overlaps the next one.
+          const run = inference.then(() => classify(item.title));
+          inference = run.catch(() => {});
+          const result = [].concat(await withTimeout(run))[0];
           items.push({ ...item, sentiment: sentimentLabel(result?.label) });
         }
         return { ...data, items, sentimentModel: NEWS_MODEL.name, sentimentStatus: "ready" };
       } catch {
         classifier = undefined;
+        inference = Promise.resolve(); // a hung call belongs to the discarded model; the reloaded one starts clean
         failedUntil = now() + retryMs;
         return { ...data, sentimentModel: NEWS_MODEL.name, sentimentStatus: "error" };
       }

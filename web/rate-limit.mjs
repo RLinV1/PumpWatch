@@ -34,6 +34,14 @@ export function createRateLimiter({ perClient, all, windowMs = 60_000, now = Dat
     mine.push(t); total.push(t); hits.set(key, mine);
     return true;
   };
+  // Give back the newest hit, for a call that another limit then refused.
+  limiter.refund = (address) => {
+    const mine = hits.get(clientKey(address));
+    if (!mine?.length) return;
+    const t = mine.pop(), i = total.lastIndexOf(t);
+    if (i >= 0) total.splice(i, 1);
+    if (!mine.length) hits.delete(clientKey(address));
+  };
   limiter.size = () => hits.size;
   return limiter;
 }
