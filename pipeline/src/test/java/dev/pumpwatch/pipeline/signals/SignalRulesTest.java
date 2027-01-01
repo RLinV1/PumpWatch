@@ -168,6 +168,16 @@ class SignalRulesTest {
     }
 
     @Test
+    void aDayFirstSeenAfterTheCloseHasNoCloseAndIsNotARunUpReference() {
+        // the stage started in the evening: Friday's only print is a thin 18:30 trade
+        var s = SignalRules.onTick(C, SignalRules.State.EMPTY,
+                tick(Instant.parse("2026-02-27T23:30:00Z"), "1.00", 100)).state();
+        assertThat(s.days().getLast().close()).isZero();
+        assertThat(SignalRules.onTick(C, s, tick(T, "2.40", 5000)).signals()).extracting(Signal::kind)
+                .doesNotContain(Signal.RUN_UP_DAY);
+    }
+
+    @Test
     void aBlockTradeIsLargeInDollarsAndAgainstANormalDay() {
         var s = history(10, 10.00, 2_000_000); // $20M a day
         var big = SignalRules.onTick(C, s, tick(T, "10.00", 60_000)); // $600K = 3% of a day
