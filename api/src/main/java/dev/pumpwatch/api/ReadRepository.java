@@ -60,6 +60,27 @@ public class ReadRepository {
                 Json.toJson(g.measures()));
     }
 
+    /** A connector's latest health report. */
+    public record SourceHealthRow(String source, boolean healthy, Instant unhealthySince, Instant reportedAt) {}
+
+    /** Keeps the newest report per source; an older report read late (a rebalance, a replay) never overwrites it. */
+    public void saveSourceHealth(dev.pumpwatch.common.SourceHealth h) {
+        jdbc.update("""
+                INSERT INTO api_source_health (source, healthy, unhealthy_since, reported_at) VALUES (?,?,?,?)
+                ON CONFLICT (source) DO UPDATE SET healthy = EXCLUDED.healthy, unhealthy_since = EXCLUDED.unhealthy_since,
+                    reported_at = EXCLUDED.reported_at
+                WHERE api_source_health.reported_at < EXCLUDED.reported_at""",
+                h.source(), h.healthy(), ts(h.unhealthySince()), Timestamp.from(h.eventTime()));
+    }
+
+    /** At most a few hundred sources; anything past that is not a connector of ours. */
+    public List<SourceHealthRow> sourceHealth() {
+        return jdbc.query("SELECT source, healthy, unhealthy_since, reported_at FROM api_source_health ORDER BY source LIMIT 200",
+                (rs, i) -> new SourceHealthRow(rs.getString("source"), rs.getBoolean("healthy"),
+                        rs.getTimestamp("unhealthy_since") == null ? null : rs.getTimestamp("unhealthy_since").toInstant(),
+                        rs.getTimestamp("reported_at").toInstant()));
+    }
+
     /** Idempotent: the same run, ticker, flag time and horizon is stored once, whatever the Kafka offset. */
     public void saveOutcome(String runId, String topic, int partition, long offset, FlagOutcome o) {
         jdbc.update("""

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { FlagMarkButtons, SavedFlags } from "./flag-marks";
 import { Message, Verdict } from "./term-panel";
 import { NOTICE, clock, get, stamp, type DataMode, type Flag } from "@/lib/api";
 import { PAGE, TICKER, historyPath, type Query } from "@/lib/flag-history";
@@ -84,6 +85,7 @@ export function FlagHistory() {
               <span className="text-white">{Math.round(f.evidence.score)}</span>
               <Verdict score={f.evidence.score} />
               <span className="text-xs text-mute">{f.evidence.postCount} posts, {f.evidence.tradeCount} trades</span>
+              <FlagMarkButtons flag={f} mode={mode === "mock" ? "mock" : "live"} />
               <time dateTime={f.raisedAt} title={stamp(f.raisedAt)} className="ml-auto text-xs text-mute">
                 {stamp(f.raisedAt).replace(/, \d{4},/, ",")}
               </time>
@@ -99,6 +101,7 @@ export function FlagHistory() {
         )}
         {state === "ready" && flags.length > 0 && <span className="text-mute">{flags.length} shown, last at {clock(flags.at(-1)!.raisedAt)}</span>}
       </div>
+      <SavedFlags mode={mode === "mock" ? "mock" : "live"} />
       <p className="mt-6 text-xs text-mute">{NOTICE}</p>
     </section>
   );

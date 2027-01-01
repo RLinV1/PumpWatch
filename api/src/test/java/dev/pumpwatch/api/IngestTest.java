@@ -145,4 +145,17 @@ class IngestTest {
         verify(repo, never()).saveOutcome(any(), any(), anyInt(), eq(7L), any());
         verify(repo, never()).saveFlag(any(), any(), anyInt(), anyLong(), any());
     }
+
+    @Test
+    void sourceHealthIsStoredAndBadReportsAreSkipped() {
+        var ok = new dev.pumpwatch.common.SourceHealth(1, T, T, "alpaca-news", true, null);
+        ingest.handle(new ConsumerRecord<>("source-health", 0, 1L, "alpaca-news", Json.toJson(ok)));
+        verify(repo).saveSourceHealth(ok);
+        var bad = new dev.pumpwatch.common.SourceHealth(1, T, T, "<script>", true, null);
+        ingest.handle(new ConsumerRecord<>("source-health", 0, 2L, "x", Json.toJson(bad)));
+        ingest.handle(new ConsumerRecord<>("source-health", 0, 3L, "x", "not json"));
+        ingest.handle(new ConsumerRecord<>("replay.run-1.source-health", 0, 4L, "x", Json.toJson(ok)));
+        verify(repo, org.mockito.Mockito.times(1)).saveSourceHealth(any());
+        verify(repo, never()).saveFlag(any(), any(), anyInt(), anyLong(), any());
+    }
 }

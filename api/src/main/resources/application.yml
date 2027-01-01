@@ -33,6 +33,9 @@ api:
   heartbeat: PT15S
   poll-interval: PT1S
   max-streams: 1000
+  # detector inputs that should be reporting; the rest show as off in the coverage view unless they report
+  coverage:
+    expected: ${API_COVERAGE_EXPECTED:alpaca,bluesky,sec}
 alerts:
   enabled: ${ALERTS_ENABLED:false}
   webhook-urls: ${ALERTS_WEBHOOK_URLS:}

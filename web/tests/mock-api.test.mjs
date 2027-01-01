@@ -189,3 +189,13 @@ test("mock flag history filters by ticker and pages with a cursor", async () => 
   assert.equal((await fetch(`${base}/api/v1/flags?before=nope`)).status, 400);
   assert.equal((await fetch(`${base}/api/v1/flags?ticker=G%20M`)).status, 400);
 });
+
+test("mock coverage lists only labelled mock feeds with the documented fields", async () => {
+  const response = await fetch(`${base}/api/v1/coverage`);
+  assert.equal(response.headers.get("x-pumpwatch-data-mode"), "mock");
+  const body = await response.json();
+  const { validCoverage } = await import("../lib/api.ts");
+  assert.ok(validCoverage(body.data));
+  assert.ok(body.data.sources.every((s) => s.source.startsWith("mock-")));
+  assert.ok(body.data.sources.some((s) => s.state === "reporting") && body.data.sources.some((s) => s.state === "delayed"));
+});

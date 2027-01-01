@@ -3,6 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { FlagRules } from "./flag-rules";
+import { FlagMarkButtons } from "./flag-marks";
 import { LiveChart } from "./live-chart";
 import { Message, Verdict } from "./term-panel";
 import { clock, stamp, type FlagDetail, type Observation, type PriceBars } from "@/lib/api";
@@ -78,6 +79,7 @@ function Evidence({ detail, mock }: { detail: FlagDetail; mock: boolean }) {
         <span className="text-xs text-mute">{mock ? "MOCK DATA" : "LIVE DATA"}</span>
         <time dateTime={flag.raisedAt} className="text-xs text-mute">{stamp(flag.raisedAt)}</time>
         <CopyLink />
+        <FlagMarkButtons flag={flag} mode={mock ? "mock" : "live"} />
       </div>
 
       <section aria-labelledby="score-trace" className="mt-6 border border-line-strong p-3 sm:p-4">

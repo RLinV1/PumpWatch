@@ -6,6 +6,7 @@ import dev.pumpwatch.common.Headers;
 import dev.pumpwatch.common.Json;
 import dev.pumpwatch.common.Score;
 import dev.pumpwatch.common.Signal;
+import dev.pumpwatch.common.SourceHealth;
 import dev.pumpwatch.common.Topics;
 import dev.pumpwatch.common.Validator;
 import java.nio.charset.StandardCharsets;
@@ -32,12 +33,29 @@ public class Ingest {
     }
 
     @KafkaListener(topicPattern = "(replay\\.[A-Za-z0-9-]+\\.)?(" + Topics.SCORES + "|" + Topics.FLAGS + "|" + Topics.SIGNALS + "|"
-            + Topics.FLAG_OUTCOMES + ")")
+            + Topics.FLAG_OUTCOMES + "|" + Topics.SOURCE_HEALTH + ")")
     public void onRecords(List<ConsumerRecord<String, String>> records) {
         records.forEach(this::handle);
     }
 
+    /** A connector name as the connectors use them: lower-case letters, digits and dashes. */
+    static final java.util.regex.Pattern SOURCE = java.util.regex.Pattern.compile("[a-z0-9-]{1,40}");
+
     void handle(ConsumerRecord<String, String> r) {
+        if (r.topic().endsWith(Topics.SOURCE_HEALTH)) {
+            if (!r.topic().equals(Topics.SOURCE_HEALTH)) return; // live only: replays carry no connector health
+            try {
+                SourceHealth h = Json.fromJson(r.value(), SourceHealth.class);
+                if (h == null || h.source() == null || !SOURCE.matcher(h.source()).matches() || h.eventTime() == null) {
+                    log.warn("skipping invalid source health {}-{}@{}", r.topic(), r.partition(), r.offset());
+                    return;
+                }
+                repo.saveSourceHealth(h);
+            } catch (IllegalArgumentException e) {
+                log.warn("skipping unparseable source health {}-{}@{}", r.topic(), r.partition(), r.offset());
+            }
+            return;
+        }
         String runId = RunIds.of(r.topic(), header(r, Headers.RUN_ID));
         if (!RunIds.VALID.matcher(runId).matches()) {
             log.warn("skipping record with bad run id on {}", r.topic());
