@@ -86,6 +86,13 @@ class MentionExtractorTest {
     }
 
     @Test
+    void aResentPostIsCountedOnce() {
+        String post = Fx.post(at(1, 0), "alice", "$GME is next");
+        var out = run(post, post, Fx.post(at(2, 0), "alice", "$GME again"));
+        assertThat(out).extracting(kv -> kv.key).containsExactly("GME", "GME");
+    }
+
+    @Test
     void authorsQuietForTwoDaysAreDroppedFromTheStore() {
         StreamsBuilder b = new StreamsBuilder();
         MentionExtractor.build(b, Set.of("GME", "AMC"));
@@ -102,6 +109,7 @@ class MentionExtractorTest {
             in.pipeInput("reddit:4", Fx.post(at(50 * 60, 0), "regular", "$AMC")); // two days on: "once" goes
             assertThat(store.get("once")).isNull();
             assertThat(store.get("regular")).isNotNull();
+            assertThat(d.getKeyValueStore(MentionExtractor.POST_STORE).get("once")).isNull();
         }
     }
 

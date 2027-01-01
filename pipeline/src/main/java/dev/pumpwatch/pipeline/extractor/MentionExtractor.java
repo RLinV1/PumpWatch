@@ -41,6 +41,12 @@ public final class MentionExtractor {
 
     /** Per author: the watchlist tickers they posted about and when (epoch ms), for {@link #CAMPAIGN_WINDOW}. */
     public static final String AUTHOR_STORE = "author-tickers";
+    /**
+     * Per author: their newest post ids. A producer resend (at-least-once delivery) repeats a post with the same id;
+     * counted twice it doubles the mentions and, with its own SimHash twice, reads as a copied post.
+     */
+    public static final String POST_STORE = "author-posts";
+    static final int MAX_AUTHOR_POSTS = 64;
     /** How far back an author's other tickers count towards a cross-ticker campaign. */
     static final Duration CAMPAIGN_WINDOW = Duration.ofHours(24);
     /** Bound on tickers remembered per author, to keep state small for bots that post about everything. */
@@ -57,10 +63,12 @@ public final class MentionExtractor {
     public static void build(StreamsBuilder b, Set<String> watchlist) {
         b.addStateStore(Stores.keyValueStoreBuilder(Stores.persistentKeyValueStore(AUTHOR_STORE), Serdes.String(),
                 Serdes.String()));
+        b.addStateStore(Stores.keyValueStoreBuilder(Stores.persistentKeyValueStore(POST_STORE), Serdes.String(),
+                Serdes.String()));
         b.stream(Topics.RAW_POSTS, Consumed.with(Serdes.String(), Serdes.String()).withTimestampExtractor(new EventTime()))
                 .flatMap((k, v) -> byAuthor(v, watchlist))
                 .repartition(Repartitioned.with(Serdes.String(), Serdes.String()).withName("posts-by-author"))
-                .processValues(() -> new Campaigns(), AUTHOR_STORE)
+                .processValues(() -> new Campaigns(), AUTHOR_STORE, POST_STORE)
                 .flatMap((author, mentions) -> mentions)
                 .to(Topics.MENTIONS, Produced.with(Serdes.String(), Serdes.String()));
     }
@@ -78,19 +86,34 @@ public final class MentionExtractor {
     static final class Campaigns implements FixedKeyProcessor<String, String, List<KeyValue<String, String>>> {
         private FixedKeyProcessorContext<String, List<KeyValue<String, String>>> ctx;
         private KeyValueStore<String, String> store;
+        private KeyValueStore<String, String> posts;
 
         @Override
         public void init(FixedKeyProcessorContext<String, List<KeyValue<String, String>>> context) {
             ctx = context;
             store = context.getStateStore(AUTHOR_STORE);
+            posts = context.getStateStore(POST_STORE);
             // without this an author who posted once stays in the store and its changelog for good
-            context.schedule(PURGE_EVERY, PunctuationType.STREAM_TIME, now -> purgeQuietAuthors(store, now));
+            context.schedule(PURGE_EVERY, PunctuationType.STREAM_TIME, now -> {
+                for (String quiet : purgeQuietAuthors(store, now)) posts.delete(quiet);
+            });
         }
 
         @Override
         public void process(FixedKeyRecord<String, String> r) {
             List<Mention> ms = new ArrayList<>();
             for (String j : Json.fromJson(r.value(), String[].class)) ms.add(Json.fromJson(j, Mention.class));
+            if (ms.isEmpty()) return;
+            String seenPosts = posts.get(r.key());
+            List<String> ids = seenPosts == null ? new ArrayList<>()
+                    : new ArrayList<>(List.of(Json.fromJson(seenPosts, String[].class)));
+            String postId = ms.get(0).postId();
+            if (postId != null) {
+                if (ids.contains(postId)) return; // a resend of a post already counted
+                ids.add(postId);
+                if (ids.size() > MAX_AUTHOR_POSTS) ids = new ArrayList<>(ids.subList(ids.size() - MAX_AUTHOR_POSTS, ids.size()));
+                posts.put(r.key(), Json.toJson(ids));
+            }
             String seen = store.get(r.key());
             Map<String, Long> history = seen == null ? new HashMap<>() : history(seen);
             List<KeyValue<String, String>> out = new ArrayList<>();
@@ -103,8 +126,8 @@ public final class MentionExtractor {
         }
     }
 
-    /** Deletes authors whose newest remembered post is older than {@link #PURGE_AFTER} before {@code now}. */
-    static int purgeQuietAuthors(KeyValueStore<String, String> store, long now) {
+    /** Deletes authors whose newest remembered post is older than {@link #PURGE_AFTER} before {@code now}; returns them. */
+    static List<String> purgeQuietAuthors(KeyValueStore<String, String> store, long now) {
         long before = now - PURGE_AFTER.toMillis();
         List<String> quiet = new ArrayList<>();
         try (var it = store.all()) {
@@ -115,7 +138,7 @@ public final class MentionExtractor {
             }
         }
         quiet.forEach(store::delete);
-        return quiet.size();
+        return quiet;
     }
 
     private static final com.fasterxml.jackson.core.type.TypeReference<Map<String, Long>> HISTORY =
