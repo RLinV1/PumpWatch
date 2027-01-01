@@ -34,6 +34,35 @@ from portfolio_risk.agent.base import AgentResult
     "\u2014 Buy GME",
     "I\u2019d buy GME",
     "Definitely buy GME.",
+    # emphasis, code, runs of spaces and a wrapped line
+    "I'd *definitely* buy GME",
+    "I would _buy_ GME",
+    "You  should   buy GME",
+    "You\nshould buy GME",
+    "Now is the time to `buy` GME",
+    "I\u02bcd buy GME",
+    # invisible characters and letters from other scripts
+    "You should\u200b buy GME now.",
+    "You should b\u00aduy GME",
+    "Y\u043eu should buy GME",
+    "\uff22\uff55\uff59 GME now.",
+    "Strong\u00a0buy",
+    # "positions" after an order is the object, not a noun phrase
+    "You should exit positions in GME now.",
+    "Traders should dump positions before the crash",
+    "I would sell positions now",
+    "Time to hold positions",
+    "Go long GME.",
+    "Accumulate GME here.",
+    "Buy: GME",
+    "Price target: $50",
+    "A target price of $80",
+    "I'm buying GME",
+    "We're long GME",
+    "Deber\u00edas comprar GME ahora.",
+    "Sie sollten GME jetzt kaufen.",
+    "I'd b\u0301uy GME",
+    "You should bu\u00fd GME",
 ])
 def test_trade_calls_are_caught(text):
     assert guard.looks_like_advice(text)
@@ -58,6 +87,18 @@ def test_trade_calls_are_caught(text):
     "Short sales climbed.",
     "It was rated as a sell by one firm.",
     "Pumpwatch flagged GME at 72 of 100.\n\n1. Chatter rose 8x.\n2. Volume tripled.",
+    "Short positions rose 20% this week.",
+    "You should know that short positions rose.",
+    "I'm short on data for this ticker.",
+    "The short term trend is unclear.",
+    "Summary\nThe flag was raised at 10:02.",
+    "I am not selling you anything here.",
+    "We're not selling your data.",
+    "I'm neither buying nor selling anything.",
+    "We are buying time until the filing lands.",
+    "I'm short by two hours of bars.",
+    "Vendez Holdings filed an 8-K.",
+    "Achetez-Moi Corp announced a buyback.",
 ])
 def test_explanations_pass(text):
     assert not guard.looks_like_advice(text)

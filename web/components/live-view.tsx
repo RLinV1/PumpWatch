@@ -15,7 +15,7 @@ import { TrackRecordPanel } from "@/components/track-record";
 import { flagContext } from "@/lib/flag-context";
 import { Message, Panel, Skeleton, Stale, Swing, Verdict, dirTone, modeTag, money, signed } from "@/components/term-panel";
 import { openFlagStream } from "@/lib/stream";
-import { NOTICE, STREAM_URL, age, clock, compareFlags, parseFlagEvent, type Flag, type MarketMovers, type Quote, type Quotes, type Score, type Sentiment, type Timeline } from "@/lib/api";
+import { NOTICE, STREAM_URL, age, clock, compareFlags, parseFlagEvent, type DataMode, type Flag, type MarketMovers, type Quote, type Quotes, type Score, type Sentiment, type Timeline } from "@/lib/api";
 import { PANELS, parseCommand, type Panel as PanelId } from "@/lib/commands";
 import { btnGhost } from "@/lib/ui";
 import { verdictOf } from "@/lib/verdict";
@@ -28,6 +28,7 @@ import { NotifyToggle, useFlagAlerts } from "@/components/notify-toggle";
 import { disableNotify, enableNotify, notifyMessage, parseNotifyPrefs, readNotifyPrefs } from "@/lib/flag-alerts";
 import { WorkspaceToolbar } from "@/components/workspace-toolbar";
 import { parseWorkspace, readWorkspace, revealPanel, saveWorkspace, subscribeWorkspace, type Workspace } from "@/lib/workspace";
+import { signedNumber } from "@/lib/numbers";
 
 const DOWN = { title: "Risk data unavailable", body: "The latest data could not be loaded. Retry, or use the simulated detector while the feed recovers." };
 const ELEMENT: Record<PanelId, string> = { watchlist: "watchlist", chart: "score-chart", flags: "flags", news: "stock-news", sentiment: "stock-sentiment", movers: "market-movers", lookup: "lookup", record: "track-record" };
@@ -198,8 +199,12 @@ function ChartPanel({ ticker, nonce, stale, refreshKey, quote, swing, active }: 
   );
 }
 
-function FlagFeed({ onPick, onAsk, symbols, extra, setExtra, refreshKey, onStream, active }: { onPick: (t: string) => void; onAsk: (f: Flag) => void; symbols: string[]; extra: Flag[]; setExtra: (f: (o: Flag[]) => Flag[]) => void; refreshKey: number; onStream: (open: boolean) => void; active: boolean }) {
-  const { data, failed, done, retry, mode } = useApi<Flag[]>("/api/v1/flags?limit=20", 3600e3, 0, undefined, refreshKey);
+function FlagFeed({ onPick, onAsk, symbols, extra, setExtra, refreshKey, onStream, active, pageMode }: { onPick: (t: string) => void; onAsk: (f: Flag) => void; symbols: string[]; extra: Flag[]; setExtra: (f: (o: Flag[]) => Flag[]) => void; refreshKey: number; onStream: (open: boolean) => void; active: boolean; pageMode?: DataMode }) {
+  const flagsApi = useApi<Flag[]>("/api/v1/flags?limit=20", 3600e3, 0, undefined, refreshKey);
+  const { data, failed, done, retry } = flagsApi;
+  // A hidden Flags panel never fetches, but the stream still runs: take the page's mode so a live alert is not
+  // labelled MOCK, and saves go under the right mode.
+  const mode = flagsApi.mode ?? pageMode;
   const alerts = useFlagAlerts(symbols, mode, onPick);
   const [open, setOpen] = useState(false);
 
@@ -280,7 +285,7 @@ function FlagFeed({ onPick, onAsk, symbols, extra, setExtra, refreshKey, onStrea
                   <>
                     {" "}
                     Driven by{" "}
-                    {f.evidence.topContributors.map((c) => `${c.featureGroup} (${c.delta >= 0 ? "+" : ""}${c.delta.toFixed(1)})`).join(", ")}.
+                    {f.evidence.topContributors.map((c) => `${c.featureGroup} (${signedNumber(c.delta, 1)})`).join(", ")}.
                   </>
                 )}
               </p>
@@ -410,13 +415,18 @@ export function LiveView() {
   const onStream = useCallback((open: boolean) => setStreamOpen(open), []);
   const connection = !w.done ? "CONNECTING" : w.failed && !w.data ? "OFFLINE" : streamOpen ? "STREAMING" : "RECONNECTING";
 
+  // Until the server's default list arrives, an add or remove would save a list built from nothing and replace the
+  // defaults for good. If the server is down, the user's own list starts empty, as before.
+  const listLoading = saved === null && !w.data && !w.done;
   const add = (value: string) => {
+    if (listLoading) return "Watchlist still loading. Try again in a moment.";
     const result = addTicker(symbols, value);
     if (result.error !== undefined) return result.error;
     try { saveWatchlist(result.tickers); } catch { return "Could not save your watchlist. Allow browser storage and try again."; }
     setPick(result.ticker);
   };
   const remove = (symbol: string) => {
+    if (listLoading) return "Watchlist still loading. Try again in a moment.";
     try { saveWatchlist(symbols.filter((value) => value !== symbol)); } catch { return "Could not save your watchlist. Allow browser storage and try again."; }
     if (ticker === symbol) setPick(undefined);
   };
@@ -589,7 +599,7 @@ export function LiveView() {
                 <Message title="No ticker selected" body="Add a stock to your watchlist or select a market mover." />
               </Panel>
             ))}
-            {id === "flags" && <FlagFeed onPick={setPick} onAsk={askAboutFlag} symbols={symbols} extra={extra} setExtra={setExtra} refreshKey={refreshKey} onStream={onStream} active={active === id} />}
+            {id === "flags" && <FlagFeed onPick={setPick} onAsk={askAboutFlag} symbols={symbols} extra={extra} setExtra={setExtra} refreshKey={refreshKey} onStream={onStream} active={active === id} pageMode={mode} />}
             {id === "news" && <NewsPanel key={ticker ?? "market"} ticker={ticker} refreshKey={refreshKey} active={active === id} />}
             {id === "sentiment" && (ticker ? <SentimentPanel key={ticker} ticker={ticker} refreshKey={refreshKey} active={active === id} /> : (
               <Panel id="stock-sentiment" number={5} title="Sentiment" active={active === id}>

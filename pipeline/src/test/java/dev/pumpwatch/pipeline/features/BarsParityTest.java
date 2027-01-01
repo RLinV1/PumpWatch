@@ -81,6 +81,18 @@ class BarsParityTest {
         assertThat(bars.bars().get(0).open()).isEqualTo(10);
     }
 
+    @Test
+    void theLastSessionsBarsAreNotTodaysFeaturesBeforeTodaysFirstBar() {
+        Bars bars = Bars.EMPTY;
+        for (Instant t : regularMinutes(Instant.parse("2026-01-05T14:30:00Z"), 390, true)) {
+            bars = bars.add(Agg.trade(t.toEpochMilli(), 10, 100));
+        }
+        assertThat(bars.features(Instant.parse("2026-01-05T21:00:00Z"))).containsKeys("tod", "rv5"); // 16:00 Monday
+        assertThat(bars.features(Instant.parse("2026-01-06T14:30:15Z"))).isEmpty(); // 9:30:15 Tuesday, no bar yet
+        bars = bars.add(Agg.trade(Instant.parse("2026-01-06T14:30:00Z").toEpochMilli(), 10.1, 100));
+        assertThat(bars.features(Instant.parse("2026-01-06T14:31:00Z")).get("tod")).isEqualTo(570.0);
+    }
+
     /** Swing is null below 31 bars, a positive default-HAR warm-up from 31 to 390, and the normal path from 391. */
     @Test
     void warmUpSwingBetween31And390BarsThenTheNormalPath() {

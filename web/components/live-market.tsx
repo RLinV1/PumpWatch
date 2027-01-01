@@ -4,6 +4,7 @@ import { Swing } from "./term-panel";
 import { FlagRules } from "./flag-rules";
 import { NOTICE, age, clock, type LandingData } from "@/lib/api";
 import { verdictOf } from "@/lib/verdict";
+import { signedNumber } from "@/lib/numbers";
 
 // Every number in this panel comes from the live API. Missing evidence stays explicitly missing.
 export default function LiveMarket({ data }: { data: LandingData }) {
@@ -60,7 +61,7 @@ export default function LiveMarket({ data }: { data: LandingData }) {
                   </div>
                 </dl>
                 {flag.evidence.topContributors.length > 0 && (
-                  <p className="break-words text-mute">Flag contributions: {flag.evidence.topContributors.map((c) => `${c.featureGroup} (${c.delta >= 0 ? "+" : ""}${c.delta.toFixed(1)})`).join(", ")}.</p>
+                  <p className="break-words text-mute">Flag contributions: {flag.evidence.topContributors.map((c) => `${c.featureGroup} (${signedNumber(c.delta, 1)})`).join(", ")}.</p>
                 )}
                 <FlagRules evidence={flag.evidence} mock={data.mode === "mock"} />
               </>

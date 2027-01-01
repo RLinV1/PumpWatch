@@ -161,4 +161,37 @@ class IngestTest {
         verify(repo, org.mockito.Mockito.times(1)).saveSourceHealth(any());
         verify(repo, never()).saveFlag(any(), any(), anyInt(), anyLong(), any());
     }
+
+    @Test
+    void sourceHealthWithAnImpossibleDateOrOneTheDatabaseRefusesIsSkipped() {
+        var ancient = new dev.pumpwatch.common.SourceHealth(1, Instant.parse("-5000-01-01T00:00:00Z"), T,
+                "alpaca-news", true, null);
+        ingest.handle(new ConsumerRecord<>("source-health", 0, 1L, "alpaca-news", Json.toJson(ancient)));
+        var farSpell = new dev.pumpwatch.common.SourceHealth(1, T, T, "alpaca-news", false,
+                Instant.parse("+300000-01-01T00:00:00Z"));
+        ingest.handle(new ConsumerRecord<>("source-health", 0, 2L, "alpaca-news", Json.toJson(farSpell)));
+        verify(repo, never()).saveSourceHealth(any());
+        doThrow(new DataIntegrityViolationException("date/time field value out of range"))
+                .when(repo).saveSourceHealth(any());
+        var ok = new dev.pumpwatch.common.SourceHealth(1, T, T, "alpaca-news", false, T.minusSeconds(60));
+        ingest.handle(new ConsumerRecord<>("source-health", 0, 3L, "alpaca-news", Json.toJson(ok))); // no throw
+        verify(repo).saveSourceHealth(ok);
+    }
+
+    @Test
+    void scoresFlagsSignalsAndOutcomesDatedAheadOfThisClockAreSkipped() {
+        Instant ahead = Instant.now().plus(java.time.Duration.ofDays(2));
+        var e = new Flag.Evidence(70, "rules-1", List.of(), 5, 2, new Flag.CatalystCheck(false, ahead, ahead, List.of()));
+        var f = new Flag(SchemaVersions.FLAG, ahead, ahead, "GME", ahead, e);
+        ingest.handle(new ConsumerRecord<>("flags", 0, 1L, "GME", Json.toJson(f)));
+        var g = new Signal(SchemaVersions.SIGNAL, ahead, ahead, "GME", Signal.HYPE, "x", Map.of());
+        ingest.handle(new ConsumerRecord<>("signals", 0, 2L, "GME", Json.toJson(g)));
+        verify(repo, never()).saveFlag(any(), any(), anyInt(), anyLong(), any());
+        verify(repo, never()).saveSignal(any(), any(), anyInt(), anyLong(), any());
+        Instant soon = Instant.now().plusSeconds(60); // inside the allowed skew
+        var near = new Flag(SchemaVersions.FLAG, soon, soon, "GME", soon,
+                new Flag.Evidence(70, "rules-1", List.of(), 5, 2, new Flag.CatalystCheck(false, soon, soon, List.of())));
+        ingest.handle(new ConsumerRecord<>("flags", 0, 3L, "GME", Json.toJson(near)));
+        verify(repo).saveFlag(eq("live"), eq("flags"), eq(0), eq(3L), any());
+    }
 }

@@ -65,6 +65,21 @@ class CtxOpeningHourTest {
     }
 
     @Test
+    void halfDaysCloseAtOne() {
+        // Dec 24, 2026 (Thursday) and Nov 27, 2026 (day after Thanksgiving) close at 13:00 New York time
+        assertThat(Session.regular(ms("2026-12-24T17:59:59Z"))).isTrue();
+        assertThat(Session.regular(ms("2026-12-24T18:00:00Z"))).isFalse();
+        assertThat(Session.afterClose(ms("2026-12-24T20:45:00Z"))).isTrue();
+        assertThat(Session.afterClose(ms("2026-11-27T18:00:00Z"))).isTrue();
+        assertThat(Session.afterClose(ms("2026-11-26T18:00:00Z"))).isFalse(); // Thanksgiving itself: no trades, no rule
+        assertThat(Session.closeMinute(java.time.LocalDate.parse("2025-07-03"))).isEqualTo(13 * 60); // Thursday
+        assertThat(Session.closeMinute(java.time.LocalDate.parse("2026-07-03"))).isEqualTo(16 * 60); // the observed holiday
+        assertThat(Session.closeMinute(java.time.LocalDate.parse("2027-12-24"))).isEqualTo(16 * 60); // Friday: holiday
+        assertThat(Session.closeMinute(java.time.LocalDate.parse("2027-11-26"))).isEqualTo(13 * 60);
+        assertThat(Session.closeMinute(java.time.LocalDate.parse("2026-11-20"))).isEqualTo(16 * 60); // an ordinary Friday
+    }
+
+    @Test
     void aLateTradeAtTenPastIsAnOrdinaryHourAnywhereElse() {
         Ctx c = startedEarly("2026-01-02").add(Agg.trade(ms("2026-01-02T16:45:00Z"), 10, 600));
         assertThat(c.baseline(ms("2026-01-02T17:00:00Z")).volumePerMinute()).isCloseTo(10.0, within(1e-9));

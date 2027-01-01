@@ -5,10 +5,11 @@ import { OUTCOME_BANDS, type OutcomeBand, type OutcomeSummary } from "@/lib/api"
 import { useApi } from "@/lib/use-api";
 import { btnGhost } from "@/lib/ui";
 import { Panel, Skeleton, dirTone, modeTag } from "@/components/term-panel";
+import { signedNumber } from "@/lib/numbers";
 
 const HORIZONS = [{ minutes: 60, label: "1H" }, { minutes: 1440, label: "1D" }, { minutes: 7200, label: "5D" }] as const;
 const pct = (n: number, d: number) => (d ? `${Math.round((100 * n) / d)}%` : "n/a");
-const ret = (v: number) => `${v >= 0 ? "+" : ""}${(100 * v).toFixed(1)}%`;
+const ret = (v: number) => `${signedNumber(100 * v, 1)}%`;
 const MIN_FLAGS = 20; // fewer than this in a band and its rate is too loose to read (docs/ml/flag-outcomes.md)
 
 // What prices did after past flags, per score band: the detector's own track record on live data.
@@ -47,7 +48,7 @@ export function TrackRecordPanel({ refreshKey, active }: { refreshKey: number; a
               <td className="text-right text-white">{b.flags}{b.flags < MIN_FLAGS && <span className="text-mute" title={`Fewer than ${MIN_FLAGS} flags: too few to read the rates`}>*</span>}</td>
               <td className="text-right text-white">{pct(b.fellTenPercent, b.flags)}</td>
               <td className="text-right text-white">{pct(b.dumped, b.flags)}</td>
-              <td className={`px-3 text-right ${dirTone(100 * b.medianReturn)}`}>{ret(b.medianReturn)}</td>
+              <td className={`px-3 text-right ${dirTone(100 * b.medianReturn, 1)}`}>{ret(b.medianReturn)}</td>
             </tr>)}</tbody>
           </table>}
           {rows.some((b) => b.flags < MIN_FLAGS) && <p className="px-3 py-2 text-mute">* Fewer than {MIN_FLAGS} flags: too few to read the rates.</p>}

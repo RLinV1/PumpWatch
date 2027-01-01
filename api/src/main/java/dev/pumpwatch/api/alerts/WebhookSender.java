@@ -24,6 +24,11 @@ class HttpWebhookSender implements WebhookSender {
         String body = Json.toJson(Map.of("text", message, "content", message));
         var req = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(10))
                 .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body)).build();
-        return client.send(req, HttpResponse.BodyHandlers.discarding()).statusCode();
+        // The request timeout stops counting once the headers arrive, and the status is all we need. Reading the body
+        // would let a receiver that sends headers and then trickles (or never ends) the body hold the alert loop for
+        // good, so close it unread. Closing drops the connection rather than waiting for the rest.
+        HttpResponse<java.io.InputStream> res = client.send(req, HttpResponse.BodyHandlers.ofInputStream());
+        res.body().close();
+        return res.statusCode();
     }
 }

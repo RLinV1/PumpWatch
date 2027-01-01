@@ -82,7 +82,12 @@ public class Recorder {
             try {
                 JsonNode t = MAPPER.readTree(r.value()).get("eventTime");
                 Instant at = Instant.parse(t.asText());
-                if (at.isBefore(Instant.EPOCH) || at.isAfter(LATEST)) throw new IllegalArgumentException("out of range");
+                // A record dated past tomorrow (a source with a wrong clock) cannot be replayed, and retention deletes by
+                // event time, so its text would outlive the retention window until that date.
+                if (at.isBefore(Instant.EPOCH) || at.isAfter(LATEST)
+                        || at.isAfter(Instant.now().plus(java.time.Duration.ofDays(1)))) {
+                    throw new IllegalArgumentException("out of range");
+                }
                 out.add(new RecordedEvent(0, r.topic(), r.key() == null ? "" : r.key(),
                         at, r.value(), r.partition(), r.offset()));
             } catch (Exception e) {

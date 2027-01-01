@@ -64,6 +64,9 @@ public final class JdkTradeStream implements TradeStream {
         }
     }
 
+    /** Alpaca messages are small JSON arrays; a text message past this is not one. */
+    static final int MAX_MESSAGE_CHARS = 4 * 1024 * 1024;
+
     @Override
     public Connection open(URI uri, Listener listener) {
         var closedOnce = new AtomicBoolean();
@@ -75,6 +78,13 @@ public final class JdkTradeStream implements TradeStream {
             @Override
             public CompletionStage<?> onText(WebSocket w, CharSequence data, boolean last) {
                 lastFrameNanos.set(System.nanoTime());
+                if (text.length() + data.length() > MAX_MESSAGE_CHARS) {
+                    // One message that never ends (a broken proxy or endpoint) would fill the heap; drop the
+                    // connection and let the session reconnect, as the Jetstream client does.
+                    text.setLength(0);
+                    new Conn(w, closedOnce, listener, watchdog).end("message over " + MAX_MESSAGE_CHARS + " characters");
+                    return null;
+                }
                 text.append(data);
                 if (last) {
                     var msg = text.toString();

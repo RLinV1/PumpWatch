@@ -3,6 +3,11 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 BAD='NC|Non[- ]?Commercial|Share[- ]?Alike|CC-BY-NC|CC-BY-SA|GPL|AGPL|SSPL|BUSL|BSL|UNKNOWN|UNLICENSED|Custom'
+# Python trove classifiers spell licenses out ("GNU Affero General Public License v3", "Other/Proprietary License"),
+# so the Python scans also look for the names. npm and Maven keep the acronym list, as before: Maven names many dual
+# licenses in full (EPL beside "GPL with the Classpath Exception"), and changing that scan needs its own review.
+SPELLED='General Public License|Affero|Server Side Public|Business Source|Proprietary'
+pattern="$BAD"
 ALLOW=$(grep -v '^\s*#' scripts/license-allow.txt | sed 's/\s*#.*//; s/\s*$//' | grep -v '^$' || true)
 fail=0
 only="${1:-all}"  # all | npm | maven | python (ml) | research | cards | selftest
@@ -12,7 +17,7 @@ case "$only" in all|npm|maven|python|research|cards|selftest) ;; *) echo "usage:
 flag() {
   while IFS=$'\t' read -r name lic; do
     # LGPL is weak copyleft (dynamic linking ok, see docs/data/free-use-audit.md): ignore it, keep GPL/AGPL
-    echo "$lic" | sed -E 's/LGPL[-A-Za-z0-9.]*//g' | grep -Eiq "$BAD" || continue
+    echo "$lic" | sed -E 's/LGPL[-A-Za-z0-9.]*//g; s/(GNU )?(Lesser|Library) General Public License( v?[0-9.]+)?( or later)?( \([^)]*\))?//Ig' | grep -Eiq "$pattern" || continue
     base="${name%@*}"; [ -z "$base" ] && base="$name"
     if echo "$ALLOW" | grep -Fxq -e "$name" -e "$base"; then continue; fi
     echo "FLAGGED: $name  [$lic]"; fail=1
@@ -59,6 +64,17 @@ if [ "$only" = selftest ]; then
   t 1 "AGPL fails"            <<< $'a@1	AGPL-3.0'
   t 1 "UNKNOWN fails"         <<< $'a@1	UNKNOWN'
   t 0 "allow-listed passes"   <<< $'gsap@3.12.5	Custom: https://gsap.com/standard-license'
+  pattern="$BAD|$SPELLED"
+  t 0 "spelled-out LGPL ignored" <<< $'a@1	GNU Lesser General Public License v3 (LGPLv3)'
+  t 1 "AGPL after a spelled-out LGPL fails" <<< $'a@1	GNU Lesser General Public License v3 (LGPLv3) OR GNU Affero General Public License v3'
+  t 1 "GPL after a spelled-out LGPL fails" <<< $'a@1	GNU Library General Public License v2 AND GNU General Public License v3'
+  t 1 "spelled-out AGPL fails" <<< $'a@1	GNU Affero General Public License v3'
+  t 1 "spelled-out GPL fails"  <<< $'a@1	GNU GENERAL PUBLIC LICENSE'
+  t 1 "proprietary fails"      <<< $'a@1	Other/Proprietary License'
+  t 1 "SSPL spelled out fails" <<< $'a@1	Server Side Public License v1'
+  t 1 "BUSL spelled out fails" <<< $'a@1	Business Source License 1.1'
+  t 0 "MIT passes with names" <<< $'a@1	MIT License'
+  pattern="$BAD"
   printf '## Licenses
 - model v1: Apache-2.0
 - lightgbm 4.0: MIT
@@ -124,6 +140,7 @@ else
   echo "pom.xml missing: skipping maven license scan"
 fi
 
+pattern="$BAD|$SPELLED" # from here on: Python classifiers
 echo "== python (ml) =="
 if [ "$only" != all ] && [ "$only" != python ]; then echo "skipped"
 elif [ -f ml/requirements.txt ]; then

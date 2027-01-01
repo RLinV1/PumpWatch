@@ -59,9 +59,20 @@ public class Ingest {
                     log.warn("skipping source health from the future {}-{}@{}", r.topic(), r.partition(), r.offset());
                     return;
                 }
+                // Postgres timestamps stop at 4713 BC and 294276 AD; a date outside them fails the insert, and
+                // a failed insert would be retried for good. No connector report is older than the epoch.
+                if (!plausible(h.eventTime()) || (h.unhealthySince() != null && (!plausible(h.unhealthySince())
+                        || h.unhealthySince().isAfter(java.time.Instant.now().plus(HEALTH_SKEW))))) {
+                    log.warn("skipping source health with an impossible date {}-{}@{}", r.topic(), r.partition(), r.offset());
+                    return;
+                }
                 repo.saveSourceHealth(h);
             } catch (IllegalArgumentException e) {
                 log.warn("skipping unparseable source health {}-{}@{}", r.topic(), r.partition(), r.offset());
+            } catch (DataIntegrityViolationException e) {
+                // Same reason as below: one report the database refuses must not stop every topic's ingest.
+                log.warn("skipping source health the database rejected {}-{}@{}: {}", r.topic(), r.partition(),
+                        r.offset(), e.getMostSpecificCause().getClass().getSimpleName());
             }
             return;
         }
@@ -73,16 +84,16 @@ public class Ingest {
         try {
             if (r.topic().endsWith(Topics.SCORES)) {
                 Score s = Json.fromJson(r.value(), Score.class);
-                if (ok(Validator.validate(s), r)) repo.saveScore(runId, r.topic(), r.partition(), r.offset(), s);
+                if (ok(Validator.validate(s), r) && notAhead(s == null ? null : s.eventTime(), r)) repo.saveScore(runId, r.topic(), r.partition(), r.offset(), s);
             } else if (r.topic().endsWith(Topics.SIGNALS)) {
                 Signal g = Json.fromJson(r.value(), Signal.class);
-                if (ok(Validator.validate(g), r)) repo.saveSignal(runId, r.topic(), r.partition(), r.offset(), g);
+                if (ok(Validator.validate(g), r) && notAhead(g == null ? null : g.eventTime(), r)) repo.saveSignal(runId, r.topic(), r.partition(), r.offset(), g);
             } else if (r.topic().endsWith(Topics.FLAG_OUTCOMES)) {
                 FlagOutcome o = Json.fromJson(r.value(), FlagOutcome.class);
-                if (ok(Validator.validate(o), r)) repo.saveOutcome(runId, r.topic(), r.partition(), r.offset(), o);
+                if (ok(Validator.validate(o), r) && notAhead(o == null ? null : o.eventTime(), r)) repo.saveOutcome(runId, r.topic(), r.partition(), r.offset(), o);
             } else {
                 Flag f = Json.fromJson(r.value(), Flag.class);
-                if (ok(Validator.validate(f), r)) repo.saveFlag(runId, r.topic(), r.partition(), r.offset(), f);
+                if (ok(Validator.validate(f), r) && notAhead(f == null ? null : f.raisedAt(), r)) repo.saveFlag(runId, r.topic(), r.partition(), r.offset(), f);
             }
         } catch (IllegalArgumentException e) { // unparseable payload; transient database errors propagate and are retried
             log.warn("skipping unparseable record {}-{}@{}: {}", r.topic(), r.partition(), r.offset(), e.getMessage());
@@ -92,6 +103,22 @@ public class Ingest {
             log.warn("skipping record the database rejected {}-{}@{}: {}", r.topic(), r.partition(), r.offset(),
                     e.getMostSpecificCause().getClass().getSimpleName());
         }
+    }
+
+    /** 1970 up to a day past now: every date the pipeline can really produce. */
+    static boolean plausible(java.time.Instant t) {
+        return !t.isBefore(java.time.Instant.EPOCH) && t.isBefore(java.time.Instant.now().plus(java.time.Duration.ofDays(1)));
+    }
+
+    /**
+     * A score, flag, signal or outcome dated past this clock (a pipeline host whose clock runs ahead) would become the
+     * newest row: the watchlist would show only it, and a flag would hold back every real alert for its ticker until
+     * that date. The Validator only compares the record with its own ingest time, so check against this clock here.
+     */
+    private static boolean notAhead(java.time.Instant t, ConsumerRecord<?, ?> r) {
+        if (t == null || !t.isAfter(java.time.Instant.now().plus(HEALTH_SKEW))) return true;
+        log.warn("skipping record dated in the future {}-{}@{}", r.topic(), r.partition(), r.offset());
+        return false;
     }
 
     private static boolean ok(List<String> problems, ConsumerRecord<?, ?> r) {

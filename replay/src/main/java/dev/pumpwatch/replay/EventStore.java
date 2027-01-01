@@ -30,7 +30,7 @@ public class EventStore implements EventSource {
         jdbc.batchUpdate(
                 "INSERT INTO recorded_events (topic, record_key, event_time, payload, kafka_partition, kafka_offset)"
                         + " VALUES (?, ?, ?, ?, ?, ?)"
-                        + " ON CONFLICT (topic, kafka_partition, kafka_offset) DO NOTHING",
+                        + " ON CONFLICT (topic, kafka_partition, kafka_offset, event_time, md5(payload)) DO NOTHING",
                 events, events.size(), (ps, e) -> {
                     ps.setString(1, e.topic());
                     ps.setString(2, e.key());

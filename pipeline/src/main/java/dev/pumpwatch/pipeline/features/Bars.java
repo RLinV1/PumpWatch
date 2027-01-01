@@ -69,6 +69,9 @@ public record Bars(List<Bar> bars, List<Day> days) {
         while (n < bars.size() && (bars.get(n).min() + 1) * 60 <= endSec) n++;
         Map<String, Double> out = new HashMap<>();
         if (n == 0) return out;
+        // Before today's first complete bar, the newest bar is the last session's (tod 959, its gap and rv5). vol.py
+        // has no row then either, so send nothing until today has a bar.
+        if (!date(bars.get(n - 1).min()).equals(LocalDate.ofInstant(end.minusMillis(1), EXCHANGE).toString())) return out;
         List<Bar> b = bars.subList(Math.max(0, n - DAY - 1), n);
         Bar last = b.get(b.size() - 1);
         var start = Instant.ofEpochSecond(last.min() * 60).atZone(EXCHANGE);

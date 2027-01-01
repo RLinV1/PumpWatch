@@ -128,6 +128,15 @@ def test_pre_market_and_after_hours_bars_stay_out_of_the_baseline():
                                                                utc=True))).tolist() == [False, True, False, False]
 
 
+def test_half_days_close_at_one_like_the_pipeline():
+    # Session.closeMinute: Dec 24, 2026 (Thursday) and Nov 27, 2026 close at 13:00; Dec 24, 2027 is a Friday holiday
+    idx = pd.DatetimeIndex(pd.to_datetime(["2026-12-24T17:59:00Z", "2026-12-24T18:00:00Z", "2026-11-27T18:30:00Z",
+                                           "2026-11-20T18:30:00Z", "2025-07-03T18:30:00Z"], utc=True))
+    assert B.regular_session(idx).tolist() == [True, False, False, True, False]
+    assert B.close_minute(pd.Timestamp("2027-12-24").date()) == 16 * 60
+    assert B.close_minute(pd.Timestamp("2027-11-26").date()) == 13 * 60
+
+
 def test_bench_reports_the_opening_hour_baseline_beside_the_old_one(tmp_path):
     # a pump that starts at the open on its second day: both baselines see it, and the report says so
     rows = []

@@ -22,3 +22,8 @@ def test_lookup_price_is_the_mock_fill_price():
 
 def test_lookup_is_deterministic():
     assert lookup("KO") == lookup("KO")
+
+
+def test_sub_dollar_prices_keep_four_places():
+    from portfolio_risk.lookup import _px
+    assert _px(0.004213) == 0.0042 and _px(12.3456) == 12.35 and _px(None) is None and _px(float("nan")) is None
