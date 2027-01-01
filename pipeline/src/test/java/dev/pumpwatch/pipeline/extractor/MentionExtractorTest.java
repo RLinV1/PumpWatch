@@ -93,6 +93,24 @@ class MentionExtractorTest {
     }
 
     @Test
+    void aReplayedPostIsNotDroppedAsAResend() {
+        StreamsBuilder b = new StreamsBuilder();
+        MentionExtractor.build(b, Set.of("GME", "AMC"));
+        try (TopologyTestDriver d = Fx.driver(b.build())) {
+            TestInputTopic<String, String> in =
+                    d.createInputTopic(Topics.RAW_POSTS, Serdes.String().serializer(), Serdes.String().serializer());
+            String post = Fx.post(at(1, 0), "alice", "$GME is next");
+            in.pipeInput("reddit:1", post);
+            var headers = new org.apache.kafka.common.header.internals.RecordHeaders();
+            headers.add(dev.pumpwatch.common.Headers.REPLAY, "true".getBytes());
+            in.pipeInput(new org.apache.kafka.streams.test.TestRecord<>("reddit:1", post, headers, at(1, 0)));
+            TestOutputTopic<String, String> out = d.createOutputTopic(Topics.MENTIONS,
+                    Serdes.String().deserializer(), Serdes.String().deserializer());
+            assertThat(out.readKeyValuesToList()).hasSize(2);
+        }
+    }
+
+    @Test
     void authorsQuietForTwoDaysAreDroppedFromTheStore() {
         StreamsBuilder b = new StreamsBuilder();
         MentionExtractor.build(b, Set.of("GME", "AMC"));

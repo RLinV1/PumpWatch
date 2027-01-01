@@ -94,9 +94,7 @@ public final class MentionExtractor {
             store = context.getStateStore(AUTHOR_STORE);
             posts = context.getStateStore(POST_STORE);
             // without this an author who posted once stays in the store and its changelog for good
-            context.schedule(PURGE_EVERY, PunctuationType.STREAM_TIME, now -> {
-                for (String quiet : purgeQuietAuthors(store, now)) posts.delete(quiet);
-            });
+            context.schedule(PURGE_EVERY, PunctuationType.STREAM_TIME, now -> purgeQuietAuthors(store, posts, now));
         }
 
         @Override
@@ -108,7 +106,9 @@ public final class MentionExtractor {
             List<String> ids = seenPosts == null ? new ArrayList<>()
                     : new ArrayList<>(List.of(Json.fromJson(seenPosts, String[].class)));
             String postId = ms.get(0).postId();
-            if (postId != null) {
+            // a non-isolated replay republishes posts already counted live, on purpose: no dedupe for those
+            boolean replay = r.headers().lastHeader(dev.pumpwatch.common.Headers.REPLAY) != null;
+            if (postId != null && !replay) {
                 if (ids.contains(postId)) return; // a resend of a post already counted
                 ids.add(postId);
                 if (ids.size() > MAX_AUTHOR_POSTS) ids = new ArrayList<>(ids.subList(ids.size() - MAX_AUTHOR_POSTS, ids.size()));
@@ -128,6 +128,12 @@ public final class MentionExtractor {
 
     /** Deletes authors whose newest remembered post is older than {@link #PURGE_AFTER} before {@code now}; returns them. */
     static List<String> purgeQuietAuthors(KeyValueStore<String, String> store, long now) {
+        return purgeQuietAuthors(store, null, now);
+    }
+
+    /** As above, and drops the same authors' post ids first, so a stop between the two never strands an entry. */
+    static List<String> purgeQuietAuthors(KeyValueStore<String, String> store, KeyValueStore<String, String> posts,
+                                          long now) {
         long before = now - PURGE_AFTER.toMillis();
         List<String> quiet = new ArrayList<>();
         try (var it = store.all()) {
@@ -137,6 +143,7 @@ public final class MentionExtractor {
                 if (newest < before) quiet.add(kv.key);
             }
         }
+        if (posts != null) quiet.forEach(posts::delete);
         quiet.forEach(store::delete);
         return quiet;
     }

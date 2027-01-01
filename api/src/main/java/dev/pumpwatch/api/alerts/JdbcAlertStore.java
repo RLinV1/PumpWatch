@@ -57,8 +57,8 @@ class JdbcAlertStore implements AlertStore {
         jdbc.query("""
                 SELECT DISTINCT ON (a.ticker) a.ticker, (f.evidence->>'score')::float8 AS score FROM alert_flags a
                 JOIN api_flags f ON f.id = a.flag_id
-                WHERE a.channel = ? AND a.outcome <> 'suppressed' AND a.raised_at >= ?
-                ORDER BY a.ticker, a.raised_at DESC, a.flag_id DESC""",
+                WHERE a.channel = ? AND a.outcome <> 'suppressed' AND a.raised_at >= ? AND f.evidence->>'score' IS NOT NULL
+                ORDER BY a.ticker, a.flag_id DESC""",
                 rs -> {
                     double s = rs.getDouble("score");
                     if (!rs.wasNull()) out.put(rs.getString("ticker"), s);
