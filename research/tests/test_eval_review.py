@@ -61,3 +61,13 @@ def test_expected_source_is_retrieved_and_cited(monkeypatch, answer, sources, ok
     result(monkeypatch, answer, [call({"results": [{"source": s} for s in sources]}, "search_knowledge")])
     row = ev.score_question({"id": "test", "question": "q", "expected_tool": "search_knowledge", "expected_source": "a.md"})
     assert row["tool_ok"] is ok
+
+
+def test_numeric_accuracy_reads_the_direction_words():
+    from evals.run_evals import signed_numbers
+
+    assert signed_numbers("AAPL is down 1.23% today") == [-1.23]
+    assert signed_numbers("AAPL fell 1.23%") == [-1.23]
+    assert signed_numbers("up 1.23%") == [1.23]
+    assert signed_numbers("moved -1.23% (down)") == [-1.23]
+    assert signed_numbers("down 3% to $150") == [-3.0, 150.0]

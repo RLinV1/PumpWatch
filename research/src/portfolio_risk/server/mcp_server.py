@@ -71,8 +71,9 @@ def get_pump_risk(ticker: str) -> dict:
     """Pumpwatch's pump-and-dump risk read for a ticker.
 
     Use for "is X being pumped", "is the hype on X real". Returns the 0-100 rules-v1 score, a verdict (Low risk, Watch,
-    Pump likely), top contributing signal groups, recent flags, the catalyst check, and the FinTwitBERT
-    sentiment as separate context. It is a risk signal, never a price prediction. ``data_mode`` says mock or live.
+    Pump likely), recent flags (each with its time, top contributing signal groups and catalyst check), and the
+    FinTwitBERT sentiment as separate context. The current score carries no per-signal breakdown: top_contributors
+    and catalyst at the top level are always empty, so read a flag's own evidence and say when it was raised. It is a risk signal, never a price prediction. ``data_mode`` says mock or live.
     """
     return tools.get_pump_risk(ticker)
 
