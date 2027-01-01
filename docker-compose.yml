@@ -12,6 +12,12 @@ x-logging: &default-logging
     max-size: "10m"
     max-file: "3"
 
+# The public chain (proxy, web, research) drops every Linux capability and cannot gain privileges (setuid binaries,
+# file capabilities), so a code execution bug there has less to work with. Caddy keeps only the right to bind :80.
+x-hardened: &hardened
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: ["ALL"]
+
 services:
   kafka:
     logging: *default-logging
@@ -216,6 +222,7 @@ services:
 
   web:
     logging: *default-logging
+    <<: *hardened
     mem_limit: ${WEB_MEM_LIMIT:-512m}
     profiles: ["apps"]
     build:
@@ -236,6 +243,7 @@ services:
   # deploy/up.sh pins it to mock data on the public VM.
   research:
     logging: *default-logging
+    <<: *hardened
     mem_limit: ${RESEARCH_MEM_LIMIT:-1g}
     profiles: ["apps"]
     build:
@@ -257,6 +265,8 @@ services:
 
   proxy:
     logging: *default-logging
+    <<: *hardened
+    cap_add: ["NET_BIND_SERVICE"]
     mem_limit: ${PROXY_MEM_LIMIT:-128m}
     profiles: ["apps"]
     image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
