@@ -23,10 +23,7 @@ interface FeedHttp {
             if (inm != null) b.header("If-None-Match", inm);
             if (ims != null) b.header("If-Modified-Since", ims);
             var r = client.send(b.build(), HttpResponse.BodyHandlers.ofInputStream());
-            byte[] body;
-            try (var in = r.body()) {
-                body = in.readNBytes(MAX_BODY_BYTES + 1);
-            }
+            byte[] body = dev.pumpwatch.connectors.core.Bodies.read(r.body(), MAX_BODY_BYTES, Duration.ofSeconds(60));
             if (body.length > MAX_BODY_BYTES) throw new IOException("feed larger than " + MAX_BODY_BYTES + " bytes");
             return new Response(r.statusCode(), body, r.headers().firstValue("ETag").orElse(null),
                     r.headers().firstValue("Last-Modified").orElse(null));

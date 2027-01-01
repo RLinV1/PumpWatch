@@ -55,9 +55,10 @@ class JdbcAlertStore implements AlertStore {
     public Map<String, Double> lastAlertedScores(String channel, Instant since) {
         var out = new HashMap<String, Double>();
         jdbc.query("""
-                SELECT a.ticker, MAX((f.evidence->>'score')::float8) AS score FROM alert_flags a
+                SELECT DISTINCT ON (a.ticker) a.ticker, (f.evidence->>'score')::float8 AS score FROM alert_flags a
                 JOIN api_flags f ON f.id = a.flag_id
-                WHERE a.channel = ? AND a.outcome <> 'suppressed' AND a.raised_at >= ? GROUP BY a.ticker""",
+                WHERE a.channel = ? AND a.outcome <> 'suppressed' AND a.raised_at >= ? AND f.evidence->>'score' IS NOT NULL
+                ORDER BY a.ticker, a.flag_id DESC""",
                 rs -> {
                     double s = rs.getDouble("score");
                     if (!rs.wasNull()) out.put(rs.getString("ticker"), s);

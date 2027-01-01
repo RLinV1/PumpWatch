@@ -11,6 +11,9 @@ import java.time.Duration;
 
 /** Every SEC request: waits for the rate limiter, then sends the configured User-Agent. */
 final class SecHttp {
+    /** company_tickers.json is about 1 MB and a filing index far less; anything past this is not a real answer. */
+    static final int MAX_BODY_BYTES = 32 * 1024 * 1024;
+
     /** The actual network call; faked in tests. */
     interface Transport {
         String get(URI uri, String userAgent) throws IOException, InterruptedException;
@@ -35,9 +38,15 @@ final class SecHttp {
     static Transport jdk(HttpClient client) {
         return (uri, ua) -> {
             var req = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(30)).header("User-Agent", ua).GET().build();
-            var r = client.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            if (r.statusCode() != 200) throw new IOException("SEC request failed with HTTP " + r.statusCode());
-            return r.body();
+            var r = client.send(req, HttpResponse.BodyHandlers.ofInputStream());
+            if (r.statusCode() != 200) {
+                r.body().close();
+                throw new IOException("SEC request failed with HTTP " + r.statusCode());
+            }
+            // headers then a stall would block the one SEC thread (polls and ticker refresh) for good
+            byte[] body = dev.pumpwatch.connectors.core.Bodies.read(r.body(), MAX_BODY_BYTES, Duration.ofSeconds(120));
+            if (body.length > MAX_BODY_BYTES) throw new IOException("SEC response larger than " + MAX_BODY_BYTES + " bytes");
+            return new String(body, StandardCharsets.UTF_8);
         };
     }
 

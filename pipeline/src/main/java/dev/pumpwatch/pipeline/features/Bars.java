@@ -33,10 +33,16 @@ public record Bars(List<Bar> bars, List<Day> days) {
         days = days == null ? List.of() : days;
     }
 
-    /** Folds a closed pane into the bars; panes without trades, or older than the newest bar, change nothing. */
+    /**
+     * Folds a closed pane into the bars; panes without trades, outside regular hours, or older than the newest bar,
+     * change nothing.
+     */
     public Bars add(Agg pane) {
         if (pane.secs().isEmpty()) return this;
         TreeMap<Long, Agg.Pt> s = new TreeMap<>(pane.secs());
+        // regular hours only, like the bars the volatility model was trained on (Yahoo prepost=False): pre-market
+        // and after-hours prints made gap a 4:00-over-19:59 ratio and fed thin bars into every realised volatility
+        if (!Session.regular(s.firstKey() * 1000)) return this;
         long min = Math.floorDiv(s.firstKey(), 60L);
         double open = s.firstEntry().getValue().price(), close = s.lastEntry().getValue().price();
         List<Bar> b = new ArrayList<>(bars);

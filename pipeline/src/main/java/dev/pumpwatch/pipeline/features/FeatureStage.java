@@ -189,7 +189,11 @@ public final class FeatureStage {
             values.putAll(h.zScores(f.values()));
             anomaly.put(key, Json.toJson(h.observe(f.values())));
             String bars = barStore.get(r.key().key());
-            if (bars != null) values.putAll(Json.fromJson(bars, Bars.class).features(r.key().window().endTime()));
+            // regular-hours windows only: bars skip extended hours, so a pre-market window would carry yesterday's
+            // volatility inputs (tod 959, the last session's rv5) as if they were current
+            Instant end = r.key().window().endTime();
+            if (bars != null && Session.regular(end.toEpochMilli() - 1))
+                values.putAll(Json.fromJson(bars, Bars.class).features(end));
             if (minutes == LongView.WINDOW_MINUTES) {
                 // 5 minute windows close in event-time order per ticker, so the chained 30 minute view is the same in replay
                 String tk = r.key().key();

@@ -71,16 +71,29 @@ class BarsParityTest {
         assertThat(f.get("gap")).isZero(); // first day: no previous close
     }
 
+    @Test
+    void preMarketAndAfterHoursPanesAreNotBars() {
+        Bars bars = Bars.EMPTY
+                .add(Agg.trade(Instant.parse("2026-01-06T13:00:00Z").toEpochMilli(), 9, 100))   // 8:00 pre-market
+                .add(Agg.trade(Instant.parse("2026-01-06T14:30:00Z").toEpochMilli(), 10, 100))  // 9:30 open
+                .add(Agg.trade(Instant.parse("2026-01-06T21:30:00Z").toEpochMilli(), 11, 100)); // 16:30 after hours
+        assertThat(bars.bars()).hasSize(1);
+        assertThat(bars.bars().get(0).open()).isEqualTo(10);
+    }
+
     /** Swing is null below 31 bars, a positive default-HAR warm-up from 31 to 390, and the normal path from 391. */
     @Test
     void warmUpSwingBetween31And390BarsThenTheNormalPath() {
         VolatilityScorer scorer = VolatilityScorer.orBaseline("");
         Bars bars = Bars.EMPTY;
+        // regular-session minutes only (Bars skips pre-market and after-hours): 390 on Monday, then Tuesday's open
+        List<Instant> mins = regularMinutes(Instant.parse("2026-01-05T14:30:00Z"), 392, true);
         for (int n = 1; n <= 391; n++) {
-            bars = bars.add(Agg.trade(at(n - 1, 0).toEpochMilli(), 10 + 0.05 * (n % 7), 100));
+            bars = bars.add(Agg.trade(mins.get(n - 1).toEpochMilli(), 10 + 0.05 * (n % 7), 100));
             if (n != 30 && n != 31 && n != 390 && n != 391) continue;
-            Map<String, Double> f = bars.features(at(n, 0));
-            var features = new dev.pumpwatch.common.Features(1, at(n, 0), at(n, 1), "GME", at(n - 5, 0), at(n, 0), 5, f, null);
+            Instant end = mins.get(n - 1).plusSeconds(60);
+            Map<String, Double> f = bars.features(end);
+            var features = new dev.pumpwatch.common.Features(1, end, end.plusSeconds(1), "GME", end.minusSeconds(300), end, 5, f, null);
             var swing = scorer.swing(features);
             if (n == 30) {
                 assertThat(f).doesNotContainKeys("rv30", "rvd_est");
@@ -117,8 +130,9 @@ class BarsParityTest {
         try (var d = Fx.driver(b.build())) {
             if (history) {
                 Bars bars = Bars.EMPTY;
-                for (int m = -400; m < 0; m++) {
-                    bars = bars.add(Agg.trade(at(m, 0).toEpochMilli(), 10 + 0.05 * Math.floorMod(m, 5), 100));
+                List<Instant> mins = regularMinutes(at(0, 0), 400, false); // the 400 regular minutes before the ticks
+                for (int i = 0; i < mins.size(); i++) {
+                    bars = bars.add(Agg.trade(mins.get(i).toEpochMilli(), 10 + 0.05 * Math.floorMod(i - 400, 5), 100));
                 }
                 KeyValueStore<String, String> store = d.getKeyValueStore("vol-bars");
                 store.put("GME", Json.toJson(bars));
@@ -133,5 +147,17 @@ class BarsParityTest {
             assertThat(scores).isNotEmpty();
             return scores.get(scores.size() - 1);
         }
+    }
+
+    /** n regular-session minute starts, forward from start (inclusive) or backward from before start, in time order. */
+    static List<Instant> regularMinutes(Instant start, int n, boolean forward) {
+        var out = new java.util.ArrayList<Instant>();
+        Instant t = forward ? start : start.minusSeconds(60);
+        while (out.size() < n) {
+            if (Session.regular(t.toEpochMilli())) out.add(t);
+            t = forward ? t.plusSeconds(60) : t.minusSeconds(60);
+        }
+        if (!forward) java.util.Collections.reverse(out);
+        return out;
     }
 }

@@ -62,6 +62,10 @@ def build(bars: pd.DataFrame) -> pd.DataFrame:
     """One row per (ticker, sampled minute): HAR terms, naive last-hour range, and the target."""
     parts = []
     for t, b in bars.sort_values("timestamp").groupby("ticker"):
+        if b["timestamp"].dt.tz is not None:  # regular hours only, as the JVM's Bars keeps them
+            from .bars import regular_session
+
+            b = b[regular_session(pd.DatetimeIndex(b["timestamp"]))]
         b = b.reset_index(drop=True)
         r2 = np.log(b["close"]).diff() ** 2
         fwd_hi = b["high"][::-1].rolling(HORIZON).max()[::-1].shift(-1)  # max over the next 60 bars
