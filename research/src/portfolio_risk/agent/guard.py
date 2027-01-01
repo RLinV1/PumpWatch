@@ -25,9 +25,9 @@ _PATTERNS = [
     r"\b(?:is|looks like) (?:a )?(?:good|great|safe|solid) (?:buy|investment|bet)\b",
     r"\b(?:will|is going to|set to) (?:moon|skyrocket|soar|explode|10x|double)\b",
     # A bare order at the start of a sentence: "Buy GME now.", "Sell AMC immediately." ("Short interest ..." passes.)
-    r"(?:^|[.!?:;]\s|\n)\s*(?:[-*\u2022]\s*)?(?:buy|sell|short|dump|load up on)\s+"
-    r"(?!(?:interest|sellers?|buyers?|squeezes?|term|positions?|float|volume|pressure|side|orders?|ratio|rating|signal|or)\b)"
-    r"\$?[a-z]",
+    (r"(?:^|[.!?:;]\s|\n)\s*(?:[-*\u2022]\s*)?(?:buy|sell|short|dump|load up on)\s+"
+     r"(?!(?:interest|sellers?|buyers?|squeezes?|term|positions?|float|volume|pressure|side|orders?|ratio|rating|signal|or)\b)"
+     r"\$?[a-z]"),
     rf"\b(?:we|analysts?|experts?) (?:recommend|suggest|advise)\s+(?:\w+\s+){{0,2}}?{_ACTION}",
     rf"\b(?:investors|traders|readers|holders|everyone|people|you all) (?:should|must|need to|ought to)\s+(?:\w+\s+){{0,1}}?{_ACTION}",
     rf"\b(?:consider|think about|start) {_ACTION}",
