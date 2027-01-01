@@ -12,12 +12,15 @@ until ssh -o StrictHostKeyChecking=accept-new "$SSH" 'test -f /opt/pumpwatch/.vm
 git archive HEAD | ssh "$SSH" 'tar -x -C /opt/pumpwatch'
 # tar only adds and overwrites, so also remove files deployed last time that HEAD no longer has (a dropped compose
 # override or config file would otherwise still be used). .env and the VM's own files were never in the list.
-git ls-tree -r --name-only HEAD | ssh "$SSH" 'cd /opt/pumpwatch && cat > .deployed-files.new && bash -c '"'"'
+{ git ls-tree -r --name-only HEAD && echo '#end'; } | ssh "$SSH" 'cd /opt/pumpwatch && cat > .deployed-files.new && bash -c '"'"'
   set -euo pipefail
+  # a list cut short (a dropped connection, a failed git) would read as "delete everything": require the end mark
+  [ "$(tail -n 1 .deployed-files.new)" = "#end" ] || { echo "file list incomplete, nothing removed" >&2; exit 1; }
+  sed -i "\$d" .deployed-files.new
   if [ -f .deployed-files ]; then
     comm -23 <(LC_ALL=C sort -u .deployed-files) <(LC_ALL=C sort -u .deployed-files.new) | while IFS= read -r f; do
       case "$f" in ""|/*|*..*) continue ;; esac
-      rm -f -- "./$f"
+      [ -d "./$f" ] || rm -f -- "./$f" # a path that is now a directory stays
     done
   fi
   mv .deployed-files.new .deployed-files
