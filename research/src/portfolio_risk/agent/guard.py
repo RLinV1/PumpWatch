@@ -25,8 +25,11 @@ _PATTERNS = [
     r"\b(?:is|looks like) (?:a )?(?:good|great|safe|solid) (?:buy|investment|bet)\b",
     r"\b(?:will|is going to|set to) (?:moon|skyrocket|soar|explode|10x|double)\b",
     # A bare order at the start of a sentence: "Buy GME now.", "Sell AMC immediately." ("Short interest ..." passes.)
-    (r"(?:^|[.!?:;]\s|\n)\s*(?:[-*\u2022]\s*)?(?:buy|sell|short|dump|load up on)\s+"
-     r"(?!(?:interest|sellers?|buyers?|squeezes?|term|positions?|float|volume|pressure|side|orders?|ratio|rating|signal|or)\b)"
+    # [ \t]* rather than \s*: a \s* after a newline would rescan a run of newlines from every start (quadratic).
+    (r"(?:^|[.!?:;]\s|\n)[ \t]*(?:[-*\u2022\u2013\u2014][ \t]*)?(?:(?:definitely|just|simply) )?"
+     r"(?:buy|sell|short|dump|load up on)\s+"
+     r"(?!(?:interest|sellers?|buyers?|squeezes?|term|positions?|float|volume|pressure|side|orders?|ratio|rating|signal|or"
+     r"|selling|sales?|reports?|the news)\b)"
      r"\$?[a-z]"),
     rf"\b(?:we|analysts?|experts?) (?:recommend|suggest|advise)\s+(?:\w+\s+){{0,2}}?{_ACTION}",
     rf"\b(?:investors|traders|readers|holders|everyone|people|you all) (?:should|must|need to|ought to)\s+(?:\w+\s+){{0,1}}?{_ACTION}",
@@ -34,7 +37,7 @@ _PATTERNS = [
     rf"\b(?:it(?:'s| is) )?time to {_ACTION}",
     rf"\bi(?:'d| would| will|'ll)? (?:definitely |probably )?{_ORDER}",
     r"\bstrong (?:buy|sell)\b",
-    r"\b(?:is|as) a (?:strong |clear |screaming )?(?:buy|sell)\b",
+    r"\bis a (?:strong |clear |screaming )?(?:buy|sell)\b",
 ]
 _RE = re.compile("|".join(f"(?:{p})" for p in _PATTERNS), re.IGNORECASE)
 
@@ -42,5 +45,13 @@ REFUSAL = ("I can explain what Pumpwatch measured and why it flagged a ticker, b
            "or hold anything. Ask what the score or a flag means and I'll walk through the evidence.")
 
 
+# Formatting that would hide a call from the patterns: markdown emphasis, quotes, brackets, list numbers.
+_NOISE = re.compile(r"[*_#>\"\u201c\u201d()\[\]]|(?m:^[ \t]*\d+[.)])")
+
+
+def _normalize(text: str) -> str:
+    return _NOISE.sub(" ", text.replace("\u2019", "'").replace("\u2018", "'"))
+
+
 def looks_like_advice(text: str) -> bool:
-    return bool(_RE.search(text or ""))
+    return bool(_RE.search(_normalize(text or "")))

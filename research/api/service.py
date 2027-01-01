@@ -59,7 +59,20 @@ def _remember_miss(ticker: str, now: float, ttl: float = MISS_TTL) -> None:
         _misses[ticker] = now + ttl
 
 
+_provider_state = {"until": 0.0, "up": True}  # the last benchmark check, reused for PROVIDER_CHECK_TTL seconds
+PROVIDER_CHECK_TTL = 30.0
+
+
 def _provider_up() -> bool:
+    now = time.monotonic()
+    if now < _provider_state["until"]:
+        return _provider_state["up"]
+    up = _check_provider()
+    _provider_state.update(until=now + PROVIDER_CHECK_TTL, up=up)
+    return up
+
+
+def _check_provider() -> bool:
     """Whether the price provider answers for the benchmark (usually from the local cache).
 
     Yahoo answers a rate limit with an empty frame, the same as for an unknown ticker. A miss only counts as an

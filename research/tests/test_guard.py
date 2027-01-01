@@ -28,6 +28,12 @@ from portfolio_risk.agent.base import AgentResult
     "Investors should buy GME.",
     "Strong buy: load up on XYZ now",
     "- Buy $GME before Friday",
+    "**Buy GME now.**",
+    "1) Buy GME",
+    "(Buy GME)",
+    "\u2014 Buy GME",
+    "I\u2019d buy GME",
+    "Definitely buy GME.",
 ])
 def test_trade_calls_are_caught(text):
     assert guard.looks_like_advice(text)
@@ -48,6 +54,10 @@ def test_trade_calls_are_caught(text):
     "I would check the 8-K before reading much into it.",
     "I hold no view on the stock.",
     "Sell-side analysts cut estimates.",
+    "Short selling rose.",
+    "Short sales climbed.",
+    "It was rated as a sell by one firm.",
+    "Pumpwatch flagged GME at 72 of 100.\n\n1. Chatter rose 8x.\n2. Volume tripled.",
 ])
 def test_explanations_pass(text):
     assert not guard.looks_like_advice(text)
@@ -117,3 +127,11 @@ def test_a_headline_that_reads_as_a_trade_call_is_not_quoted():
     ]})
     assert "load up" not in text and "withheld" in text and "quarterly report" in text
     assert not guard.looks_like_advice(text)
+
+
+def test_a_long_run_of_newlines_is_checked_quickly():
+    import time
+
+    start = time.monotonic()
+    guard.looks_like_advice("\n" * 20000 + "x")
+    assert time.monotonic() - start < 0.5
