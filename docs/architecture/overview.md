@@ -238,8 +238,8 @@ records to avoid recording its own output.
 run ID, and publishes asynchronously. The replayer republishes inputs, skips recorded
 derived results, preserves event times and scales delays between records.
 
-- `isolated: true` publishes to `replay.<runId>.<original-topic>`.
-- `isolated: false`, also the default when omitted, publishes to the original topics.
+- `isolated: true`, also the default when omitted, publishes to `replay.<runId>.<original-topic>`.
+- `isolated: false` publishes to the original topics and mixes with live processing state.
 - Published records carry replay and run-ID headers.
 
 The default Streams topology consumes base topic names. Creating isolated topics

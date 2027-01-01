@@ -31,6 +31,19 @@ class ReplayControllerTest {
     }
 
     @Test
+    void aRequestWithoutIsolatedIsIsolatedAndTheBaseTopicsMustBeAskedFor() throws Exception {
+        when(replayer.start(any(), any(), anyDouble(), anyBoolean())).thenReturn("run-1");
+        mvc.perform(post("/replays").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"from\":\"2026-01-01T00:00:00Z\",\"to\":\"2026-01-01T01:00:00Z\"}"))
+                .andExpect(status().isAccepted());
+        org.mockito.Mockito.verify(replayer).start(any(), any(), anyDouble(), org.mockito.ArgumentMatchers.eq(true));
+        mvc.perform(post("/replays").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"from\":\"2026-01-01T00:00:00Z\",\"to\":\"2026-01-01T01:00:00Z\",\"isolated\":false}"))
+                .andExpect(status().isAccepted());
+        org.mockito.Mockito.verify(replayer).start(any(), any(), anyDouble(), org.mockito.ArgumentMatchers.eq(false));
+    }
+
+    @Test
     void badRangeIs400() throws Exception {
         when(replayer.start(any(), any(), anyDouble(), anyBoolean()))
                 .thenThrow(new IllegalArgumentException("from must be before to"));
