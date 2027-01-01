@@ -1,5 +1,5 @@
 const ORIGIN = "https://data.alpaca.markets";
-const tickerPattern = /^[A-Z]{1,5}$/;
+import { SYMBOL as tickerPattern } from "./tickers.mjs";
 const marketDate = new Intl.DateTimeFormat("en-CA", {
   timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit",
 });

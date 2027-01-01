@@ -74,3 +74,19 @@ test("a slow model sends the headlines by the deadline and labels them for the n
   assert.equal(next.sentimentStatus, "ready");
   assert.equal(next.items[0].sentiment, "negative");
 });
+
+test("a timed-out headline never runs beside the next one", async () => {
+  let running = 0, most = 0, release;
+  const many = { ...news, items: [1, 2, 3].map((n) => ({ ...news.items[0], id: String(n), title: `Headline ${n}` })) };
+  const load = createNewsSentimentLoader({ loadNews: async () => many, enabled: true, inferenceTimeoutMs: 20, retryMs: 0, responseDeadlineMs: 1000,
+    loadClassifier: async () => async () => {
+      running++; most = Math.max(most, running);
+      await new Promise((resolve) => { release = resolve; setTimeout(resolve, 60); });
+      running--;
+      return [{ label: "positive" }];
+    } });
+  assert.equal((await load("GME")).sentimentStatus, "error");
+  release?.();
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert.equal(most, 1);
+});

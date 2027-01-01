@@ -147,3 +147,10 @@ test("rejects HTTP failures without exposing the provider body and requires serv
   await assert.rejects(load(), { message: "Market movers unavailable" });
   assert.equal(calls, 0);
 });
+
+test("share-class tickers on the watchlist are screened, not dropped", async () => {
+  const { calls, fetchImpl } = source({ snapshots: { AAA: bar(), BBB: bar(14, 8, 12), CCC: bar(), DDD: bar(), "BRK.B": bar() } });
+  await loader(fetchImpl, { watchlist: ["BRK.B"] })();
+  const symbols = calls.find((call) => call.url.pathname.includes("snapshots")).url.searchParams.get("symbols").split(",");
+  assert.ok(symbols.includes("BRK.B"));
+});

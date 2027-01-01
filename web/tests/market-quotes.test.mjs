@@ -166,3 +166,15 @@ test("mock counterpart is labelled mock and passes the browser validator", async
   globalThis.fetch = async () => Response.json({ notice: "n", mode: "live", data: { asOf: "2026-10-29T15:00:00Z", feed: "iex", quotes: [{ ticker: "GME", price: -1, changePct: 0, prevClose: 1, at: "2026-10-29T15:00:00Z" }] } });
   try { await assert.rejects(api.get("/api/v1/quotes?symbols=GME"), { message: "Invalid API data" }); } finally { globalThis.fetch = original; }
 });
+
+test("a refusal from the shared budget gives the client its allowance back", async () => {
+  const { fetchImpl } = upstream({ A: snap(1, 1) });
+  let shared = 0, mine = 0, refunds = 0;
+  const clientBudget = () => ++mine <= 5;
+  clientBudget.refund = () => { mine--; refunds++; };
+  const load = loader(fetchImpl, { clientBudget, budget: () => ++shared > 1 });
+  await assert.rejects(load("A", "me"), { message: "Quotes unavailable" });
+  assert.equal(refunds, 1);
+  assert.equal(mine, 0);
+  assert.equal((await load("A", "me")).quotes.length, 1);
+});

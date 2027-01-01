@@ -75,7 +75,9 @@ export function createBarsLoader({ fetchImpl = fetch, keyId, secretKey, feed = "
     if (hit && now() - hit.at < 60000) return Promise.resolve(hit.data);
     if (inFlight.has(key)) return inFlight.get(key);
     if (now() < (failedUntil.get(key) ?? 0)) return Promise.reject(unavailable());
-    if (inFlight.size >= maxInFlight || !clientBudget(client) || !budget()) return Promise.reject(unavailable());
+    if (inFlight.size >= maxInFlight || !clientBudget(client)) return Promise.reject(unavailable());
+    // A refusal from the shared budget must not also cost the client its own allowance.
+    if (!budget()) { clientBudget.refund?.(client); return Promise.reject(unavailable()); }
     const pending = read(ticker, from, to).then((data) => {
       if (cache.size >= 50) cache.delete(cache.keys().next().value);
       cache.set(key, { at: now(), data });

@@ -40,3 +40,14 @@ export function applySecurityHeaders(response) {
   response.setHeader("Content-Security-Policy", "frame-ancestors 'none'; base-uri 'self'; object-src 'none'");
   response.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
 }
+
+// The app serves no WebSocket routes (the live feed is SSE), and Next's upgrade handler proxies rewrites to the Java API,
+// which would skip the mock boundary and the rate limits. Only dev mode needs upgrades, for hot reload.
+export function allowUpgrade(target, dev) {
+  return dev && !isApiRequest(target);
+}
+
+export function refuseUpgrade(socket) {
+  if (!socket.destroyed) socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+  socket.destroy();
+}

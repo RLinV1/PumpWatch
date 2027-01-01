@@ -320,3 +320,22 @@ test("share-class cashtags are read whole", async () => {
   assert.equal(service.ingest(event("brk", "$BRK.B ripping on earnings")), true);
   service.stop();
 });
+
+test("recovery replaces a classifier whose call never settles", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let loads = 0;
+  const { service } = make({ classify: undefined, recoveryDelayMs: 10, inferenceTimeoutMs: 5,
+    load: async () => { loads++; return loads === 1 ? () => new Promise(() => {}) : async () => "positive"; } });
+  t.after(service.stop);
+  await service.start();
+  service.ingest(event("hung"));
+  await settle(() => loads === 1);
+  for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(5);
+  await settle(() => service.snapshot("GME").modelStatus === "error");
+  t.mock.timers.tick(10);
+  await settle(() => service.snapshot("GME").modelStatus === "ready");
+  assert.equal(loads, 2);
+  service.ingest(event("after"));
+  await settle(() => service.snapshot("GME").positive === 1);
+});

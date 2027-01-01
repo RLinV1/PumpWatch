@@ -43,3 +43,12 @@ test("a shared budget allows a fixed number per minute and then resets", async (
   t = 60_000;
   assert.equal(take(), true);
 });
+
+test("a refunded hit frees the client's slot and the overall count", () => {
+  const limit = createRateLimiter({ perClient: 1, all: 1, now: () => 0 });
+  assert.equal(limit("203.0.113.7"), true);
+  assert.equal(limit("203.0.113.8"), false);
+  limit.refund("203.0.113.7");
+  assert.equal(limit("203.0.113.8"), true);
+  limit.refund("198.51.100.1"); // nothing to give back
+});

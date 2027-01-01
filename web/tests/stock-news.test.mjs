@@ -169,3 +169,18 @@ test("cycling stock symbols cannot exhaust the provider's per-minute request all
   now += 60001;
   assert.deepEqual((await load("GME")).items, []);
 });
+
+test("one client cannot use up the news allowance for everyone", async () => {
+  const mine = new Map();
+  const clientBudget = (client) => { const n = (mine.get(client) ?? 0) + 1; mine.set(client, n); return n <= 3; };
+  clientBudget.refund = (client) => mine.set(client, mine.get(client) - 1);
+  let calls = 0;
+  const load = createStockNewsLoader({ ...options, clientBudget, fetchImpl: async () => { calls++; return Response.json({ news: [] }); } });
+  for (const ticker of ["AAA", "BBB", "CCC"]) await load(ticker, "greedy");
+  await assert.rejects(load("DDD", "greedy"), /unavailable/);
+  assert.equal(calls, 3);
+  await load("DDD", "other");
+  assert.equal(calls, 4);
+  await load("AAA", "greedy"); // cached: costs nothing
+  assert.equal(calls, 4);
+});
