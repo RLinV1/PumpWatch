@@ -72,7 +72,7 @@ function LookupBody({ d }: { d: Lookup }) {
       </p>
       <div className="grid gap-x-4 gap-y-0.5 px-2 py-1.5 sm:grid-cols-2">
         <dl className="space-y-0.5">
-          <Row k="PRICE" v={`$${plain(d.price)}`} />
+          <Row k="PRICE" v={`$${plain(d.price, Math.abs(d.price) < 1 ? 4 : 2)}`} />
           <Row k="DAY" v={signed(d.changePct)} tone={dirTone(d.changePct)} />
           <Row k="MKT CAP" v={cap(d.marketCap)} />
           <Row k="P/E" v={plain(d.peRatio, 1)} />

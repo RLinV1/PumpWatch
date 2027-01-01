@@ -117,11 +117,53 @@ export function validCoverage(c: Coverage) {
 export type DataMode = "mock" | "live";
 type Envelope<T> = { notice: string; data: T; mode: DataMode };
 
+// AbortSignal.any and AbortSignal.timeout arrived in Safari 17.4 and 16, Chrome 116 and Firefox 124; Safari 16.4 to
+// 17.3 and Firefox 115 ESR would throw on every request without these stand-ins.
+export function anySignal(signals: AbortSignal[]): AbortSignal {
+  if (typeof AbortSignal.any === "function") return AbortSignal.any(signals);
+  const c = new AbortController();
+  const stop = (e?: Event) => {
+    for (const s of signals) s.removeEventListener("abort", stop);
+    c.abort((e?.target as AbortSignal | undefined)?.reason);
+  };
+  for (const s of signals) {
+    if (s.aborted) { c.abort(s.reason); return c.signal; }
+    s.addEventListener("abort", stop);
+  }
+  return c.signal;
+}
+
+export function timeoutSignal(ms: number): AbortSignal {
+  if (typeof AbortSignal.timeout === "function") return AbortSignal.timeout(ms);
+  const c = new AbortController();
+  setTimeout(() => c.abort(new DOMException("The operation timed out.", "TimeoutError")), ms);
+  return c.signal;
+}
+
+/** A failed request. retryAfterMs is the server's Retry-After on a 429 or 503, in milliseconds, when it sent one. */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly retryAfterMs?: number;
+  constructor(message: string, status: number, retryAfterMs?: number) {
+    super(message);
+    this.status = status;
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
+function retryAfter(res: Response): number | undefined {
+  if (res.status !== 429 && res.status !== 503) return undefined;
+  const v = res.headers.get("Retry-After");
+  if (!v) return undefined;
+  const secs = /^\d+$/.test(v.trim()) ? Number(v) : (Date.parse(v) - Date.now()) / 1000;
+  return Number.isFinite(secs) && secs > 0 ? Math.min(secs, 600) * 1000 : undefined;
+}
+
 // Short timeout so a dead API shows its error state quickly instead of hanging the page.
 export async function get<T>(path: string, ms = 6000, signal?: AbortSignal): Promise<Envelope<T>> {
-  const deadline = AbortSignal.timeout(ms);
-  const res = await fetch(`${API_URL}${path}`, { signal: signal ? AbortSignal.any([signal, deadline]) : deadline, cache: "no-store" });
-  if (!res.ok) throw new Error(`API ${res.status}`);
+  const deadline = timeoutSignal(ms);
+  const res = await fetch(`${API_URL}${path}`, { signal: signal ? anySignal([signal, deadline]) : deadline, cache: "no-store" });
+  if (!res.ok) throw new ApiError(`API ${res.status}`, res.status, retryAfter(res));
   const body = await res.json();
   if (!body || typeof body.notice !== "string" || !validPublicData(path, body.data)) throw new Error("Invalid API data");
   const mode = res.headers.get("X-Pumpwatch-Data-Mode") ?? body.mode ?? "live";
@@ -321,7 +363,7 @@ export function parseFlagEvent(message: string): Flag | null {
 export async function loadLandingData(ms = 2500, signal?: AbortSignal): Promise<LandingData | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), ms);
-  const combined = signal ? AbortSignal.any([controller.signal, signal]) : controller.signal;
+  const combined = signal ? anySignal([controller.signal, signal]) : controller.signal;
   try {
     const [watchlist, recent] = await Promise.all([
       get<Score[]>("/api/v1/watchlist", ms, combined),
@@ -388,7 +430,7 @@ const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);
 const nullNum = (v: unknown) => v === null || num(v);
 
 async function send<T>(path: string, init: RequestInit, signal: AbortSignal | undefined, valid: (d: T) => boolean): Promise<{ notice: string; data: T }> {
-  const res = await fetch(`${API_URL}${path}`, { ...init, signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(20_000)]), cache: "no-store" });
+  const res = await fetch(`${API_URL}${path}`, { ...init, signal: anySignal([...(signal ? [signal] : []), timeoutSignal(20_000)]), cache: "no-store" });
   const body = await res.json().catch(() => null);
   if (!res.ok) throw new Error(typeof body?.error === "string" ? body.error : `Unavailable (${res.status}).`);
   if (typeof body?.notice !== "string" || !body.data || !isMode(body.data.dataMode) || !valid(body.data)) throw new Error("The server sent an unreadable answer.");
@@ -417,7 +459,7 @@ export type AssistantAnswer = { answer: string; toolsUsed: string[]; sources: As
 export async function askAssistant(question: string, signal: AbortSignal, context?: string): Promise<{ notice: string; data: AssistantAnswer }> {
   const res = await fetch(`${API_URL}/api/v1/assistant/ask`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(context ? { question, context } : { question }),
-    signal: AbortSignal.any([signal, AbortSignal.timeout(50_000)]), cache: "no-store",
+    signal: anySignal([signal, timeoutSignal(50_000)]), cache: "no-store",
   });
   const body = await res.json().catch(() => null);
   if (!res.ok) throw new Error(typeof body?.error === "string" ? body.error : `The assistant is unavailable (${res.status}).`);

@@ -4,6 +4,7 @@ import { btnGhost } from "@/lib/ui";
 import { verdictOf } from "@/lib/verdict";
 import { swingRange } from "@/lib/swing";
 import type { DataMode, Swing as SwingForecast } from "@/lib/api";
+import { rounded, signedNumber } from "@/lib/numbers";
 
 // A numbered terminal panel. The title bar goes amber (reverse video) when a command has just jumped here.
 export function Panel({ id, number, title, tag, active, className = "", children }: {
@@ -66,8 +67,9 @@ export function Stale({ sources }: { sources: string[] }) {
 }
 
 export const money = (value: number) => (value < 1 ? value.toFixed(4) : value.toFixed(2));
-export const signed = (value: number) => `${value > 0 ? "+" : ""}${value.toFixed(2)}%`;
-export const dirTone = (value: number) => (value > 0 ? "text-up" : value < 0 ? "text-down" : "text-white");
+export const signed = (value: number) => `${signedNumber(value, 2)}%`;
+// the tone follows the number shown: a change that rounds to 0.00% is neither up nor down
+export const dirTone = (value: number) => { const r = rounded(value, 2); return r > 0 ? "text-up" : r < 0 ? "text-down" : "text-white"; };
 
 export function Swing({ swing, mock, note = true, className = "" }: { swing?: SwingForecast | null; mock?: boolean; note?: boolean; className?: string }) {
   const notice = note ? " Size of move, not direction. Not investment advice." : "";

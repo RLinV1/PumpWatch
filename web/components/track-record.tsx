@@ -5,10 +5,11 @@ import { OUTCOME_BANDS, type OutcomeBand, type OutcomeSummary } from "@/lib/api"
 import { useApi } from "@/lib/use-api";
 import { btnGhost } from "@/lib/ui";
 import { Panel, Skeleton, dirTone, modeTag } from "@/components/term-panel";
+import { signedNumber } from "@/lib/numbers";
 
 const HORIZONS = [{ minutes: 60, label: "1H" }, { minutes: 1440, label: "1D" }, { minutes: 7200, label: "5D" }] as const;
 const pct = (n: number, d: number) => (d ? `${Math.round((100 * n) / d)}%` : "n/a");
-const ret = (v: number) => `${v >= 0 ? "+" : ""}${(100 * v).toFixed(1)}%`;
+const ret = (v: number) => `${signedNumber(100 * v, 1)}%`;
 const MIN_FLAGS = 20; // fewer than this in a band and its rate is too loose to read (docs/ml/flag-outcomes.md)
 
 // What prices did after past flags, per score band: the detector's own track record on live data.

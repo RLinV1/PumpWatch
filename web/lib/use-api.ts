@@ -1,7 +1,8 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { get, type DataMode } from "./api";
+import { ApiError, get, type DataMode } from "./api";
+import { retryDelay } from "./retry";
 
 type State<T> = { path?: string; data?: T; notice?: string; mode?: DataMode; failed: boolean; done: boolean };
 
@@ -25,6 +26,7 @@ export function useApi<T>(path: string, ms: number, nonce = 0, windowH?: number,
     let pending = false;
     let queued = false;
     let sleeping = false;
+    let failures = 0;
     const run = async () => {
       if (controller.signal.aborted) return;
       if (hidden()) { sleeping = true; clearTimeout(timer); return; }
@@ -39,9 +41,11 @@ export function useApi<T>(path: string, ms: number, nonce = 0, windowH?: number,
       let delay = ms;
       try {
         const r = await get<T>(p, 6000, controller.signal);
+        failures = 0;
         if (!controller.signal.aborted) setS({ path, data: r.data, notice: r.notice, mode: r.mode, failed: false, done: true });
-      } catch {
-        delay = Math.min(ms, 5000);
+      } catch (e) {
+        failures++;
+        delay = retryDelay(ms, failures, e instanceof ApiError ? e.retryAfterMs : undefined);
         if (!controller.signal.aborted) setS((o) => (o.path === path ? { ...o, failed: true, done: true } : { path, failed: true, done: true }));
       }
       pending = false;
