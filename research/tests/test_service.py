@@ -38,6 +38,22 @@ def test_an_unknown_ticker_is_remembered_and_not_looked_up_again(client, monkeyp
     assert calls == ["QQQQX"]
 
 
+def test_a_miss_during_a_provider_outage_is_only_held_briefly(client, monkeypatch):
+    def missing(ticker):
+        raise ValueError("empty frame")
+
+    monkeypatch.setattr(service, "lookup", missing)
+    monkeypatch.setattr(service, "_misses", {})
+    monkeypatch.setattr(service, "_provider_up", lambda: False)
+    assert client.get("/lookup/AAPL").status_code == 404
+    until = service._misses["AAPL"] - service.time.monotonic()
+    assert 0 < until <= service.OUTAGE_TTL
+
+    monkeypatch.setattr(service, "_provider_up", lambda: True)
+    assert client.get("/lookup/QQQQX").status_code == 404
+    assert service._misses["QQQQX"] - service.time.monotonic() > service.OUTAGE_TTL
+
+
 def test_lookups_past_the_concurrency_cap_are_told_to_retry(client, monkeypatch):
     monkeypatch.setattr(service, "_lookup_slots", __import__("threading").BoundedSemaphore(1))
     service._lookup_slots.acquire()  # one lookup already running
