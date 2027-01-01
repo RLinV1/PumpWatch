@@ -44,7 +44,8 @@ alerts:
   max-per-minute: ${ALERTS_MAX_PER_MINUTE:5}
   # a flag this many points above the last one alerted for its ticker is sent inside the cooldown (pipeline reflag-margin)
   escalation-margin: ${ALERTS_ESCALATION_MARGIN:10}
-  # a message cut off mid-send by a crash is marked failed (never twice); true sends it again marked as a possible repeat
+  # a message cut off mid-send by a crash, or whose webhook timed out after the request went out, is marked failed
+  # (never twice); true sends it again marked as a possible repeat
   resend-after-crash: ${ALERTS_RESEND_AFTER_CRASH:false}
 # Nightly cleanup, in days (0 keeps everything). Live flags and flag outcomes are never deleted (track record).
 retention:

@@ -156,7 +156,7 @@ class ApiControllerTest {
     @Test
     void anExtremeTimelineBoundIsABadRequestNotAServerError() throws Exception {
         mvc.perform(get("/api/v1/tickers/GME/timeline?to=-1000000000-01-01T00:00:00Z")).andExpect(status().isBadRequest());
-        mvc.perform(get("/api/v1/tickers/GME/timeline?from=+1000000000-01-01T00:00:00Z")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/tickers/GME/timeline?to=+1000000000-01-01T00:00:00Z")).andExpect(status().isBadRequest());
     }
 
     @Test

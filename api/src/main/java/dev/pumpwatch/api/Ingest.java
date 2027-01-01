@@ -38,9 +38,10 @@ public class Ingest {
         records.forEach(this::handle);
     }
 
-    /** A connector name as the connectors use them: lower-case letters, digits and dashes. */
+    /** How far ahead of this clock a source-health report may be dated. */
     static final java.time.Duration HEALTH_SKEW = java.time.Duration.ofMinutes(5);
 
+    /** A connector name as the connectors use them: lower-case letters, digits and dashes. */
     static final java.util.regex.Pattern SOURCE = java.util.regex.Pattern.compile("[a-z0-9-]{1,40}");
 
     void handle(ConsumerRecord<String, String> r) {
