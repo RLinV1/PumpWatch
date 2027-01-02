@@ -204,6 +204,13 @@ public final class ConnectorPublisher implements AutoCloseable {
                     acked.add(done.id());
                     continue;
                 }
+                if (permanent(ex)) {
+                    // the dead letter itself was refused (a key or payload over the broker's limit): keeping it would
+                    // block every row behind it for good, so drop it with an error in the log
+                    log.error("[{}] broker refused a dead letter, dropping it: {}", name, ex.toString());
+                    acked.add(done.id());
+                    continue;
+                }
                 ok = false;
                 log.warn("[{}] broker did not acknowledge, keeping {} records: {}", name, size.get(), ex.toString());
                 break;

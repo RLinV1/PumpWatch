@@ -236,6 +236,26 @@ class ConnectorPublisherTest {
     }
 
     @Test
+    void aDeadLetterTheBrokerRefusesForGoodIsDroppedSoTheRowsBehindItStillGo() {
+        var props = new PumpwatchKafkaProperties(10, Duration.ofMinutes(2), Duration.ofSeconds(10), 5, 10, 100,
+                Duration.ofMillis(1), Duration.ofMillis(5), Duration.ofSeconds(60), Duration.ofSeconds(120));
+        var sent = new CopyOnWriteArrayList<Sent>();
+        ConnectorPublisher.Sender s = (topic, key, value) -> {
+            if (!topic.equals(Topics.TICKS) || key.equals("AAA"))
+                return CompletableFuture.failedFuture(new RuntimeException("send failed",
+                        new org.apache.kafka.common.errors.RecordTooLargeException("too large")));
+            sent.add(new Sent(topic, key, value));
+            return CompletableFuture.completedFuture(null);
+        };
+        var p = new ConnectorPublisher("alpaca", outbox, s, props, meters, clock);
+        p.offer(Topics.TICKS, "AAA", tick("AAA", 1, 1));
+        p.offer(Topics.TICKS, "BBB", tick("BBB", 1, 2));
+        for (int i = 0; i < 4 && p.bufferSize() > 0; i++) p.drainOnce();
+        assertThat(sent).extracting(Sent::key).containsExactly("BBB");
+        assertThat(p.bufferSize()).isZero();
+    }
+
+    @Test
     void anOrdinaryBrokerFailureIsNotPermanent() {
         assertThat(ConnectorPublisher.permanent(new RuntimeException("broker down"))).isFalse();
         assertThat(ConnectorPublisher.permanent(new java.util.concurrent.ExecutionException(

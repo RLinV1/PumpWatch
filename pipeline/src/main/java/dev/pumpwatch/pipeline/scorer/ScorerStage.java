@@ -68,7 +68,10 @@ public final class ScorerStage {
 
             @Override
             public void process(Record<String, String> r) {
-                if (r.key() != null && r.value() != null) store.put(r.key(), r.value());
+                if (r.key() == null) return;
+                // a tombstone (a retired source) deletes its entry, as restoring the global store on restart does
+                if (r.value() == null) store.delete(r.key());
+                else store.put(r.key(), r.value());
             }
         };
     }

@@ -165,6 +165,22 @@ class VolatilityScorerTest {
     }
 
     @Test
+    void theDefaultBaselineJudgesTheRegimeOnTheRecentPaceNotOnItself() throws Exception {
+        Features f = refFeatures();
+        double rvd = 0.02, dayPace30 = rvd * Math.sqrt(30.0 / 390);
+        VolatilityScorer baseline = VolatilityScorer.orBaseline("");
+        java.util.function.DoubleFunction<Regime> at = rv30 -> {
+            Map<String, Double> v = new HashMap<>(f.values());
+            v.put("rvd", rvd);
+            v.put("rv30", rv30);
+            return baseline.swing(new Features(1, f.eventTime(), f.ingestTime(), "GME", f.windowStart(), f.windowEnd(), 5, v, null)).regime();
+        };
+        assertThat(at.apply(0.5 * dayPace30)).isEqualTo(Regime.CALM);    // a quiet half hour
+        assertThat(at.apply(dayPace30)).isEqualTo(Regime.ELEVATED);      // the day's own pace, as before
+        assertThat(at.apply(2.0 * dayPace30)).isEqualTo(Regime.EXTREME); // twice the day's pace
+    }
+
+    @Test
     void wrapperAddsSwingAndKeepsThePumpScore() throws Exception {
         Features f = refFeatures();
         Scorer pump = new RuleScorer();

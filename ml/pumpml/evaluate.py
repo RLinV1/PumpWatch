@@ -39,8 +39,8 @@ def metrics(df: pd.DataFrame, s: np.ndarray, level: float) -> dict:
         "pump_episode_recall": detected / pump_episodes if pump_episodes else float("nan"),
         "negative_episode_flag_rate": false_alarm_episodes / negative_episodes if negative_episodes else float("nan"),
         "false_flags_per_normal_day": float(len(flagged_normal) / max(normal["day"].nunique(), 1)),
-        # negative = flag came before the peak
-        "median_lead_minutes": float(-np.median(leads)) if leads else float("nan"),
+        # first flag minus the peak: negative = the flag came before the peak, as in replay_bench and the docs
+        "median_lead_minutes": float(np.median(leads)) if leads else float("nan"),
     }
 
 
@@ -82,6 +82,11 @@ def gate(cand_pr: float, baseline_pr: dict, violations: int, current_pr: float |
 def evaluate(df: pd.DataFrame, model_dir: Path, data_note: str, current_dir: Path | None = None, n_boot: int = 200) -> dict:
     booster, iso, info = M.load(model_dir)
     tr, cal, test = three_way(df)
+    # Held out means after everything the model saw: a label set that grew with older episodes moves the cuts earlier.
+    first = pd.to_datetime(test["window_end"].min(), utc=True)
+    for key in ("fit_through", "calibrated_through"):
+        if info.get(key) and pd.to_datetime(info[key], utc=True) >= first:
+            raise SystemExit(f"the test split starts at {first}, inside the candidate's {key} ({info[key]}): retrain on this data")
     rule_cal, vol = M.rule_score(cal), M.VolumeBaseline(tr)
     entries = {  # name -> (test scores, flag level)
         "model": (M.score(booster, iso, test), info["flag_level"]),
@@ -94,10 +99,16 @@ def evaluate(df: pd.DataFrame, model_dir: Path, data_note: str, current_dir: Pat
         report[name] = with_ci(test, s, level if level is not None else float("inf"), n_boot)
     violations = M.catalyst_violations(booster, iso, test)
     current_pr = None
+    current_overlap = None
     if current_dir and (current_dir / "model.json").exists():
         # score the current model on THIS test split; its old report.json came from a different period
         try:
             cb, ci, current_info = M.load(current_dir)
+            seen = [k for k in ("fit_through", "calibrated_through")
+                    if current_info.get(k) and pd.to_datetime(current_info[k], utc=True) >= first]
+            if seen:  # part of this test split is the current model's own training data: no fair comparison
+                current_overlap = f"the test split overlaps the current model's {', '.join(seen)}: retrain it on this data"
+                raise ValueError(current_overlap)
             current_level = current_info["flag_level"]
             report["flag_levels"]["current"] = current_level
             report["current"] = with_ci(test, M.score(cb, ci, test),
@@ -109,6 +120,9 @@ def evaluate(df: pd.DataFrame, model_dir: Path, data_note: str, current_dir: Pat
     report["gate"] = gate(report["model"]["pr_auc"]["value"],
                           {k: report[k]["pr_auc"]["value"] for k in ("rules", "volume")}, violations, current_pr,
                           info["flag_level"])
+    if current_overlap:  # no fair comparison with the current model is no reason to replace it
+        report["gate"]["reasons"].append(current_overlap)
+        report["gate"]["promoted"] = False
     if report["gate"]["promoted"]:
         write_card(model_dir, info, report, df, tr)
     (model_dir / "report.json").write_text(json.dumps(report, indent=2))  # last, so a failed card leaves no report

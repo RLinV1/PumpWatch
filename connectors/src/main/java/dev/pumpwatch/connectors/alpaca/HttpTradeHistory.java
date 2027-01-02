@@ -54,8 +54,10 @@ public final class HttpTradeHistory implements TradeHistory {
         return (uri, key, secret) -> {
             var req = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(30))
                     .header("APCA-API-KEY-ID", key).header("APCA-API-SECRET-KEY", secret).GET().build();
-            var r = client.send(req, HttpResponse.BodyHandlers.ofString());
-            return new Response(r.statusCode(), r.body(), r.headers().firstValue("Retry-After").orElse(null));
+            var r = client.send(req, HttpResponse.BodyHandlers.ofInputStream());
+            // a page is at most 10,000 trades; the deadline keeps a stalled body from holding the gap fill for good
+            String body = dev.pumpwatch.connectors.core.Bodies.text(r.body(), 64 * 1024 * 1024, Duration.ofSeconds(90));
+            return new Response(r.statusCode(), body, r.headers().firstValue("Retry-After").orElse(null));
         };
     }
 
@@ -71,9 +73,9 @@ public final class HttpTradeHistory implements TradeHistory {
         for (int attempt = 1; ; attempt++) {
             limiter.acquire();
             var r = http.get(uri, keyId, secretKey);
-            if (r.status() == 429 && attempt < MAX_ATTEMPTS) {
+            if (r.status() == 429) { // pause the shared limiter on the last attempt too, so the next request waits
                 limiter.pauseUntil(clock.instant().plusSeconds(retryAfter(r.retryAfterSeconds())));
-                continue;
+                if (attempt < MAX_ATTEMPTS) continue;
             }
             if (r.status() != 200) throw new IOException("Alpaca trades request failed with HTTP " + r.status());
             return parse(r.body());

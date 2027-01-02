@@ -40,7 +40,7 @@ def write_card(model_dir: Path, info: dict, report: dict, df, train) -> Path:
         f"{m['precision_top_flags_per_day']['value']:.3f}, false flags per normal day "
         f"{m['false_flags_per_normal_day']['value']:.3f}",
         "", f"## Metrics on the held-out test period ({m['n_pump_episodes']} pump episodes of {m['n_episodes']})",
-        "| scorer | PR-AUC | precision, top flags per day | false flags per normal day | median lead (min) |",
+        "| scorer | PR-AUC | precision, top flags per day | false flags per normal day | median lead (min, negative = before the peak) |",
         "| --- | --- | --- | --- | --- |", row("model"), row("rules"), row("volume"),
         "", "Values show the estimate with a 95% bootstrap interval over episodes.",
         "", "## Known limits", *[f"- {x}" for x in LIMITS],

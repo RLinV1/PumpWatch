@@ -14,7 +14,7 @@ export function createBlueskySearch({ sentiment, fetchImpl = fetch, now = Date.n
   // client: the caller's key. Searches that miss the cache also need its own allowance (clientBudget).
   return async function load(ticker, sort = "top", client = "unknown") {
     if (!SYMBOL.test(ticker) || !["top", "latest"].includes(sort)) throw new Error("Invalid sentiment search");
-    const state = sentiment.snapshot(ticker);
+    const state = sentiment.snapshot(ticker, client);
     const base = { ...state, windowMinutes: 1440, positive: 0, neutral: 0, negative: 0, total: 0, irony: 0, lastPostAt: null, dropped: 0, posts: [], sample: { sort, examined: 0 } };
     if (!state.enabled || state.modelStatus !== "ready") return base;
     const key = `${ticker}:${sort}`, previous = cache.get(key);

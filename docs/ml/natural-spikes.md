@@ -32,6 +32,8 @@ Fixed before any held-out number was read (the protocol is in the docstring of `
 - New arms: a class-weighted logistic regression on the 8 market columns, and the same model with the organic moves
   from before 2022 added to training as hard negatives (their total weight is a quarter of the negative half). The
   hard negative arm is judged only on organic moves from 2022 on, which no model saw, and on the held-out pumps.
+  Its organic training moves (Sep 2020 to 2021) fall inside the held-out pump period (2020 on), so its paired pump
+  comparison is also reported on pumps from 2022 on only (`pumps_caught_from_2022`).
 - Random forest and LightGBM arms run too when scikit-learn and LightGBM are installed. The numbers below come from
   the cloud machine, which had neither, so those two arms are not in the tables.
 

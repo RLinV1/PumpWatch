@@ -125,6 +125,12 @@ class AlpacaNewsSourceTest {
     }
 
     @Test
+    void anArticleDatedAheadOfThisClockIsDatedNow() {
+        var n = Json.newMapper().createObjectNode().put("id", 5).put("headline", "h").put("created_at", "2099-01-01T00:00:00Z");
+        assertThat(AlpacaNewsSource.normalize(n, NOW).eventTime()).isEqualTo(NOW);
+    }
+
+    @Test
     void subscribesToWatchlistWhenNotSubscribingToAll() throws Exception {
         var s = new FakeStream();
         s.connections.add(List.of());

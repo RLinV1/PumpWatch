@@ -102,17 +102,25 @@ public final class MentionExtractor {
             List<Mention> ms = new ArrayList<>();
             for (String j : Json.fromJson(r.value(), String[].class)) ms.add(Json.fromJson(j, Mention.class));
             if (ms.isEmpty()) return;
-            String seenPosts = posts.get(r.key());
+            String postId = ms.get(0).postId();
+            // A replay republishes posts already counted live, on purpose, so its ids are kept apart, per run: a resend
+            // the recorder kept twice then counts once in the replay too, as it did live.
+            var run = r.headers().lastHeader(dev.pumpwatch.common.Headers.RUN_ID);
+            boolean replay = r.headers().lastHeader(dev.pumpwatch.common.Headers.REPLAY) != null;
+            if (postId != null && replay) {
+                postId = (run == null || run.value() == null ? "replay"
+                        : new String(run.value(), java.nio.charset.StandardCharsets.UTF_8)) + ":" + postId;
+            }
+            // replay ids get their own list, so a long replay never pushes the author's live ids out
+            String postsKey = replay ? r.key() + REPLAY_POSTS : r.key();
+            String seenPosts = postId == null ? null : posts.get(postsKey);
             List<String> ids = seenPosts == null ? new ArrayList<>()
                     : new ArrayList<>(List.of(Json.fromJson(seenPosts, String[].class)));
-            String postId = ms.get(0).postId();
-            // a non-isolated replay republishes posts already counted live, on purpose: no dedupe for those
-            boolean replay = r.headers().lastHeader(dev.pumpwatch.common.Headers.REPLAY) != null;
-            if (postId != null && !replay) {
+            if (postId != null) {
                 if (ids.contains(postId)) return; // a resend of a post already counted
                 ids.add(postId);
                 if (ids.size() > MAX_AUTHOR_POSTS) ids = new ArrayList<>(ids.subList(ids.size() - MAX_AUTHOR_POSTS, ids.size()));
-                posts.put(r.key(), Json.toJson(ids));
+                posts.put(postsKey, Json.toJson(ids));
             }
             String seen = store.get(r.key());
             Map<String, Long> history = seen == null ? new HashMap<>() : history(seen);
@@ -127,6 +135,9 @@ public final class MentionExtractor {
     }
 
     /** Deletes authors whose newest remembered post is older than {@link #PURGE_AFTER} before {@code now}; returns them. */
+    /** Suffix of the post-id entry that holds an author's replayed post ids (NUL never occurs in an author id). */
+    static final String REPLAY_POSTS = "\u0000replay";
+
     static List<String> purgeQuietAuthors(KeyValueStore<String, String> store, long now) {
         return purgeQuietAuthors(store, null, now);
     }
@@ -143,7 +154,7 @@ public final class MentionExtractor {
                 if (newest < before) quiet.add(kv.key);
             }
         }
-        if (posts != null) quiet.forEach(posts::delete);
+        if (posts != null) quiet.forEach(a -> { posts.delete(a); posts.delete(a + REPLAY_POSTS); });
         quiet.forEach(store::delete);
         return quiet;
     }

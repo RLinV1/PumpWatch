@@ -104,6 +104,16 @@ public final class RssSource implements NewsSource {
     }
 
     static final int MAX_HEADLINE_CHARS = 1000;
+    static final int MAX_ID_CHARS = 512;
+
+    static String sha256(String s) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(s.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
     /**
      * Older items are skipped. An IR feed keeps its last items for weeks, and once their seen marks are purged
      * (after {@link SeenItems#RETENTION_DAYS}) a changed feed would offer every one of them again as new.
@@ -114,6 +124,9 @@ public final class RssSource implements NewsSource {
         String id = i.guid() != null ? i.guid() : i.link();
         Instant time = parseDate(i.pubDate());
         if (id == null || time == null) return null;
+        // The id is the seen-items key (a Postgres btree entry caps near 2.7 KB) and the Kafka key: a guid of
+        // kilobytes would fail every poll of the feed at the same item, so a long one is replaced by its hash.
+        if (id.length() > MAX_ID_CHARS) id = "sha256:" + sha256(id);
         Instant now = clock.instant();
         if (time.isAfter(now)) time = now; // an embargoed item or a wrong zone would fail the ingest skew check
         String headline = i.title() == null ? "" : i.title().strip();

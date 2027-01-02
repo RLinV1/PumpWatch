@@ -12,13 +12,14 @@ import threading
 import time
 from collections import deque
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
-from portfolio_risk import config
+from portfolio_risk import config, tools
 from portfolio_risk.agent.client import run_agent
 from portfolio_risk.agent.guard import looks_like_advice
-from portfolio_risk.data.market_data import SOFT_ERRORS, get_prices
+from portfolio_risk.data import market_data
+from portfolio_risk.data.market_data import SOFT_ERRORS
 from portfolio_risk.lookup import lookup
 
 ASSISTANT_NOTICE = "Not investment advice. Pumpwatch is a non-commercial project."
@@ -64,24 +65,37 @@ _provider_state = {"until": 0.0, "up": True}  # the last benchmark check, reused
 PROVIDER_CHECK_TTL = 30.0
 
 
+_provider_check = threading.Lock()
+
+
 def _provider_up() -> bool:
     now = time.monotonic()
     if now < _provider_state["until"]:
         return _provider_state["up"]
-    up = _check_provider()
-    _provider_state.update(until=now + PROVIDER_CHECK_TTL, up=up)
-    return up
+    # one check at a time: the others use the last answer rather than each asking Yahoo (with retries) at once
+    if not _provider_check.acquire(blocking=False):
+        return _provider_state["up"]
+    try:
+        up = _check_provider()
+        _provider_state.update(until=time.monotonic() + PROVIDER_CHECK_TTL, up=up)
+        return up
+    finally:
+        _provider_check.release()
 
 
 def _check_provider() -> bool:
-    """Whether the price provider answers for the benchmark (usually from the local cache).
+    """Whether the price provider answers for the benchmark, asked directly.
 
     Yahoo answers a rate limit with an empty frame, the same as for an unknown ticker. A miss only counts as an
     unknown ticker when the benchmark still loads; otherwise AAPL and every other real ticker would read as
-    "No data" for ten minutes after a short outage.
+    "No data" for ten minutes after a short outage. The check goes to the provider itself: every lookup caches the
+    benchmark, so a cache read said "up" during the outage it was meant to detect. The answer is reused for
+    PROVIDER_CHECK_TTL seconds.
     """
+    if config.use_mock_data():
+        return True
     try:
-        return not get_prices([config.DEFAULT_BENCHMARK], lookback_days=30).empty
+        return not market_data._download_yf([config.DEFAULT_BENCHMARK], 30).empty
     except SOFT_ERRORS:
         return False
 
@@ -162,7 +176,8 @@ def _sources(calls: list[dict], data_mode: str) -> list[dict]:
 
 
 @app.post("/assistant/ask")
-def ask(body: Ask) -> dict:
+def ask(body: Ask, x_pumpwatch_client: str | None = Header(default=None)) -> dict:
+    tools.ASKER.set(x_pumpwatch_client)  # this worker thread's context; asyncio.run in the agent copies it
     question = body.question.strip()
     if not question:
         raise HTTPException(status_code=422, detail="Empty question.")

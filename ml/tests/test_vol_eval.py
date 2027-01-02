@@ -35,6 +35,19 @@ def test_periods_by_percentile_and_explicit():
     assert V.pick_periods(te, calm=("2025-01-01", "2025-01-02"))["calm"].sum() == 2
 
 
+def test_periods_on_utc_bars_and_per_ticker_openings():
+    # real bars are UTC: explicit dates compared with them used to raise a TypeError
+    ts = pd.date_range("2025-01-02 14:30", periods=4, freq="D", tz="UTC")
+    te = pd.DataFrame({"timestamp": ts, "rvd": [0.01, 0.02, 0.03, 0.04], "target": 0.1})
+    assert V.pick_periods(te, calm=("2025-01-02", "2025-01-03"))["calm"].sum() == 2
+    # two tickers tie at the open: the day is ranked by their mean opening rvd, not whichever sorts first
+    two = pd.DataFrame({"timestamp": list(ts[:2]) * 2, "ticker": ["A", "A", "B", "B"],
+                        "rvd": [0.01, 0.05, 0.09, 0.05], "target": 0.1})
+    day = vol.exchange_time(two["timestamp"]).dt.date
+    opening = two.assign(_day=day).groupby(["_day", "ticker"])["rvd"].first().groupby(level=0).mean()
+    assert list(opening.round(3)) == [0.05, 0.05]
+
+
 def _report(model_q, har_q):
     p = lambda m, h: {"model": {"qlike": {"value": m}}, "har_rv": {"qlike": {"value": h}}}
     return {"periods": {"calm": p(model_q[0], har_q[0]), "stressed": p(model_q[1], har_q[1])}}

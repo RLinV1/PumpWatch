@@ -48,9 +48,9 @@ final class HttpNewsHistory implements NewsHistory {
         for (int attempt = 1; ; attempt++) {
             limiter.acquire();
             var r = http.get(uri, keyId, secretKey);
-            if (r.status() == 429 && attempt < MAX_ATTEMPTS) {
+            if (r.status() == 429) { // pause the shared limiter on the last attempt too, so the next request waits
                 limiter.pauseUntil(clock.instant().plusSeconds(retryAfter(r.retryAfterSeconds())));
-                continue;
+                if (attempt < MAX_ATTEMPTS) continue;
             }
             if (r.status() != 200) throw new IOException("Alpaca news request failed with HTTP " + r.status());
             return parse(r.body());

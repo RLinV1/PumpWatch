@@ -21,7 +21,8 @@ from pathlib import Path
 FEED = "https://www.sec.gov/rss/litigation/suspensions.xml"  # unverified from the build machine; see module docstring
 FIELDS = ["date", "company", "ticker", "release", "url", "in_labels"]
 # "(ticker: ABCD)", "(OTC: ABCD)", "Ticker Symbol ABCD", "symbol: ABCD"
-TICKER = re.compile(r"(?:ticker(?:\s+symbol)?|symbol|OTC(?:\s*(?:Pink|Markets|QB))?)\s*[:\-]?\s*\(?([A-Z]{1,5})\b")
+# the keyword in any case ("Ticker Symbol ABCD"), the symbol itself upper case only
+TICKER = re.compile(r"(?:(?i:ticker(?:\s+symbol)?|symbol)|OTC(?:\s*(?:Pink|Markets|QB))?)\s*[:\-]?\s*\(?([A-Z]{1,5})\b")
 RELEASE = re.compile(r"\b34-\d{5,6}\b")
 
 
