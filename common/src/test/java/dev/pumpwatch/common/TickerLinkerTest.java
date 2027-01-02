@@ -51,6 +51,8 @@ class TickerLinkerTest {
         assertThat(link("GME\u0301 is up")).isEmpty();
         assertThat(link("$GME\u00d1 is up")).isEmpty();
         assertThat(link("caf\u00e9 GME is up")).containsExactly("GME");
+        assertThat(link("\u26a0\ufe0fGME is up")).containsExactly("GME");
+        assertThat(link("\u26a1\ufe0f$GME to the moon")).containsExactly("GME");
     }
 
     @Test

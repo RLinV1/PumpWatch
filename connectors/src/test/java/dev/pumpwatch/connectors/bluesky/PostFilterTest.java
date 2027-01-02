@@ -21,6 +21,8 @@ class PostFilterTest {
         assertThat(filter.keep("\u00c0GME stock rally")).isFalse();
         assertThat(filter.keep("GME\u0301 stock rally")).isFalse();
         assertThat(filter.keep("GME stock rally")).isTrue();
+        assertThat(filter.keep("\u26a1\ufe0f$GME to the moon")).isTrue(); // an emoji's variation selector is a mark
+        assertThat(filter.keep("\u26a0\ufe0fGME stock")).isTrue();
     }
 
     @Test

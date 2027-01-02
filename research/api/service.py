@@ -65,13 +65,22 @@ _provider_state = {"until": 0.0, "up": True}  # the last benchmark check, reused
 PROVIDER_CHECK_TTL = 30.0
 
 
+_provider_check = threading.Lock()
+
+
 def _provider_up() -> bool:
     now = time.monotonic()
     if now < _provider_state["until"]:
         return _provider_state["up"]
-    up = _check_provider()
-    _provider_state.update(until=now + PROVIDER_CHECK_TTL, up=up)
-    return up
+    # one check at a time: the others use the last answer rather than each asking Yahoo (with retries) at once
+    if not _provider_check.acquire(blocking=False):
+        return _provider_state["up"]
+    try:
+        up = _check_provider()
+        _provider_state.update(until=time.monotonic() + PROVIDER_CHECK_TTL, up=up)
+        return up
+    finally:
+        _provider_check.release()
 
 
 def _check_provider() -> bool:

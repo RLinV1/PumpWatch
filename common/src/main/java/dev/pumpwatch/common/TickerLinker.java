@@ -11,11 +11,12 @@ import java.util.regex.Pattern;
  */
 public final class TickerLinker {
     // A dot belongs to the symbol only before a one or two letter class (BRK.B); a sentence-ending dot does not.
-    // Letter and digit tests are Unicode-wide: "MARAÑÓN" or "AMC" with a combining accent is one word, not a ticker.
+    // Letter and digit tests are Unicode-wide: "MARAÑÓN" or "AMC" with a combining accent after it is one word. Marks are
+    // not tested before a symbol: an emoji's variation selector (U+FE0F) is a mark, and "⚠️GME" is a mention, not a ticker.
     private static final Pattern CASHTAG =
             Pattern.compile("\\$([A-Za-z]{1,8}(?:\\.[A-Za-z]{1,2})?)(?![\\p{L}\\p{M}])");
     private static final Pattern BARE =
-            Pattern.compile("(?<![\\p{L}\\p{M}\\p{N}$.])([A-Z]{1,5})(?![\\p{L}\\p{M}\\p{N}]|\\.[\\p{L}\\p{N}])");
+            Pattern.compile("(?<![\\p{L}\\p{N}$.])([A-Z]{1,5})(?![\\p{L}\\p{M}\\p{N}]|\\.[\\p{L}\\p{N}])");
     private static final Pattern BEFORE =
             Pattern.compile("(?i)(?:\\b(?:nyse|nasdaq|amex)\\s*:\\s*|\\b(?:ticker|symbol)\\s+)$");
     private static final Pattern AFTER = Pattern.compile("(?i)^\\s+(?:stock|shares|calls?|puts?|ticker)\\b");

@@ -118,6 +118,29 @@ class MentionExtractorTest {
     }
 
     @Test
+    void aLongReplayDoesNotPushTheAuthorsLiveIdsOut() {
+        StreamsBuilder b = new StreamsBuilder();
+        MentionExtractor.build(b, Set.of("GME", "AMC"));
+        try (TopologyTestDriver d = Fx.driver(b.build())) {
+            TestInputTopic<String, String> in =
+                    d.createInputTopic(Topics.RAW_POSTS, Serdes.String().serializer(), Serdes.String().serializer());
+            String live = Fx.post(at(1, 0), "alice", "$GME is next");
+            in.pipeInput("reddit:1", live);
+            var headers = new org.apache.kafka.common.header.internals.RecordHeaders();
+            headers.add(dev.pumpwatch.common.Headers.REPLAY, "true".getBytes());
+            headers.add(dev.pumpwatch.common.Headers.RUN_ID, "run-1".getBytes());
+            for (int i = 0; i < 70; i++) {
+                in.pipeInput(new org.apache.kafka.streams.test.TestRecord<>("reddit:r" + i,
+                        Fx.post(at(2, i), "alice", "$AMC take " + i), headers, at(2, i)));
+            }
+            in.pipeInput("reddit:1", live); // a producer resend of the live post, after the replay
+            TestOutputTopic<String, String> out = d.createOutputTopic(Topics.MENTIONS,
+                    Serdes.String().deserializer(), Serdes.String().deserializer());
+            assertThat(out.readKeyValuesToList()).extracting(kv -> kv.key).filteredOn("GME"::equals).hasSize(1);
+        }
+    }
+
+    @Test
     void authorsQuietForTwoDaysAreDroppedFromTheStore() {
         StreamsBuilder b = new StreamsBuilder();
         MentionExtractor.build(b, Set.of("GME", "AMC"));
