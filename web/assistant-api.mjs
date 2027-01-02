@@ -49,8 +49,11 @@ export function createAssistantApi({ origin, fetchImpl = fetch, now = Date.now }
       const onClose = () => { if (!response.writableEnded) gone.abort(); };
       response.on?.("close", onClose);
       try {
+        // The assistant's tools call back into this server for sentiment; passing the asker's address along keeps
+        // those calls on the asker's own per-client allowance instead of one shared by every assistant user.
+        const asker = String(request.headers["x-forwarded-for"] ?? "");
         const upstream = await fetchImpl(`${origin}/assistant/ask`, {
-          method: "POST", headers: { "Content-Type": "application/json" },
+          method: "POST", headers: { "Content-Type": "application/json", ...(/^[0-9A-Fa-f:.]{1,64}$/.test(asker) ? { "X-Pumpwatch-Client": asker } : {}) },
           body: JSON.stringify(context?.trim() ? { question, context: context.trim() } : { question }),
           signal: AbortSignal.any([AbortSignal.timeout(45_000), gone.signal]),
         });

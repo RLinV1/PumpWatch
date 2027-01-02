@@ -339,3 +339,13 @@ test("recovery replaces a classifier whose call never settles", async (t) => {
   service.ingest(event("after"));
   await settle(() => service.snapshot("GME").positive === 1);
 });
+
+test("one client asking for many new stocks replaces only its own picks", async () => {
+  const { service } = make();
+  await service.start();
+  service.snapshot("NVDA", "10.0.0.1"); // a real visitor's pick
+  for (let i = 0; i < 64; i++) service.snapshot(`Q${String.fromCharCode(65 + Math.floor(i / 26))}${String.fromCharCode(65 + i % 26)}`, "10.0.0.9");
+  assert.equal(service.ingest(event("kept", "$NVDA earnings")), true);
+  assert.equal(service.ingest(event("old", "$QAA earnings")), false); // the sprayer's own oldest pick went
+  service.stop();
+});

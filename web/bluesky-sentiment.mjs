@@ -18,6 +18,8 @@ export async function loadClassifier(cacheDir = MODEL_CACHE_DIR) {
 }
 
 // Public posts are classified locally. Only hashed record ids and per-ticker labels survive inference in memory.
+const MAX_SELECTED_PER_CLIENT = 8;
+
 export function createBlueskySentiment({
   watchlist = [], enabled = false, classify: injectedClassifier,
   webSocketFactory = (url) => new WebSocket(url), now = Date.now,
@@ -60,8 +62,8 @@ export function createBlueskySentiment({
 
   function prune() {
     const cutoff = now() - WINDOW;
-    for (const [ticker, requestedAt] of selectedTickers) {
-      if (requestedAt < cutoff) selectedTickers.delete(ticker);
+    for (const [ticker, selection] of selectedTickers) {
+      if (selection.at < cutoff) selectedTickers.delete(ticker);
     }
     let samples = 0;
     for (const [id, record] of records) {
@@ -271,11 +273,15 @@ export function createBlueskySentiment({
     }
   }
 
-  function snapshot(ticker) {
+  // client: who selected the ticker. One client keeps at most MAX_SELECTED_PER_CLIENT tickers on the stream, so a
+  // run of requests for new symbols replaces that client's own oldest picks, not everyone else's.
+  function snapshot(ticker, client = "unknown") {
     prune();
     if (enabled && SYMBOL.test(ticker) && !tickers.has(ticker)) {
       selectedTickers.delete(ticker);
-      selectedTickers.set(ticker, now());
+      const mine = [...selectedTickers].filter(([, s]) => s.client === client);
+      if (mine.length >= MAX_SELECTED_PER_CLIENT) selectedTickers.delete(mine[0][0]);
+      selectedTickers.set(ticker, { at: now(), client });
       if (selectedTickers.size > 64) selectedTickers.delete(selectedTickers.keys().next().value);
     }
     const counts = { positive: 0, negative: 0, neutral: 0 };
