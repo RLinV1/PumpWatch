@@ -7,6 +7,8 @@ Nothing here is investment advice.
 
 from __future__ import annotations
 
+import contextvars
+import os
 import re
 
 from . import config
@@ -151,10 +153,19 @@ def _pump_verdict(score: float) -> str:
     return "Pump likely" if score >= 65 else "Watch" if score >= 35 else "Low risk"  # same cut-offs as web/lib/verdict.ts
 
 
+# The address of the person whose question is being answered, as the web server saw it (set per request by the
+# service). Sent back as X-Forwarded-For so the web server's per-client limits count that person, not this container.
+ASKER: contextvars.ContextVar[str | None] = contextvars.ContextVar("asker", default=None)
+ASKER_ENV = "PUMPWATCH_ASKER"  # the same, for the MCP tool subprocess the Gemini agent starts per question
+_ADDRESS = re.compile(r"[0-9A-Fa-f:.]{1,64}")
+
+
 def _pumpwatch_get(base: str, path: str, timeout: float = 4):
     import httpx
 
-    resp = httpx.get(base + path, timeout=timeout)
+    asker = ASKER.get() or os.environ.get(ASKER_ENV)
+    headers = {"X-Forwarded-For": asker} if asker and _ADDRESS.fullmatch(asker) else {}
+    resp = httpx.get(base + path, timeout=timeout, headers=headers)
     resp.raise_for_status()
     body = resp.json()
     return body.get("data"), body.get("mode")

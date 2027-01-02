@@ -198,6 +198,8 @@ def train(bars: pd.DataFrame, out_dir: Path, version: str = "dev") -> dict:
             "validation_coverage_raw": coverage(va["target"], predict_band(med_b, up_b, 0.0, va)[1]),
             "validation_coverage_corrected": coverage(va["target"], predict_band(med_b, up_b, shift, va)[1]),
             "rows": {"train": len(tr), "validation": len(va), "test": len(te)},
+            # the last target the fits saw: vol-evaluate refuses a test split that starts before it
+            "validation_end": pd.Timestamp(va["target_end"].max()).isoformat(),
             "trained_on": datetime.date.today().isoformat()}
     (out_dir / "model.json").write_text(json.dumps(info, indent=2))
     export_onnx(med_b, up_b, shift, va, out_dir)

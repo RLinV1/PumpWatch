@@ -186,8 +186,15 @@ def bench(pump_dir=cb.DEFAULT_DIR, natsd_dir=DEFAULT_DIR, chunk="25S", seeds=(0,
     base = "logistic: market columns"
     hn = "logistic + organic hard negatives (before 2022)"
     rush = "rule: price + volume + rush orders"
+    # The hard negative arm trained on market data from Sep 2020 to 2021, inside the held-out pump period: only the
+    # pumps from 2022 on are a clean paired comparison against the other arms.
+    pump_t0 = test.groupby("pump_index")["t0"].first().reindex(ev_te.event_ids)
+    clean = (pump_t0 >= HARD_SPLIT).to_numpy()
+    report["test_pumps_from_2022"] = int(clean.sum())
     for key, other in (("hard_negatives_vs_plain_at_primary", base), ("hard_negatives_vs_rush_rule_at_primary", rush)):
         report[key] = {"pumps_caught": cb.paired_diff(caught[hn][0], caught[other][0]),
+                       "pumps_caught_from_2022": (cb.paired_diff(caught[hn][0][clean], caught[other][0][clean])
+                                                   if clean.any() else None),
                        "organic_held_out_alerted": cb.paired_diff(caught[hn][1], caught[other][1])}
     return report
 

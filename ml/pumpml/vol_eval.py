@@ -53,13 +53,19 @@ def pick_periods(test: pd.DataFrame, calm=None, stressed=None) -> dict:
     row (known at the open); calm = days at or below the 50th percentile, stressed = days at or above the 80th.
     Ranking by the day's realized outcome would favour forecasters that run high on busy days.
     `calm` / `stressed` may be explicit (start, end) date pairs."""
-    day = test["timestamp"].dt.normalize()
-    level = test.sort_values("timestamp").groupby(day)["rvd"].first()
+    # New York trading days, whether the timestamps are naive (synthetic) or UTC (real bars; comparing those with
+    # a naive date raised a TypeError)
+    day = vol.exchange_time(test["timestamp"]).dt.date
+    # each ticker's own opening rvd, averaged over the day's tickers: one ticker's first row no longer labels the day
+    keys = ["_day", "ticker"] if "ticker" in test.columns else ["_day"]
+    opening = test.assign(_day=day).sort_values("timestamp", kind="stable").groupby(keys)["rvd"].first()
+    level = opening.groupby(level=0).mean()
     masks = {}
     for name, rng_, rule in (("calm", calm, level <= np.percentile(level, CALM_MAX_PCT)),
                              ("stressed", stressed, level >= np.percentile(level, STRESSED_MIN_PCT))):
         if rng_:
-            masks[name] = ((day >= pd.Timestamp(rng_[0])) & (day <= pd.Timestamp(rng_[1]))).to_numpy()
+            lo, hi = (pd.Timestamp(x).date() for x in rng_)
+            masks[name] = ((day >= lo) & (day <= hi)).to_numpy()
         else:
             masks[name] = day.isin(level.index[rule]).to_numpy()
     return masks
@@ -81,6 +87,15 @@ def evaluate(bars: pd.DataFrame, model_dir: Path, calm=None, stressed=None, n_bo
     med_b = lgb.Booster(model_file=str(model_dir / "median.txt"))
     up_b = lgb.Booster(model_file=str(model_dir / "upper.txt"))
     tr, _, te = vol.split(vol.build(bars))
+    # re-split bars that end earlier than the training bars and training rows land in "test": refuse that
+    seen_to = info.get("validation_end")
+    if seen_to and not te.empty:
+        start, end = pd.Timestamp(te["timestamp"].min()), pd.Timestamp(seen_to)
+        if (start.tzinfo is None) != (end.tzinfo is None):
+            start, end = start.tz_localize(None) if start.tzinfo else start, end.tz_localize(None) if end.tzinfo else end
+        if start <= end:
+            raise SystemExit(f"the test split starts at {start}, before the model's validation end {end}: use bars "
+                             "past the training period, or retrain")
     har = vol.HarRV().fit(tr)
     med, up = vol.predict_band(med_b, up_b, info["coverage_shift"], te)
     fcs = {"model": np.maximum(med, 1e-6), "har_rv": har.predict(te), "naive_last_hour": np.maximum(te["naive"].to_numpy(), 1e-6)}

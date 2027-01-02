@@ -172,7 +172,9 @@ async def _run_gemini(question: str, context: str) -> AgentResult:
     from mcp.client.stdio import StdioServerParameters, stdio_client
 
     # The key stays in this process: the tool subprocess gets the environment without it.
-    env = {k: v for k, v in os.environ.items() if k != "GEMINI_API_KEY"}
+    env = {k: v for k, v in os.environ.items() if k not in ("GEMINI_API_KEY", tools.ASKER_ENV)}
+    if tools.ASKER.get():  # the tools run in that subprocess, so the asker's address travels in its environment
+        env[tools.ASKER_ENV] = tools.ASKER.get()
     server = StdioServerParameters(command=sys.executable, args=["-m", "portfolio_risk.server.mcp_server"], env=env)
     client = genai.Client(api_key=config.gemini_api_key())
     # The flag text comes from the page, so it is labelled as data, not instructions.
