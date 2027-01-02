@@ -68,8 +68,9 @@ final class FinnhubApi {
         return (uri, token) -> {
             var req = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(30)).header("X-Finnhub-Token", token)
                     .GET().build();
-            var r = client.send(req, HttpResponse.BodyHandlers.ofString());
-            return new Response(r.statusCode(), r.body(), r.headers().firstValue("Retry-After").orElse(null));
+            var r = client.send(req, HttpResponse.BodyHandlers.ofInputStream());
+            String body = dev.pumpwatch.connectors.core.Bodies.text(r.body(), 16 * 1024 * 1024, Duration.ofSeconds(60));
+            return new Response(r.statusCode(), body, r.headers().firstValue("Retry-After").orElse(null));
         };
     }
 

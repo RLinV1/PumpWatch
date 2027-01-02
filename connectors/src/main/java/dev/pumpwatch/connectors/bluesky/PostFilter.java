@@ -8,8 +8,11 @@ import java.util.regex.Pattern;
 /** Keeps a post if it has a watchlist cashtag, or a watchlist ticker (upper case) plus a finance term. */
 final class PostFilter {
     /** A cashtag with an optional share class, as TickerLinker reads it later: $BRK.B is BRK.B, not BRK. */
-    private static final Pattern CASHTAG = Pattern.compile("(?<![\\w$])\\$([A-Za-z]{1,5}(?:\\.[A-Za-z]{1,2})?)(?![A-Za-z0-9])");
-    private static final Pattern WORD = Pattern.compile("\\b[A-Z]{1,5}(?:\\.[A-Z]{1,2})?(?![A-Za-z0-9])");
+    // Unicode-wide letter tests, like TickerLinker: "MARAÑÓN" is one word, not MARA.
+    private static final Pattern CASHTAG = Pattern.compile(
+            "(?<![\\p{L}\\p{M}\\p{N}_$])\\$([A-Za-z]{1,5}(?:\\.[A-Za-z]{1,2})?)(?![\\p{L}\\p{M}\\p{N}])");
+    private static final Pattern WORD = Pattern.compile(
+            "(?<![\\p{L}\\p{M}\\p{N}_])[A-Z]{1,5}(?:\\.[A-Z]{1,2})?(?![\\p{L}\\p{M}\\p{N}])");
 
     private final Set<String> tickers;
     private final List<String> terms;

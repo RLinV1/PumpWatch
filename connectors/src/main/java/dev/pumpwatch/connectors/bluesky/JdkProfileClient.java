@@ -28,9 +28,11 @@ public class JdkProfileClient implements ProfileClient {
         var request = HttpRequest.newBuilder(
                         URI.create("https://public.api.bsky.app/xrpc/app.bsky.actor.getProfiles?" + query))
                 .timeout(Duration.ofSeconds(3)).GET().build();
-        var response = http.send(request, HttpResponse.BodyHandlers.ofString());
+        var response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
+        // runs inside the firehose handler: a body that stalls after the headers must not hold the stream
+        String body = dev.pumpwatch.connectors.core.Bodies.text(response.body(), 1024 * 1024, Duration.ofSeconds(5));
         if (response.statusCode() != 200) throw new java.io.IOException("getProfiles HTTP " + response.statusCode());
-        return parse(response.body());
+        return parse(body);
     }
 
     static Map<String, Instant> parse(String body) throws java.io.IOException {

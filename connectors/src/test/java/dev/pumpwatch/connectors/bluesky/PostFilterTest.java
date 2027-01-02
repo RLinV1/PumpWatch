@@ -16,6 +16,14 @@ class PostFilterTest {
     }
 
     @Test
+    void aSymbolInsideAnAccentedWordIsNotAMention() {
+        assertThat(filter.keep("GME\u00d1 stock rally")).isFalse();
+        assertThat(filter.keep("\u00c0GME stock rally")).isFalse();
+        assertThat(filter.keep("GME\u0301 stock rally")).isFalse();
+        assertThat(filter.keep("GME stock rally")).isTrue();
+    }
+
+    @Test
     void ordinaryCashtagsStillMatchAtTheEndOfASentence() {
         assertThat(filter.keep("Bought more $GME.")).isTrue();
         assertThat(filter.keep("$GME.Wow")).isTrue();

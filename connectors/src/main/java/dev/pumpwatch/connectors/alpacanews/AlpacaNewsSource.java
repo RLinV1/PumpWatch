@@ -264,7 +264,11 @@ public final class AlpacaNewsSource implements NewsSource {
             var t = Keys.tickerKey(s.asText());
             if (t.matches("[A-Z.]{1,10}")) tickers.add(t);
         });
-        return new ArticleRecord(SchemaVersions.ARTICLE, Instant.parse(n.path("created_at").asText()), ingest, SOURCE,
+        Instant created = Instant.parse(n.path("created_at").asText());
+        // an article dated ahead of this clock (a wrong zone upstream) would fail the ingest skew check, and as the
+        // checkpoint it would put the next gap fill's start after its end; Finnhub, RSS and Bluesky clamp the same way
+        if (created.isAfter(ingest)) created = ingest;
+        return new ArticleRecord(SchemaVersions.ARTICLE, created, ingest, SOURCE,
                 n.path("id").asText(), headline, n.path("url").asText(null), List.copyOf(tickers),
                 Fingerprints.fingerprint(headline));
     }

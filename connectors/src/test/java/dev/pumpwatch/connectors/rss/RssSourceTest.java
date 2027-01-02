@@ -114,6 +114,16 @@ class RssSourceTest {
     }
 
     @Test
+    void aHugeGuidIsReplacedByItsHash() throws Exception {
+        String guid = "g-" + "y".repeat(10_000);
+        script.put(FEED, List.of(ok(rss(item(guid, "ABCD", "(NASDAQ: ABCD)", "Fri, 02 Jan 2026 15:00:00 GMT")), null, null)));
+        source(FEED).run(sink);
+        var a = articles().get(0);
+        assertThat(a.itemId()).isEqualTo("sha256:" + RssSource.sha256(guid)).hasSize(71);
+        assertThat(Validator.validate(a)).isEmpty();
+    }
+
+    @Test
     void aHugeTitleIsCutToOneHeadline() throws Exception {
         String title = "ABCD " + "x".repeat(300_000);
         script.put(FEED, List.of(ok(rss(item("g-1", title, "(NASDAQ: ABCD)", "Fri, 02 Jan 2026 15:00:00 GMT")), null, null)));

@@ -45,6 +45,15 @@ class TickerLinkerTest {
     }
 
     @Test
+    void aSymbolInsideAnAccentedWordDoesNotLink() {
+        assertThat(link("GME\u00d1 is up")).isEmpty();
+        assertThat(link("\u00c0GME is up")).isEmpty();
+        assertThat(link("GME\u0301 is up")).isEmpty();
+        assertThat(link("$GME\u00d1 is up")).isEmpty();
+        assertThat(link("caf\u00e9 GME is up")).containsExactly("GME");
+    }
+
+    @Test
     void commonWordWithoutCashtagOrContextDoesNotLink() {
         assertThat(link("IT is ON and ALL is well")).isEmpty();
     }
