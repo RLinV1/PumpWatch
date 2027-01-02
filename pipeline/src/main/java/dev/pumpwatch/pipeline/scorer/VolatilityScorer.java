@@ -145,11 +145,27 @@ public final class VolatilityScorer implements AutoCloseable {
             double est = v.getOrDefault("rvd_est", 0.0);
             if (!(est > 0)) return null;
             double m = Math.max(DEFAULT_HAR[3] * est, 1e-6);
-            return new Swing(pct(m), pct(m * DEFAULT_BAND_FACTOR), regime(m, est));
+            return new Swing(pct(m), pct(m * DEFAULT_BAND_FACTOR), regime(paceRange(v, m), est));
         }
         double[] row = new double[features.size()];
         for (int i = 0; i < row.length; i++) row[i] = input(f, features.get(i));
-        return toSwing(forecast(row), rvd);
+        double[] fc = forecast(row);
+        Swing sw = toSwing(fc, rvd);
+        // The default HAR forecast is the day's volatility times a constant, so against that same volatility the
+        // regime came out ELEVATED on every score. Judge it on the last 30 minutes' pace instead (cut-offs unchanged).
+        if (sw != null && median == null && java.util.Arrays.equals(har, DEFAULT_HAR)) {
+            sw = new Swing(sw.median(), sw.upperBand(), regime(paceRange(v, fc[0]), rvd));
+        }
+        return sw;
+    }
+
+    /**
+     * The hour's expected range at the last 30 minutes' pace, sqrt(8/pi) * rv30 * sqrt(2), in the regime's units.
+     * Without rv30 the forecast itself, as before.
+     */
+    static double paceRange(Map<String, Double> v, double forecast) {
+        double rv30 = v.getOrDefault("rv30", 0.0);
+        return rv30 > 0 && Double.isFinite(rv30) ? Math.sqrt(8 / Math.PI) * rv30 * Math.sqrt(2.0) : forecast;
     }
 
     /**

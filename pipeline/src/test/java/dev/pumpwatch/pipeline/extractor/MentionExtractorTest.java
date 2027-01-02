@@ -103,10 +103,17 @@ class MentionExtractorTest {
             in.pipeInput("reddit:1", post);
             var headers = new org.apache.kafka.common.header.internals.RecordHeaders();
             headers.add(dev.pumpwatch.common.Headers.REPLAY, "true".getBytes());
+            headers.add(dev.pumpwatch.common.Headers.RUN_ID, "run-1".getBytes());
             in.pipeInput(new org.apache.kafka.streams.test.TestRecord<>("reddit:1", post, headers, at(1, 0)));
+            // the recorder kept a producer resend twice: within one replay run it counts once, as it did live
+            in.pipeInput(new org.apache.kafka.streams.test.TestRecord<>("reddit:1", post, headers, at(1, 0)));
+            var other = new org.apache.kafka.common.header.internals.RecordHeaders();
+            other.add(dev.pumpwatch.common.Headers.REPLAY, "true".getBytes());
+            other.add(dev.pumpwatch.common.Headers.RUN_ID, "run-2".getBytes());
+            in.pipeInput(new org.apache.kafka.streams.test.TestRecord<>("reddit:1", post, other, at(1, 0)));
             TestOutputTopic<String, String> out = d.createOutputTopic(Topics.MENTIONS,
                     Serdes.String().deserializer(), Serdes.String().deserializer());
-            assertThat(out.readKeyValuesToList()).hasSize(2);
+            assertThat(out.readKeyValuesToList()).hasSize(3); // live, run-1 once, run-2
         }
     }
 

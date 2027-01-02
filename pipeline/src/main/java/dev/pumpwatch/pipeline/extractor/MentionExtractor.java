@@ -106,9 +106,15 @@ public final class MentionExtractor {
             List<String> ids = seenPosts == null ? new ArrayList<>()
                     : new ArrayList<>(List.of(Json.fromJson(seenPosts, String[].class)));
             String postId = ms.get(0).postId();
-            // a non-isolated replay republishes posts already counted live, on purpose: no dedupe for those
+            // A replay republishes posts already counted live, on purpose, so its ids are kept apart, per run: a resend
+            // the recorder kept twice then counts once in the replay too, as it did live.
+            var run = r.headers().lastHeader(dev.pumpwatch.common.Headers.RUN_ID);
             boolean replay = r.headers().lastHeader(dev.pumpwatch.common.Headers.REPLAY) != null;
-            if (postId != null && !replay) {
+            if (postId != null && replay) {
+                postId = (run == null || run.value() == null ? "replay"
+                        : new String(run.value(), java.nio.charset.StandardCharsets.UTF_8)) + ":" + postId;
+            }
+            if (postId != null) {
                 if (ids.contains(postId)) return; // a resend of a post already counted
                 ids.add(postId);
                 if (ids.size() > MAX_AUTHOR_POSTS) ids = new ArrayList<>(ids.subList(ids.size() - MAX_AUTHOR_POSTS, ids.size()));

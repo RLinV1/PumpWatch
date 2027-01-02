@@ -32,6 +32,14 @@ public record PipelineProperties(
         /** rules-v1 stops counting news and filings in a view that began 20+ minutes after the latest story; off by default. */
         @DefaultValue("false") boolean staleNews) {
 
+    public PipelineProperties {
+        // The scorer reads only the scoring window: if it is not built, nothing is scored or flagged, silently.
+        if (windowMinutes != null && !windowMinutes.contains(scoringWindowMinutes)) {
+            throw new IllegalArgumentException("pipeline.window-minutes " + windowMinutes
+                    + " must include pipeline.scoring-window-minutes " + scoringWindowMinutes);
+        }
+    }
+
     public FlagConfig flagConfig() {
         return new FlagConfig(scoringWindowMinutes, flagLevel, cooldown, reflagMargin, catalystLookback);
     }

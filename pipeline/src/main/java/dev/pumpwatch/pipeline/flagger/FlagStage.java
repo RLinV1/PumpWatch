@@ -134,7 +134,6 @@ public final class FlagStage {
                 boolean cooling = s.eventTime().toEpochMilli() - last.atMs() < cfg.cooldown().toMillis();
                 if (cooling && s.score() < last.score() + cfg.reflagMargin()) return;
             }
-            store.put(s.ticker(), Json.toJson(new Last(s.eventTime().toEpochMilli(), s.score())));
             Instant at = s.eventTime();
             Flag.CatalystCheck check = catalyst(f, at, cfg.catalystLookback());
             Flag.Timing timing = new Flag.Timing(f.windowStart(), f.firstPost(), f.firstTrade(),
@@ -143,6 +142,9 @@ public final class FlagStage {
                     Math.round(f.values().getOrDefault("mentions", 0.0)),
                     Math.round(f.values().getOrDefault("trades", 0.0)),
                     check, scorer.rules(f), timing);
+            // Only now, once the evidence is built: an exception above (a model run that fails) skips the record,
+            // and a cooldown written before it would hold back the ticker's next flag with no flag sent.
+            store.put(s.ticker(), Json.toJson(new Last(s.eventTime().toEpochMilli(), s.score())));
             Duration lag = Duration.between(at, Instant.now());
             if (!lag.isNegative()) latency.record(lag); // negative only when replaying timestamps from the future
             ctx.forward(rec.withValue(new Flag(SchemaVersions.FLAG, at, Instant.now(), s.ticker(), at, evidence))
